@@ -1,0 +1,33 @@
+# Testi sempre con a capo LF, anche quando il repo si scarica su Windows: le prove dei testi a tempo
+# e i casi condivisi in spec/fixtures dividono le righe su \n, come il codice Swift.
+* text=auto eol=lf
+
+# Binari: mai toccati
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.mp3 binary
+*.m4a binary
+*.wav binary
+*.flac binary
+*.ogg binary
+*.opus binary
+*.pdf binary
+*.zip binary
+*.car binary
+
+# File di Windows che vogliono CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Casi di prova presi così come sono (alcuni hanno a capo CRLF apposta): byte per byte
+Packages/*/Tests/**/Fixtures/** -text
+apps/windows/tests/**/Fixtures/** -text
