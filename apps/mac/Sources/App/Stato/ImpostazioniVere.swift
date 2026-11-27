@@ -97,9 +97,11 @@ final class ImpostazioniVere: ServizioImpostazioni {
         case .youtube:
             // lo stesso accesso del lettore: se c'è si legge subito, se no si entra nella pagina del sito
             let trasporto = TrasportoYouTube(motore: lettore.motoreWeb)
-            if lettore.accountWeb.isSignedIn != true,
-               (try? await trasporto.browseJSON(browseID: "FEmusic_liked_playlists", continuation: nil)) == nil {
-                try await entraSuYouTube()
+            RegistroImport.pulisci("youtube")
+            if lettore.accountWeb.isSignedIn != true {
+                let letta = (try? await trasporto.browseJSON(browseID: "FEmusic_liked_playlists", continuation: nil)) != nil
+                try Task.checkCancellation()
+                if !letta { try await entraSuYouTube() }
             }
             Importazione.imposta(youtube: YouTubeMusicWebLibrary(transport: trasporto))
         case .apple:
@@ -139,10 +141,22 @@ final class ImpostazioniVere: ServizioImpostazioni {
     /// Apre la pagina d'accesso di YouTube e aspetta che la persona entri; chiudere la finestra ferma l'attesa.
     private func entraSuYouTube() async throws {
         let account = lettore.accountWeb
-        try await withCheckedThrowingContinuation { (attesa: CheckedContinuation<Void, Error>) in
-            attesaAccesso?.resume(throwing: CancellationError())
-            attesaAccesso = attesa
-            apriAccesso(account)
+        // «Cancel» nel foglio (o il foglio chiuso) chiude la finestra, e la chiusura ferma l'attesa
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (attesa: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { attesa.resume(throwing: CancellationError()); return }
+                attesaAccesso?.resume(throwing: CancellationError())
+                attesaAccesso = attesa
+                apriAccesso(account)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let finestra = self.finestraAccesso { finestra.close() } else {
+                    self.attesaAccesso?.resume(throwing: CancellationError())
+                    self.attesaAccesso = nil
+                }
+            }
         }
     }
 
@@ -192,7 +206,9 @@ struct TrasportoYouTube: YouTubeMusicBrowsing {
         var giri = 0
         while true {
             do {
-                return try await motore.browseJSON(browseID: browseID, continuation: continuation)
+                let dati = try await motore.browseJSON(browseID: browseID, continuation: continuation)
+                await RegistroImport.salva("youtube", browseID ?? "seguito", dati)
+                return dati
             } catch WebSearchError.http(let stato) where stato == 401 || stato == 403 {
                 giri += 1
                 if giri > 2 { throw ImportError.unauthorized }

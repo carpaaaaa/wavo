@@ -55,6 +55,13 @@ public actor SpotifyWebLibrary: SpotifyLibraryReading {
         // la Libreria non dice quanti brani ha ogni playlist: lo si chiede, una pagina da un brano ciascuna
         var counted = library.playlists
         var start = 0
+        // la prima da sola: insegna al lettore la richiesta (apre la pagina della playlist), poi le altre a gruppi
+        if let first = counted.first {
+            let data = try? await transport.query(operation: "fetchPlaylist", patch: Self.patch(["uri": "spotify:playlist:" + first.id, "offset": 0, "limit": 1]),
+                                                  teach: "/playlist/" + first.id)
+            counted[0].trackCount = data.flatMap { Self.totalCount(in: JSON.parse($0)) }
+            start = 1
+        }
         while start < counted.count {
             let end = min(start + Self.parallel, counted.count)
             let counts = try await withThrowingTaskGroup(of: (Int, Int?).self) { group in

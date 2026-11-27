@@ -54,7 +54,10 @@ final class AccessoSpotify: NSObject {
         if !dentro {
             // con l'accesso già fatto basta aprire il lettore senza finestra: in un paio di secondi si sa
             vista.load(URLRequest(url: URL(string: Self.sito + "/")!))
-            if (try? await aspetta("", secondi: 10)) == nil {
+            RegistroImport.pulisci("spotify")
+            let senzaFinestra = (try? await aspetta("", secondi: 10)) != nil
+            try Task.checkCancellation()
+            if !senzaFinestra {
                 mostra(vista)
                 vista.load(URLRequest(url: Self.ingresso))
                 try await aspetta("", secondi: 600)
@@ -112,7 +115,9 @@ final class AccessoSpotify: NSObject {
             let stato = oggetto["status"] as? Int ?? 0
             switch stato {
             case 200..<300:
-                return Data((oggetto["body"] as? String ?? "").utf8)
+                let dati = Data((oggetto["body"] as? String ?? "").utf8)
+                RegistroImport.salva("spotify", operazione, dati)
+                return dati
             case 401, 403:
                 // il permesso del lettore è scaduto: si ricarica la pagina per prenderne uno nuovo, una volta
                 guard !rifatta else { dentro = false; throw ImportError.unauthorized }
@@ -188,11 +193,20 @@ final class AccessoSpotify: NSObject {
     private func aspetta(_ cosa: String, secondi: Double) async throws {
         if cosa.isEmpty ? dentro : modelli[cosa] != nil { return }
         let numero = UUID()
-        try await withCheckedThrowingContinuation { (attesa: CheckedContinuation<Void, Error>) in
-            attese[numero] = (cosa, attesa)
+        // «Cancel» nel foglio (o il foglio chiuso) ferma l'attesa e chiude la finestra d'accesso
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (attesa: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { attesa.resume(throwing: CancellationError()); return }
+                attese[numero] = (cosa, attesa)
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(secondi))
+                    self?.attese.removeValue(forKey: numero)?.attesa.resume(throwing: CancellationError())
+                }
+            }
+        } onCancel: {
             Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(secondi))
                 self?.attese.removeValue(forKey: numero)?.attesa.resume(throwing: CancellationError())
+                self?.chiudiFinestra()
             }
         }
     }
@@ -219,6 +233,11 @@ final class AccessoSpotify: NSObject {
             let modello = Modello(indirizzo: indirizzo, intestazioni: intestazioni, corpo: corpo)
             modelli[operazione] = modello
             sveglia(operazione)
+            // la Libreria la chiede solo il lettore con l'accesso: è un secondo segno, oltre al cookie
+            if operazione.hasPrefix("library"), !dentro {
+                dentro = true
+                sveglia("")
+            }
             // se Spotify cambia il numero della versione («libraryV4»), la richiesta vale lo stesso
             for (nome, prefisso) in [("libraryV3", "library"), ("fetchLibraryTracks", "fetchLibraryTracks")]
             where operazione != nome && operazione.hasPrefix(prefisso) && !operazione.contains("Folder") && modelli[nome] == nil {
@@ -325,5 +344,31 @@ private final class Messaggero: NSObject, WKScriptMessageHandler {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.host == "open.spotify.com" else { return }
         let corpo = message.body
         MainActor.assumeIsolated { destinatario?.ricevuto(corpo) }
+    }
+}
+
+/// Le risposte grezze dell'ultimo collegamento, sul Mac e solo lì (Application Support, cartella RegistroImport):
+/// se una lettura va storta si guarda cosa ha risposto il servizio, senza dover rifare la prova. Si cancellano a
+/// ogni nuovo collegamento; al massimo 60 file per servizio.
+@MainActor
+enum RegistroImport {
+    private static var contatori: [String: Int] = [:]
+
+    static func cartella() -> URL { Nucleo.cartella().appending(path: "RegistroImport") }
+
+    static func pulisci(_ servizio: String) {
+        contatori[servizio] = 0
+        let gestore = FileManager.default
+        guard let file = try? gestore.contentsOfDirectory(at: cartella(), includingPropertiesForKeys: nil) else { return }
+        for url in file where url.lastPathComponent.hasPrefix(servizio + "-") { try? gestore.removeItem(at: url) }
+    }
+
+    static func salva(_ servizio: String, _ nome: String, _ dati: Data) {
+        let numero = (contatori[servizio] ?? 0) + 1
+        contatori[servizio] = numero
+        guard numero <= 60 else { return }
+        let pulito = nome.filter { $0.isLetter || $0.isNumber || $0 == "_" }.prefix(40)
+        try? FileManager.default.createDirectory(at: cartella(), withIntermediateDirectories: true)
+        try? dati.write(to: cartella().appending(path: String(format: "%@-%02d-%@.json", servizio, numero, String(pulito))))
     }
 }

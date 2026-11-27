@@ -27,6 +27,14 @@ No client IDs anywhere (`AccessoYouTube.swift` removed, the client ID fields gon
 - Apple Music (`AccessoAppleMusic.swift`): MusicKit, system permission (`NSAppleMusicUsageDescription`), library
   playlists with their songs (ISRC when the song has it). Needs MusicKit turned on for com.carpa.wavo in the Apple
   developer portal (carpa). Not proven (permission would go to Claude's terminal).
+- YouTube parsing now also checked on a real answer (27 nov, signed out, public playlist of 248 songs): fixtures in
+  `Fixtures/youtube-web/`. Real header reads "8.8M views • 248 tracks • 19 hours" (views skipped); the right
+  continuation is the shelf's `continuationItemRenderer`, not the section list's `nextContinuationData` (suggestions).
+  A row whose artist links to an artist page keeps its title as is; only channel uploads get the "Artist - Title" split.
+- Cancel: "Cancel" in the sheet (or closing it) stops the wait and closes the sign-in window (task cancellation).
+- Spotify signed in: cookie `sp_dc` OR a `library*` request seen (only the signed-in player asks for it).
+- Raw answers of the last connection go to Application Support/Wavo/RegistroImport (max 60 per service, wiped at
+  each Connect): if a first real try reads nothing, the files there show what the service answered.
 - Protocol: `collega(musica:)`, `scollega(musica:)`, `collegato(_:)` with `ServizioMusica`. Captures:
   `PROVA_IMPORTA=account` (Spotify connected, YouTube waiting), `PROVA_IMPORTA=altri` (files open).
 - Tests: PlayerImport 122 green (6 YouTube web, 4 Spotify web, one with a real, trimmed `fetchPlaylist` answer in

@@ -164,23 +164,23 @@ public actor YouTubeMusicWebLibrary: YouTubeLibraryReading {
         if JSON.text(row["musicItemRendererDisplayPolicy"]) == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT" { return nil }
         guard let videoID = videoID(of: row), let title = texts(flexColumn(row, 0)).first?.trimmed.nilIfEmpty else { return nil }
         let second = runs(flexColumn(row, 1))
-        var artists = second.filter { isArtist($0) }.compactMap { JSON.text($0["text"])?.trimmed.nilIfEmpty }
-        if artists.isEmpty {
-            // niente collegamenti: la riga dice «Artista • 1,2 Mln di visualizzazioni»; conta solo il primo pezzo
-            let line = second.compactMap { JSON.text($0["text"]) }.joined()
-            if let first = line.components(separatedBy: " • ").first?.trimmed.nilIfEmpty { artists = [first] }
-        }
+        // le parti che portano alla pagina di un artista: allora è un brano del catalogo e il titolo è già pulito
+        let artists = second.filter { pageType(of: $0) == "MUSIC_PAGE_TYPE_ARTIST" }.compactMap { JSON.text($0["text"])?.trimmed.nilIfEmpty }
         let thirdRuns = runs(flexColumn(row, 2))
         let album = thirdRuns.first(where: { browseID(ofRun: $0)?.hasPrefix("MPRE") == true }).flatMap { JSON.text($0["text"])?.trimmed.nilIfEmpty }
         let duration = texts(fixedColumn(row, 0)).first.flatMap(durationMs)
         var track: ImportedTrack
-        if album == nil, let channel = artists.first, let guessed = YouTubeTitles.track(title: title, channel: channel) {
-            // un video caricato da un canale, non un brano del catalogo: «Artista - Titolo» si separa come con le API
-            track = guessed
-            track.durationMs = duration
-        } else {
-            guard !artists.isEmpty else { return nil }
+        if !artists.isEmpty {
             track = ImportedTrack(title: title, artists: artists, album: album, durationMs: duration)
+        } else {
+            // un video caricato da un canale: la riga dice «Canale • 1,2 Mln di visualizzazioni», conta il primo
+            // pezzo, e «Artista - Titolo» si separa come con le API
+            let line = second.compactMap { JSON.text($0["text"]) }.joined()
+            guard let channel = line.components(separatedBy: " • ").first?.trimmed.nilIfEmpty,
+                  let guessed = YouTubeTitles.track(title: title, channel: channel) else { return nil }
+            track = guessed
+            track.album = album
+            track.durationMs = duration
         }
         track.sourceService = ImportService.youtube
         track.sourceID = videoID
@@ -188,11 +188,20 @@ public actor YouTubeMusicWebLibrary: YouTubeLibraryReading {
         return track
     }
 
-    /// Il numero di brani scritto nell'intestazione della pagina («1.234 brani», «1,234 songs»).
+    /// Il numero di brani scritto nell'intestazione della pagina: «8.8M views • 248 tracks • 19 hours» dà 248,
+    /// «1.234 brani • oltre 60 ore» dà 1234. Le visualizzazioni (numeri abbreviati, «views») si saltano; il conto dei
+    /// brani viene prima della durata.
     static func declaredCount(in page: [String: Any]) -> Int? {
         guard let header = first(of: ["musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer", "musicEditablePlaylistDetailHeaderRenderer"], in: page),
               let second = first(of: ["secondSubtitle"], in: header) else { return nil }
-        return texts(second).lazy.compactMap { firstNumber(in: $0) }.first
+        let abbreviated = try? NSRegularExpression(pattern: #"\d[\d.,]*\s?[KMBkmb]\b|\d[\d.,]*\s?(?:Mln|mln|Mrd|mila|Md)\b"#)
+        for text in texts(second) {
+            let lower = text.lowercased()
+            if lower.contains("view") || lower.contains("visualizz") || lower.contains("vues") || lower.contains("aufrufe") { continue }
+            if let abbreviated, abbreviated.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { continue }
+            if let number = firstNumber(in: text) { return number }
+        }
+        return nil
     }
 
     /// Il seguito della pagina, dentro la zona data: la forma vecchia (`nextContinuationData`) o quella nuova
@@ -287,12 +296,10 @@ public actor YouTubeMusicWebLibrary: YouTubeLibraryReading {
         JSON.text(JSON.dict(JSON.dict(run["navigationEndpoint"])?["browseEndpoint"])?["browseId"])
     }
 
-    /// Un pezzo di testo che porta alla pagina di un artista o di un canale.
-    private static func isArtist(_ run: [String: Any]) -> Bool {
-        guard let endpoint = JSON.dict(JSON.dict(run["navigationEndpoint"])?["browseEndpoint"]) else { return false }
-        let pageType = JSON.text(JSON.dict(JSON.dict(endpoint["browseEndpointContextSupportedConfigs"])?["browseEndpointContextMusicConfig"])?["pageType"])
-        if let pageType { return pageType == "MUSIC_PAGE_TYPE_ARTIST" || pageType == "MUSIC_PAGE_TYPE_USER_CHANNEL" }
-        return JSON.text(endpoint["browseId"])?.hasPrefix("UC") == true
+    /// Dove porta un pezzo di testo: la pagina di un artista, di un canale, di un album.
+    private static func pageType(of run: [String: Any]) -> String? {
+        guard let endpoint = JSON.dict(JSON.dict(run["navigationEndpoint"])?["browseEndpoint"]) else { return nil }
+        return JSON.text(JSON.dict(JSON.dict(endpoint["browseEndpointContextSupportedConfigs"])?["browseEndpointContextMusicConfig"])?["pageType"])
     }
 
     private static func videoID(of row: [String: Any]) -> String? {

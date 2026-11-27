@@ -114,8 +114,9 @@ enum SitoFinto {
         #expect(!site.asked.contains("c:SUGGESTIONS"))
     }
 
+    /// Un canale che non è la pagina di un artista: il titolo «Artista - Titolo» si separa.
     @Test func videoCaricatoDaUnCanale() {
-        let row = SitoFinto.row("Daft Punk - Get Lucky (Official Audio)", video: "v9", artists: [("DaftPunkVEVO", "UCvevo")], duration: "4:08")
+        let row = SitoFinto.row("Daft Punk - Get Lucky (Official Audio)", video: "v9", artists: [("DaftPunkVEVO", nil)], duration: "4:08")
         let object = JSON.dict(JSON.parse(Data(row.utf8)))!
         let track = YouTubeMusicWebLibrary.track(JSON.dict(object["musicResponsiveListItemRenderer"])!)
         #expect(track?.title == "Get Lucky" && track?.artist == "Daft Punk" && track?.durationMs == 248_000)
@@ -146,5 +147,32 @@ enum SitoFinto {
         #expect(YouTubeMusicWebLibrary.lastNumber(in: "Playlist • carpa • 23 songs") == 23)
         #expect(YouTubeMusicWebLibrary.durationMs("1:02:03") == 3_723_000)
         #expect(YouTubeMusicWebLibrary.durationMs("live") == nil)
+    }
+
+    /// Le risposte vere del sito (27 nov 2026, senza accesso, una playlist pubblica da 248 brani), accorciate a
+    /// cinque righe più il seguito, e tre righe nella pagina dopo.
+    @Test func paginaVeraDelSito() async throws {
+        let first = try Fixture.text("youtube-web/playlist.json")
+        let page = JSON.dict(JSON.parse(Data(first.utf8)))!
+        #expect(YouTubeMusicWebLibrary.declaredCount(in: page) == 248)
+        let shelf = YouTubeMusicWebLibrary.shelf(page)
+        let read = YouTubeMusicWebLibrary.tracks(in: shelf)
+        #expect(read.items.count + read.hidden == 5)
+        #expect(read.items.first?.title == "Bohemian Rhapsody (Digital Remaster)" && read.items.first?.artist == "Queen")
+        #expect(read.items.first?.durationMs == 360_000 && read.items.first?.sourceID == "fJ9rUzIMcZQ")
+        // il seguito giusto è quello dello scaffale, non quello dei consigli sotto
+        let token = YouTubeMusicWebLibrary.continuation(in: shelf)
+        #expect(token?.hasPrefix("4qmFsgKHARIkVkxQTDBHdnNMUWlsME") == true)
+
+        let site = FakeBrowse()
+        site.on(browse: "VLPL0GvsLQil0MmYC96KEs_7dTNsLm1PS6JX", first)
+        site.on(continuation: token ?? "", try Fixture.text("youtube-web/playlist-dopo.json"))
+        let summary = YouTubeLibrary.PlaylistSummary(id: "PL0GvsLQil0MmYC96KEs_7dTNsLm1PS6JX", title: "Top 500", itemCount: 248)
+        let bundle = try await YouTubeMusicWebLibrary(transport: site).playlist(summary)
+        let all = bundle.collections[0].items
+        #expect(all.count + (bundle.warnings.isEmpty ? 0 : 1) >= 7)
+        #expect(site.asked.count == 2)
+        // nessuna riga resta senza artista
+        #expect(all.allSatisfy { !$0.artist.isEmpty })
     }
 }
