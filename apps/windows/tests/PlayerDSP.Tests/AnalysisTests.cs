@@ -296,17 +296,21 @@ public class TapeRingTests
     }
 
     [Fact]
-    public async Task ScrittoreELettoreInsieme()
+    public void ScrittoreELettoreInsieme()
     {
         // Mentre uno scrive una rampa, l'altro prende fotografie: quelle accettate devono essere pezzi di rampa interi.
+        // Due thread veri e non Task.Run: sui server con pochi core il pool è occupato dalle altre prove e chi legge
+        // partiva quando chi scrive aveva già finito (zero fotografie). Chi scrive aspetta che chi legge sia partito.
         foreach (var fallback in new[] { false, true })
         {
             var ring = new TapeRing(8192, 1, fallback);
             var done = new Box<bool>(false);
-            var reader = Task.Run(() =>
+            using var lettoreInPiedi = new ManualResetEventSlim(false);
+            int good = 0, bad = 0;
+            var reader = new Thread(() =>
             {
-                int good = 0, bad = 0;
                 var output = new float[256];
+                lettoreInPiedi.Set();
                 while (!done.Value)
                 {
                     if (ring.ReadLatest(256, output, default) is not { } end) continue;
@@ -314,10 +318,10 @@ public class TapeRingTests
                     for (var i = 1; i < 256; i++) if (output[i] != output[i - 1] + 1) whole = false;
                     if (whole) good++; else bad++;
                 }
-                return (good, bad);
-            }, TestContext.Current.CancellationToken);
-            var writer = Task.Run(() =>
+            }) { IsBackground = true, Name = "lettore" };
+            var writer = new Thread(() =>
             {
+                lettoreInPiedi.Wait(TimeSpan.FromSeconds(10));
                 long next = 0;
                 var chunk = new float[480];
                 // Fino a 2^24 un numero intero sta esatto in un float.
@@ -327,16 +331,17 @@ public class TapeRingTests
                     next += 480;
                     ring.Write(chunk, default, 480, next);
                     // Come il thread audio vero, che scrive un blocco ogni pochi millisecondi: una piccola pausa fra
-                    // un blocco e l'altro. Senza, sui server veloci chi scrive finisce in 16 ms e chi legge non trova
-                    // mai un tratto fermo (nessuna fotografia sbagliata, ma nemmeno una buona).
+                    // un blocco e l'altro.
                     Thread.SpinWait(400);
                 }
                 done.Value = true;
-            }, TestContext.Current.CancellationToken);
-            await writer;
-            var (goodCount, badCount) = await reader;
-            Assert.Equal(0, badCount);
-            Assert.True(goodCount > 0);
+            }) { IsBackground = true, Name = "scrittore" };
+            reader.Start();
+            writer.Start();
+            Assert.True(writer.Join(TimeSpan.FromSeconds(60)), "chi scrive non ha finito");
+            Assert.True(reader.Join(TimeSpan.FromSeconds(10)), "chi legge non si è fermato");
+            Assert.Equal(0, bad);
+            Assert.True(good > 0, $"nessuna fotografia buona (fallback: {fallback})");
         }
     }
 }
