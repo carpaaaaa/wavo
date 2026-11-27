@@ -1,0 +1,23 @@
+<Project>
+  <!-- Valori comuni a tutti i progetti del client Windows. Il nome dell'app sta in Marchio.props, generato da
+       Scripts/applica-marchio.sh a partire da marchio.json: qui non compare mai. -->
+  <Import Project="$(MSBuildThisFileDirectory)Marchio.props" Condition="Exists('$(MSBuildThisFileDirectory)Marchio.props')" />
+  <PropertyGroup>
+    <!-- Tutto quello che la build produce va in una cartella sola. Sul Mac fuori dal Desktop (che iCloud sincronizza),
+         su Windows in apps/windows/artifacts (ignorata da git). -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath Condition="'$(OS)' != 'Windows_NT' and '$(HOME)' != ''">$(HOME)/Library/Caches/player-windows/artifacts</ArtifactsPath>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- Permette di compilare per Windows anche dal Mac (si compila, non si esegue). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Deterministic>true</Deterministic>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- Il bersaglio Windows: Windows 10 2004 e poi (cattura per processo, controlli multimediali). -->
+    <WindowsTfm>net10.0-windows10.0.19041.0</WindowsTfm>
+    <Authors>carpaaaaa</Authors>
+    <Copyright>GPL-3.0</Copyright>
+  </PropertyGroup>
+</Project>

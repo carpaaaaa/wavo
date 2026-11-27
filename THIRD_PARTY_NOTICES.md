@@ -7,6 +7,12 @@ Wavo is released under the GPL-3.0. It includes or builds on the following work.
 The typeface used by the app (`apps/mac/Resources/Fonts`). Copyright the Plus Jakarta Sans Project Authors.
 Licensed under the SIL Open Font License 1.1: see `apps/mac/Resources/Fonts/OFL.txt`.
 
+## Unbounded
+
+The wide name style on profiles (`apps/mac/Resources/Fonts`, and the same file in the Windows client). Copyright 2022
+The Unbounded Project Authors. Licensed under the SIL Open Font License 1.1: see `Unbounded-OFL.txt` in the same
+folder.
+
 ## Bricolage Grotesque and Instrument Serif
 
 Two of the name styles on profiles (`apps/mac/Resources/Fonts`). Copyright 2022 The Bricolage Grotesque Project

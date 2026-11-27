@@ -11,7 +11,7 @@ esito() { if [[ $1 -eq 0 ]]; then echo "  ok   $2"; else echo "  NO   $2"; rosso
 
 echo "Regole di casa"
 # I nostri file di testo, senza dipendenze, build e immagini.
-file=$(git ls-files --cached --others --exclude-standard 2>/dev/null | grep -E '\.(swift|js|mjs|json|jsonc|md|sql|sh|yml|html|css)$' | grep -v -E '(^|/)(node_modules|\.build|\.wrangler)/' | grep -v '^LICENSE')
+file=$(git ls-files --cached --others --exclude-standard 2>/dev/null | grep -E '\.(swift|js|mjs|json|jsonc|md|sql|sh|yml|html|css|cs|axaml|xaml|csproj|slnx|props|ps1)$' | grep -v -E '(^|/)(node_modules|\.build|\.wrangler|bin|obj|artifacts)/' | grep -v '^LICENSE')
 # 1. Trattini lunghi e medi: mai, in nessun testo.
 trovati=$(echo "$file" | tr '\n' '\0' | xargs -0 grep -l -F -e '—' -e '–' 2>/dev/null | grep -v 'Scripts/controlla.sh')
 [[ -z "$trovati" ]]; esito $? "nessun trattino lungo${trovati:+ (in: $(echo $trovati | tr '\n' ' '))}"
@@ -36,6 +36,16 @@ echo "Server"
 if [[ -f server/package.json ]]; then
   uscita=$(cd server && npm test 2>&1 | tail -12)
   echo "$uscita" | grep -q -E "^# fail 0|ℹ fail 0"; esito $? "server: $(echo "$uscita" | grep -E 'pass [0-9]+' | tail -1)"
+fi
+
+echo "Client Windows"
+dotnet_bin="${DOTNET:-$HOME/.dotnet/dotnet}"
+if [[ -x "$dotnet_bin" && -f apps/windows/Player.slnx ]]; then
+  # Sul Mac si compila anche la parte Windows (senza eseguirla) e girano tutte le prove che non chiedono Windows.
+  uscita=$(cd apps/windows && "$dotnet_bin" test Player.slnx 2>&1 | tail -40)
+  ! echo "$uscita" | grep -q -E "error|Failed!|Fallito"; esito $? "client Windows: $(echo "$uscita" | grep -c -E '^Passed!|Superato!') gruppi di prove verdi"
+else
+  echo "  --   client Windows: .NET non trovato (DOTNET o ~/.dotnet/dotnet)"
 fi
 
 echo "App Mac"

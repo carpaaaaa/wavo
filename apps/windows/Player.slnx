@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PlayerModels/PlayerModels.csproj" />
+    <Project Path="src/PlayerCore/PlayerCore.csproj" />
+    <Project Path="src/PlayerCloud/PlayerCloud.csproj" />
+    <Project Path="src/PlayerImport/PlayerImport.csproj" />
+    <Project Path="src/PlayerDSP/PlayerDSP.csproj" />
+    <Project Path="src/PlayerAudio/PlayerAudio.csproj" />
+    <Project Path="src/PlayerWeb/PlayerWeb.csproj" />
+    <Project Path="src/PlayerWindows/PlayerWindows.csproj" />
+    <Project Path="src/App/App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PlayerModels.Tests/PlayerModels.Tests.csproj" />
+    <Project Path="tests/PlayerCore.Tests/PlayerCore.Tests.csproj" />
+    <Project Path="tests/PlayerCloud.Tests/PlayerCloud.Tests.csproj" />
+    <Project Path="tests/PlayerImport.Tests/PlayerImport.Tests.csproj" />
+    <Project Path="tests/PlayerDSP.Tests/PlayerDSP.Tests.csproj" />
+    <Project Path="tests/PlayerAudio.Tests/PlayerAudio.Tests.csproj" />
+    <Project Path="tests/PlayerWeb.Tests/PlayerWeb.Tests.csproj" />
+    <Project Path="tests/PlayerWindows.Tests/PlayerWindows.Tests.csproj" />
+    <Project Path="tests/App.Tests/App.Tests.csproj" />
+  </Folder>
+</Solution>

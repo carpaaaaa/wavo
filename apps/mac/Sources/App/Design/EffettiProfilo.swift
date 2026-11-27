@@ -394,7 +394,9 @@ extension Profilo.CarattereNome {
         case .jakarta: .custom("PlusJakartaSans-ExtraBold", fixedSize: misura)
         case .grotesk: .custom("BricolageGrotesque-Bold", fixedSize: misura * 1.1)
         case .serif: .custom("InstrumentSerif-Regular", fixedSize: misura * 1.38)
-        case .wide: .system(size: misura * 0.88, weight: .heavy).width(.expanded)
+        // Unbounded (OFL) e non SF Pro espanso: SF Pro non si può portare fuori da Apple, e chi guarda il profilo da
+        // Windows deve vedere lo stesso nome. Misura presa dalla tavola del profilo (19 px contro 25 di Grotesk).
+        case .wide: .custom("Unbounded-ExtraBold", fixedSize: misura * 0.84)
         }
     }
 

@@ -1,4 +1,6 @@
 import Foundation
+// Il ricevitore esiste solo dove c'è Network di Apple.
+#if canImport(Network)
 import Testing
 @testable import PlayerCloud
 
@@ -59,3 +61,4 @@ import Testing
         #expect(client.startGoogleSignIn().url.query?.contains("return_port") == false)
     }
 }
+#endif

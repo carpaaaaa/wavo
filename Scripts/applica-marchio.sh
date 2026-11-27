@@ -45,4 +45,37 @@ enum Marchio {
     static let cartella = "$nome"
 }
 SW
+cat > apps/windows/Marchio.props <<PR
+<!-- Generato da Scripts/applica-marchio.sh a partire da marchio.json. Non modificare a mano. -->
+<Project>
+  <PropertyGroup>
+    <AppNome>$nome</AppNome>
+    <AppId>$id</AppId>
+    <AppSchema>$schema</AppSchema>
+    <AppVersione>0.1.0</AppVersione>
+    <Product>$nome</Product>
+  </PropertyGroup>
+</Project>
+PR
+
+cat > apps/windows/src/App/Marchio.g.cs <<CS
+// Generato da Scripts/applica-marchio.sh a partire da marchio.json. Non modificare a mano.
+namespace App;
+
+/// <summary>L'identità dell'app, in un punto solo.</summary>
+public static class Marchio
+{
+    public const string Nome = "$nome";
+    public const string Identificativo = "$id";
+    public const string Schema = "$schema";
+    public const string Versione = "0.1.0";
+    public const string Sito = "$sito";
+    /// <summary>Il server di base; in Impostazioni si può cambiare.</summary>
+    public const string Server = "$server";
+    /// <summary>L'applicazione Discord dell'app: accesso con Discord e «sta ascoltando». Vuoto se non c'è ancora.</summary>
+    public const string DiscordClientId = "$discord";
+    /// <summary>Cartella dei dati: %LOCALAPPDATA%\\&lt;nome&gt; su Windows.</summary>
+    public const string Cartella = "$nome";
+}
+CS
 echo "marchio applicato: $nome ($id)"

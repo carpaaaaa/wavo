@@ -10,3 +10,7 @@ xcuserdata/
 design/tavola/c/
 # Le icone disegnate in grande da varco.py: si rifanno quando servono.
 design/icona/uscita/png/
+# Client Windows: tutto quello che produce la build
+apps/windows/artifacts/
+apps/windows/**/bin/
+apps/windows/**/obj/

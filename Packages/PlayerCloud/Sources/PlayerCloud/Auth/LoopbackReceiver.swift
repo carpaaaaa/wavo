@@ -1,4 +1,7 @@
 import Foundation
+// Usa Network di Apple: fuori da Apple (Linux, Windows) il ricevitore non c'è e l'app ne porta uno suo
+// (il client Windows usa TcpListener in apps/windows).
+#if canImport(Network)
 import Network
 
 /// Riceve il ritorno di un accesso fatto nel browser (Google, Discord) su 127.0.0.1, sul Mac stesso.
@@ -141,3 +144,4 @@ public final class LoopbackReceiver: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + 0.5) { [listener] in listener.cancel() }
     }
 }
+#endif

@@ -1,0 +1,10 @@
+<!-- Generato da Scripts/applica-marchio.sh a partire da marchio.json. Non modificare a mano. -->
+<Project>
+  <PropertyGroup>
+    <AppNome>Wavo</AppNome>
+    <AppId>com.carpa.wavo</AppId>
+    <AppSchema>wavo</AppSchema>
+    <AppVersione>0.1.0</AppVersione>
+    <Product>Wavo</Product>
+  </PropertyGroup>
+</Project>
