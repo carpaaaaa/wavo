@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerCore.Tests</RootNamespace>
+    <!-- Le prove non passano il segnale di annullamento a ogni chiamata, come nel Swift. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerCore/PlayerCore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Le risposte vere salvate: si leggono dal pacchetto Swift, senza copiarle. -->
+    <None Include="../../../../Packages/PlayerCore/Tests/PlayerCoreTests/Fixtures/*.json" Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

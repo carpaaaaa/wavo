@@ -101,6 +101,15 @@ public sealed record Album
     [JsonPropertyName("refs")] public IReadOnlyDictionary<string, string> Refs { get; init; } = new Dictionary<string, string>();
 
     [JsonIgnore] public string ArtistLine => string.Join(", ", Artists.Select(a => a.Name));
+
+    // Come Hashable in Swift: uguali se lo sono tutti i campi, liste e dizionari compresi.
+    public bool Equals(Album? other) =>
+        other is not null && Id == other.Id && Title == other.Title && Artists.SequenceEqual(other.Artists) &&
+        Artwork == other.Artwork && Year == other.Year && TrackCount == other.TrackCount && Kind == other.Kind &&
+        (Tracks is null ? other.Tracks is null : other.Tracks is not null && Tracks.SequenceEqual(other.Tracks)) &&
+        Collections.SameMap(Refs, other.Refs);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Title, Year, TrackCount);
 }
 
 /// <summary>Un artista del catalogo.</summary>
@@ -111,6 +120,12 @@ public sealed record Artist
     [JsonPropertyName("image")] public Uri? Image { get; init; }
     [JsonPropertyName("fans")] public int? Fans { get; init; }
     [JsonPropertyName("refs")] public IReadOnlyDictionary<string, string> Refs { get; init; } = new Dictionary<string, string>();
+
+    public bool Equals(Artist? other) =>
+        other is not null && Id == other.Id && Name == other.Name && Image == other.Image && Fans == other.Fans &&
+        Collections.SameMap(Refs, other.Refs);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Name, Fans);
 }
 
 /// <summary>Piccoli aiuti per confrontare raccolte per valore, come fa Swift.</summary>
