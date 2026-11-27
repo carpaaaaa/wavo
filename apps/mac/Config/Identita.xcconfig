@@ -1,7 +1,7 @@
 // Generato da Scripts/applica-marchio.sh a partire da marchio.json. Non modificare a mano.
-APP_NOME = Solco
-APP_ID = com.carpa.solco
-APP_SCHEMA = solco
+APP_NOME = Wavo
+APP_ID = com.carpa.wavo
+APP_SCHEMA = wavo
 APP_VERSIONE = 0.1.0
 APP_BUILD = 1
 

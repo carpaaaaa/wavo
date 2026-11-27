@@ -73,6 +73,8 @@ struct Profilo: Hashable {
     var oreStagione: Int
     var postoStagione: Int?
     var giorniDiFila: Int
+    /// Falso quando i giorni di fila non si sanno (i profili degli altri, sul server).
+    var giorniNoti = true
 
     // Personalizzazione in più: tutto facoltativo.
     enum EffettoNome: String, CaseIterable, Hashable { case nessuno, alone, sfumato, luccichio, macchina }
@@ -206,8 +208,11 @@ struct PaginaProfilo<Azioni: View>: View {
                 Rectangle().fill(Tema.filo).frame(width: 1, height: 36)
             }
             numero("\(profilo.oreStagione) h", "listened this month")
-            Rectangle().fill(Tema.filo).frame(width: 1, height: 36)
-            numero("\(profilo.giorniDiFila)", profilo.giorniDiFila == 1 ? "day in a row" : "days in a row")
+            // i giorni di fila degli altri il server non li dice: meglio niente che uno zero inventato
+            if profilo.giorniNoti {
+                Rectangle().fill(Tema.filo).frame(width: 1, height: 36)
+                numero("\(profilo.giorniDiFila)", profilo.giorniDiFila == 1 ? "day in a row" : "days in a row")
+            }
             Spacer(minLength: 12)
             Pillola(titolo: "Leaderboard", quieta: true) { app.vai(.classifica) }
                 .padding(.trailing, 16)

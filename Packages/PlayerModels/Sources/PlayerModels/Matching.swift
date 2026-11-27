@@ -26,15 +26,32 @@ public enum Normalize {
         fold(cleanTitle(s))
     }
 
+    /// I segni usati come lettere nei nomi d'arte: «Ke$ha», «A$AP», «P!nk». Fra due lettere valgono la lettera.
+    static func lettereDArte(_ s: String) -> String {
+        let segni: [Character: Character] = ["$": "s", "!": "i", "@": "a"]
+        let lettere = Array(s)
+        guard lettere.contains(where: { segni[$0] != nil }) else { return s }
+        var uscita = ""
+        for (posto, segno) in lettere.enumerated() {
+            if let lettera = segni[segno], posto > 0, posto + 1 < lettere.count,
+               lettere[posto - 1].isLetter, lettere[posto + 1].isLetter {
+                uscita.append(lettera)
+            } else {
+                uscita.append(segno)
+            }
+        }
+        return uscita
+    }
+
     /// Minuscole, senza accenti né punteggiatura, senza toccare le code.
     public static func fold(_ s: String) -> String {
-        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)
+        let folded = lettereDArte(s).folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)
         return String(folded.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }).lowercased()
     }
 
     /// Le parole di una stringa, piegate una per una.
     public static func tokens(_ s: String) -> [String] {
-        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).lowercased()
+        let folded = lettereDArte(s).folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).lowercased()
         return folded.split { !($0.isLetter || $0.isNumber) }.map(String.init)
     }
 

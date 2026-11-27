@@ -191,7 +191,7 @@ struct PannelloJam: View {
                             DueRighe(sopra: amico.nome, sotto: "@" + amico.handle).frame(maxWidth: .infinity, alignment: .leading)
                             Button { fai { try await app.servizi.jam.invita([amico.id]) } } label: {
                                 Text(invitato ? "Invited" : "Invite").carattere(12, .grassetto)
-                                    .foregroundStyle(invitato ? Tema.inchiostro2 : Tema.sopraAccento)
+                                    .foregroundStyle(invitato ? Tema.inchiostro2 : aspetto.sopraAccento)
                                     .padding(.horizontal, 12).frame(height: 28)
                                     .background(invitato ? Tema.filo : aspetto.accento, in: .capsule)
                                     .contentShape(.capsule)

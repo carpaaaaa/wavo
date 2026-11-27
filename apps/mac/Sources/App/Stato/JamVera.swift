@@ -1,0 +1,209 @@
+import Foundation
+import PlayerCloud
+import PlayerModels
+
+/// La jam vera: una stanza sul server, la sua coda e il suo tempo. Il lettore di questo Mac la segue.
+///
+/// Il server tiene il tempo: dice dove era la riproduzione a una certa ora sua, e il client, che conosce lo scarto fra
+/// il suo orologio e quello del server, calcola dove dovrebbe essere adesso. Ogni secondo il lettore viene allineato
+/// (`Lettore.allinea`): sotto il secondo e mezzo di scarto non si tocca niente, sopra si salta.
+@MainActor @Observable
+final class JamVera: ServizioJam {
+    private(set) var stato: StatoJam?
+
+    @ObservationIgnored private let client: APIClient
+    @ObservationIgnored private weak var lettore: Lettore?
+    @ObservationIgnored private var jam: JamClient?
+    @ObservationIgnored private var ascolto: Task<Void, Never>?
+    @ObservationIgnored private var orologio: Task<Void, Never>?
+    @ObservationIgnored private var ultimo: JamState?
+    @ObservationIgnored private var mioID: String?
+    @ObservationIgnored private var codice = ""
+    /// Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), da mostrare una volta.
+    private(set) var rifiuto: String?
+
+    init(client: APIClient, lettore: Lettore) {
+        self.client = client
+        self.lettore = lettore
+    }
+
+    // MARK: ServizioJam
+
+    func apri() async throws {
+        let nuova = try await prepara()
+        do {
+            try await nuova.open()
+        } catch let errore as APIError {
+            // se ne ospito già una, ci rientro
+            guard let codice = errore.hostedJamCode else { throw Avviso(TestiJam.frase(errore)) }
+            try await nuova.join(code: codice)
+        }
+        await partito(nuova)
+    }
+
+    func entra(codice: String) async throws {
+        let nuova = try await prepara()
+        do {
+            try await nuova.join(code: codice)
+        } catch let errore as APIError {
+            throw Avviso(TestiJam.frase(errore))
+        }
+        await partito(nuova)
+    }
+
+    func esci() async {
+        let vecchia = jam
+        smetti()
+        await vecchia?.leave()
+    }
+
+    func aggiungi(_ brani: [Track]) async throws {
+        try await jam?.add(tracks: brani)
+    }
+
+    func togli(voce: String) async throws {
+        try await jam?.remove(id: voce)
+    }
+
+    func imposta(ospitiAggiungono: Bool, ospitiControllano: Bool) async throws {
+        try await jam?.settings(guestsCanAdd: ospitiAggiungono, guestsCanControl: ospitiControllano)
+    }
+
+    func invita(_ persone: [String]) async throws {
+        guard let codice = stato?.codice else { return }
+        _ = try await client.inviteToJam(code: codice, userIDs: persone)
+        stato?.invitati.formUnion(persone)
+    }
+
+    // MARK: Dentro
+
+    private func prepara() async throws -> JamClient {
+        if jam != nil { await esci() }
+        mioID = await client.currentUser?.id
+        return JamClient(client: client)
+    }
+
+    /// Entrati: si ascolta la stanza, il lettore le passa i comandi, e ogni secondo si allinea il tempo.
+    private func partito(_ nuova: JamClient) async {
+        jam = nuova
+        codice = await nuova.code ?? ""
+        lettore?.stanza = self
+        if let primo = await nuova.state { applica(primo) }
+        let stati = await nuova.events()
+        ascolto = Task { [weak self] in
+            for await evento in stati {
+                guard let self else { return }
+                switch evento {
+                case .state(let stato): self.applica(stato)
+                case .error(let codice): self.rifiuto = TestiJam.frase(codice)
+                case .status(.closed): self.smetti()
+                default: break
+                }
+            }
+        }
+        orologio = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                await self?.allinea()
+            }
+        }
+    }
+
+    private func smetti() {
+        ascolto?.cancel()
+        orologio?.cancel()
+        ascolto = nil
+        orologio = nil
+        jam = nil
+        ultimo = nil
+        stato = nil
+        codice = ""
+        if lettore?.stanza === self { lettore?.stanza = nil }
+    }
+
+    /// Lo stato della stanza nella forma delle pagine, e subito il lettore allineato.
+    private func applica(_ nuovo: JamState) {
+        ultimo = nuovo
+        let persone = Dictionary(nuovo.people.map { ($0.userID, persona($0)) }, uniquingKeysWith: { a, _ in a })
+        let coda = nuovo.queue.map { voce in
+            VoceRaccolta(id: voce.id, brano: voce.track, aggiuntoDa: voce.addedBy.flatMap { persone[$0] }, aggiuntoIl: voce.addedAt.date)
+        }
+        let corrente = nuovo.current.flatMap { attuale in nuovo.queue.first { $0.id == attuale.itemID }?.track }
+        let padrone = persone[nuovo.hostID] ?? Persona(id: nuovo.hostID, handle: "", nome: "")
+        stato = StatoJam(codice: codice, padrone: padrone, persone: nuovo.people.compactMap { persone[$0.userID] },
+                         coda: coda, corrente: corrente,
+                         ospitiAggiungono: nuovo.settings.guestsCanAdd, ospitiControllano: nuovo.settings.guestsCanControl,
+                         sonoIlPadrone: nuovo.hostID == mioID, invitati: stato?.invitati ?? [])
+        Task { [weak self] in await self?.allinea() }
+    }
+
+    /// Il lettore suona quello che dice la stanza, dove dovrebbe essere adesso.
+    private func allinea() async {
+        guard let jam, let ultimo, let lettore else { return }
+        let atteso = await jam.expectedPosition()
+        let brano = atteso.flatMap { punto in ultimo.queue.first { $0.id == punto.itemID }?.track }
+        lettore.allinea(brano: brano, coda: ultimo.queue.map(\.track),
+                        posizione: Double(atteso?.positionMs ?? 0) / 1000, suona: atteso?.playing ?? false)
+    }
+
+    private func persona(_ p: JamPerson) -> Persona {
+        Persona(id: p.userID, handle: p.handle, nome: p.displayName, foto: Converti.media(p.avatar, client),
+                colore: Converti.colore(p.accent) ?? Converti.tinta(p.userID), amicizia: p.userID == mioID ? .io : .nessuno)
+    }
+
+    private func comando(_ lavoro: @escaping @Sendable (JamClient) async throws -> Void) {
+        guard let jam else { return }
+        Task { [weak self] in
+            do { try await lavoro(jam) } catch { self?.rifiuto = TestiJam.frase(error) }
+        }
+    }
+}
+
+// MARK: - I comandi del lettore vanno alla stanza
+
+extension JamVera: Stanza {
+    func suona(da posizione: Double) { comando { try await $0.play(position: posizione) } }
+    func pausa() { comando { try await $0.pause() } }
+    func vai(a posizione: Double) { comando { try await $0.seek(to: posizione) } }
+    func avanti() { comando { try await $0.skip(.next) } }
+    func indietro() { comando { try await $0.skip(.previous) } }
+
+    func suonaSubito(_ brano: Track) {
+        let qualcosaSuona = ultimo?.current != nil
+        comando { jam in
+            try await jam.add(tracks: [brano], next: true)
+            if qualcosaSuona { try await jam.skip(.next) } else { try await jam.play() }
+        }
+    }
+
+    func aggiungi(_ brano: Track, subito dopo: Bool) {
+        comando { try await $0.add(tracks: [brano], next: dopo) }
+    }
+}
+
+/// Le frasi della jam, in parole semplici.
+enum TestiJam {
+    static func frase(_ codice: JamErrorCode) -> String {
+        switch codice {
+        case .forbidden: "Only the host can do that in this jam."
+        case .queueFull: "The queue is full."
+        case .emptyQueue, .nothingPlaying: "Add a song to the jam first."
+        case .notFound: "That song isn't in the queue anymore."
+        default: "The jam didn't accept that. Try again."
+        }
+    }
+
+    static func frase(_ errore: Error) -> String {
+        if let api = errore as? APIError {
+            switch api {
+            case .notFound: return "There's no jam with that code."
+            case .forbidden: return "You can't join this jam."
+            case .networkDown: return "Can't reach the server."
+            case .unauthorized: return "Sign in again to join a jam."
+            default: break
+            }
+            if api.hostedJamCode != nil { return "You're already hosting a jam." }
+        }
+        return "Something went wrong with the jam. Try again."
+    }
+}

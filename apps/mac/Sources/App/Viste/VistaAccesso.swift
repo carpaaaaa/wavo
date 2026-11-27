@@ -22,6 +22,14 @@ struct VistaAccesso: View {
     @State private var attesa = false
     /// I secondi che mancano prima di poter chiedere un altro codice.
     @State private var conto = 60
+    /// Il browser con Discord si sta aprendo: non blocca gli altri pulsanti.
+    @State private var attesaDiscord = false
+
+    private var server: Server { .comune }
+    /// Il servizio del server, quando c'è (con i dati di prova no).
+    private var conServer: ServerAccount? { app.servizi.account as? ServerAccount }
+    /// L'errore da mostrare: quello dell'ultima azione, se no quello arrivato dal server (Discord, sessione scaduta).
+    private var avviso: String? { errore ?? (conServer != nil ? server.avvisoAccesso : nil) }
 
     var body: some View {
         GeometryReader { geo in
@@ -31,7 +39,11 @@ struct VistaAccesso: View {
                     .foregroundStyle(Tema.inchiostro)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 28)
-                if aspettaCodice {
+                if conServer != nil, server.stato == .irraggiungibile { rigaServer }
+                if conServer != nil, server.stato == .controllo {
+                    // all'avvio, mentre si chiede al server se c'è: solo il nome, niente modulo che poi sparisce
+                    EmptyView()
+                } else if aspettaCodice {
                     passoCodice
                 } else {
                     SegmentiPiano(voci: [(Modo.entra, "Sign in"), (Modo.crea, "Create account")], scelta: $modo)
@@ -45,7 +57,7 @@ struct VistaAccesso: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(Tema.fondo)
-        .onChange(of: modo) { errore = nil }
+        .onChange(of: modo) { errore = nil; server.avvisoAccesso = nil }
         .onChange(of: handle) { _, nuovo in
             // il nome è sempre minuscolo e senza spazi: lo si sistema mentre si scrive
             let pulito = nuovo.lowercased().filter { !$0.isWhitespace && $0 != "@" }
@@ -58,9 +70,30 @@ struct VistaAccesso: View {
                 modo = .crea; email = "nuova@example.com"; password = "unaPasswordLunga7"; handle = "giuli"; nome = "Nuova"
             case "codice":
                 email = "nuova@example.com"; aspettaCodice = true; codice = "1234"; errore = "That code isn't right. Check the email and try again."
+            case "server":
+                // una registrazione vera sul server locale, fino al passo del codice
+                let numero = String(Int(Date().timeIntervalSince1970) % 1_000_000)
+                modo = .crea; email = "nuova\(numero)@example.com"; password = "unaPasswordLunga7"; handle = "nuova\(numero)"; nome = "Nuova"
+                crea()
             default: break
             }
         }
+    }
+
+    // MARK: Server
+
+    /// Il server non risponde: una riga quieta, riprovare e, nelle build di sviluppo, i dati di prova.
+    private var rigaServer: some View {
+        VStack(spacing: 6) {
+            Text("Can't reach the server").carattere(13, .semi).foregroundStyle(Tema.inchiostro2)
+            HStack(spacing: 16) {
+                PulsanteParole(titolo: "Try again", colore: aspetto.accentoTesto(schema)) { Task { await server.controlla() } }
+                #if DEBUG
+                PulsanteParole(titolo: "Use demo data") { Task { await server.usaDatiDiProva() } }
+                #endif
+            }
+        }
+        .padding(.bottom, 22)
     }
 
     // MARK: Entra
@@ -69,10 +102,10 @@ struct VistaAccesso: View {
         VStack(spacing: 10) {
             Campo(titolo: "Email or @name", testo: $login, altezza: 40, invio: entra)
             Campo(titolo: "Password", testo: $password, sicuro: true, altezza: 40, invio: entra)
-            if let errore { RigaAvviso(errore).padding(.horizontal, 14) }
+            if let avviso { RigaAvviso(avviso).padding(.horizontal, 14) }
             PillolaLarga(titolo: "Sign in", attesa: attesa, azione: entra)
                 .padding(.top, 6)
-            PillolaLarga(titolo: "Continue with Discord", quieta: true, azione: conDiscord)
+            PillolaLarga(titolo: "Continue with Discord", quieta: true, attesa: attesaDiscord, azione: conDiscord)
         }
     }
 
@@ -162,6 +195,13 @@ struct VistaAccesso: View {
             }
             .padding(.bottom, 22)
             CampoCodice(codice: $codice, invio: verifica)
+            #if DEBUG
+            // il server locale rimanda il codice al posto dell'email: un tocco lo scrive nelle caselle
+            if let locale = conServer?.codiceDiProva {
+                PulsanteParole(titolo: "Use the local code \(locale)", colore: aspetto.accentoTesto(schema)) { codice = locale }
+                    .padding(.top, 10)
+            }
+            #endif
             if let errore { RigaAvviso(errore, centrato: true).padding(.top, 10) }
             PillolaLarga(titolo: "Confirm", attesa: attesa, azione: verifica)
                 .padding(.top, 20)
@@ -207,8 +247,16 @@ struct VistaAccesso: View {
         esegui { try await app.servizi.account.entra(login: login, password: password) }
     }
 
+    /// Col server apre il browser e torna subito: l'accesso finisce quando il browser riapre l'app.
     private func conDiscord() {
-        esegui { try await app.servizi.account.entraConDiscord() }
+        guard !attesaDiscord else { return }
+        attesaDiscord = true
+        errore = nil
+        server.avvisoAccesso = nil
+        Task {
+            do { try await app.servizi.account.entraConDiscord() } catch { withAnimation(Tema.breve) { errore = error.localizedDescription } }
+            attesaDiscord = false
+        }
     }
 
     private func crea() {
@@ -225,8 +273,9 @@ struct VistaAccesso: View {
 
     private func rimanda() {
         conto = 60
+        errore = nil
         Task {
-            try? await app.servizi.account.rimandaCodice(email: email)
+            do { try await app.servizi.account.rimandaCodice(email: email) } catch { withAnimation(Tema.breve) { errore = error.localizedDescription } }
             while conto > 0 {
                 try? await Task.sleep(for: .seconds(1))
                 conto -= 1
@@ -239,8 +288,16 @@ struct VistaAccesso: View {
         guard !attesa else { return }
         attesa = true
         errore = nil
+        server.avvisoAccesso = nil
         Task {
-            do { try await azione() } catch { withAnimation(Tema.breve) { errore = error.localizedDescription } }
+            do {
+                try await azione()
+            } catch let daConfermare as EmailDaConfermare {
+                // password giusta, email mai confermata: il server ha già mandato un codice, si va a scriverlo
+                withAnimation(Tema.breve) { email = daConfermare.email; codice = ""; aspettaCodice = true }
+            } catch {
+                withAnimation(Tema.breve) { errore = error.localizedDescription }
+            }
             attesa = false
         }
     }

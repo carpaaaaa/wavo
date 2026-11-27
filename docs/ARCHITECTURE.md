@@ -1,6 +1,6 @@
 # Architecture
 
-Solco is a music player built around four ideas.
+Wavo is a music player built around four ideas.
 
 1. **Your library is yours.** A track is identified by the recording (its ISRC when known), never by the place the
    audio comes from. Playlists, likes and history keep working when a source goes away or a new one is added, and
@@ -27,6 +27,7 @@ Packages/
   PlayerWeb/          a source that plays through the official web player in a hidden web view (Apple only)
   PlayerImport/       import from other services: exported files, public APIs, public links (Foundation only)
   PlayerCloud/        client of the server API and of the rooms (Foundation only)
+  PlayerTap/          the equaliser on the web player's audio, through a system audio tap (macOS only)
 apps/mac/             the Mac app (SwiftUI)
 design/               boards and visual work
 ```
@@ -46,13 +47,22 @@ Module names are neutral on purpose: renaming the product touches `marchio.json`
 Browsing (search, albums, artists, charts) uses public metadata APIs and returns `Track` values. Playing goes
 through `SourceResolver`, which asks the enabled sources in the order the listener chose and remembers who answered.
 
-| Source | What it plays |
-|---|---|
-| Local files | music on the computer |
-| Personal server | an OpenSubsonic compatible server (Navidrome and similar) |
-| Open catalogues | Audius, Internet Archive |
-| Web player | the official YouTube Music web player running in a hidden web view, controlled by the app |
-| Preview | the 30 second preview from the catalogue, when nothing else can play the track |
+| Source (default order) | What it plays | Engine |
+|---|---|---|
+| Web player | the official YouTube Music web player in a hidden web view, controlled by the app; ads blocked by default | web |
+| Audius | an open catalogue of independent artists | files |
+| Internet Archive | only items with an open licence, live concert trading collections and public domain records | files |
+| Preview | the 30 second preview from the catalogue, when nothing else has the track (lyrics are shown without timing) | files |
+| Personal server | an OpenSubsonic compatible server (written, not yet in the app: it needs a settings form) | files |
+| Local files | not yet | files |
+
+Two engines play: the web engine (the hidden web views) and the file engine (`PlayerAudio`, two decks with crossfade,
+gapless, loudness and the equaliser). The source that answers decides the engine. The web player gets a longer time
+limit the first time (it has to open the site), and the app warms it up at launch.
+
+The equaliser works on both: directly in the file engine, and on the web player's audio through a system audio tap
+(`PlayerTap`, off by default, needs the System Audio Recording permission; it never mutes the original audio unless the
+tap is really delivering sound).
 
 A source is any type that implements `PlaybackSource` (`resolve(track)` and optionally `search`). New sources can be
 added without touching the rest of the app.

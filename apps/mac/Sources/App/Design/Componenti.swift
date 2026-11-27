@@ -74,7 +74,7 @@ struct Pillola: View {
         Button(action: azione) {
             Text(titolo)
                 .carattere(12.5, .grassetto)
-                .foregroundStyle(quieta ? Tema.inchiostro : Tema.sopraAccento)
+                .foregroundStyle(quieta ? Tema.inchiostro : aspetto.sopraAccento)
                 .padding(.horizontal, 16)
                 .frame(height: 32)
                 .background(quieta ? Tema.piano : aspetto.accento, in: .capsule)
@@ -132,7 +132,7 @@ struct Avatar: View {
             } else {
                 Text(nome.prefix(1).uppercased())
                     .carattere(lato * 0.38, .grassetto)
-                    .foregroundStyle(Tema.sopraAccento)
+                    .foregroundStyle(Tema.sopra(colore.esadecimale))
             }
         }
         .frame(width: lato, height: lato)

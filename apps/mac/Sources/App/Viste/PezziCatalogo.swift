@@ -263,7 +263,7 @@ struct PulsanteAscolta: View {
     var body: some View {
         Button(action: azione) {
             Icona(suona ? "pause.fill" : "play.fill", misura: 17, peso: .semibold)
-                .foregroundStyle(Tema.sopraAccento)
+                .foregroundStyle(aspetto.sopraAccento)
                 // il triangolo pesa a sinistra: un filo a destra e sembra al centro
                 .offset(x: suona ? 0 : 1.5)
                 .frame(width: 48, height: 48)

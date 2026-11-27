@@ -43,13 +43,21 @@ struct FoglioImporta: View {
         .frame(width: 620)
         .background(Tema.fondo)
         .onAppear {
-            // per provare il foglio in uno stato preciso
+            // l'importazione scrive nella libreria di questa app
+            Importazione.app = app
+            // per provare il foglio in uno stato preciso; con `PROVA_IMPORTA_DA=<file>[:<file>…]` su file veri
             if let prova = Prova.valore("PROVA_IMPORTA") {
-                link = "https://example.com/playlist/notti"
+                if let da = Prova.valore("PROVA_IMPORTA_DA") {
+                    file = da.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+                } else {
+                    link = Importazione.linkDiProva
+                }
                 if prova == "esito" { rivedi = true }
                 avvia(fermaA: prova == "avanzamento" ? 0.6 : nil)
             }
         }
+        // chi chiude il foglio a metà ferma l'importazione
+        .onDisappear { lavoro?.cancel() }
     }
 
     private func titolo(_ testo: String, _ sotto: String) -> some View {
@@ -179,7 +187,9 @@ struct FoglioImporta: View {
     // MARK: 3. Esito
 
     private func resoconto(_ esito: EsitoImportazione) -> some View {
-        let trovati = esito.liste.reduce(0) { $0 + $1.trovati }, mancanti = esito.liste.reduce(0) { $0 + $1.mancanti }
+        // il titolo parla di brani: album salvati e artisti seguiti stanno solo nelle righe sotto
+        let brani = esito.liste.filter(\.diBrani)
+        let trovati = brani.reduce(0) { $0 + $1.trovati }, mancanti = brani.reduce(0) { $0 + $1.mancanti }
         let incerti = esito.incerti.count
         var frase = trovati == 1 ? "One song found" : "\(trovati) songs found"
         if incerti > 0 { frase += ", \(incerti) to review" }

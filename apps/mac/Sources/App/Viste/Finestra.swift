@@ -59,12 +59,13 @@ struct Finestra: View {
         }
         .background(Tema.fondo)
         .animation(Tema.molla, value: app.pannello)
-        .onChange(of: app.suono.dissolvenza) { app.lettore.aggiornaRegolazioni() }
-        .onChange(of: app.suono.albumSenzaPause) { app.lettore.aggiornaRegolazioni() }
-        .onChange(of: app.suono.volume) { app.lettore.aggiornaRegolazioni() }
-        .onChange(of: app.suono.guadagni) { app.lettore.aggiornaRegolazioni() }
-        .onChange(of: app.suono.equalizzatore) { app.lettore.aggiornaRegolazioni() }
-        .onChange(of: app.suono.ricordaPerUscita) { app.lettore.aggiornaRegolazioni() }
+        .onChange(of: app.suono.dissolvenza) { app.aggiornaSuono() }
+        .onChange(of: app.suono.albumSenzaPause) { app.aggiornaSuono() }
+        .onChange(of: app.suono.volume) { app.aggiornaSuono() }
+        .onChange(of: app.suono.guadagni) { app.aggiornaSuono() }
+        .onChange(of: app.suono.equalizzatore) { app.aggiornaSuono() }
+        .onChange(of: app.suono.ricordaPerUscita) { app.aggiornaSuono() }
+        .onChange(of: app.suono.equalizzatoreWeb) { app.aggiornaSuono() }
         .sheet(item: Bindable(app).foglio) { foglio in
             Group {
                 switch foglio {

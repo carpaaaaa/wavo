@@ -1,0 +1,343 @@
+import Foundation
+import PlayerCloud
+import PlayerModels
+
+// Amici, profili, riservatezza e classifica sul server.
+
+@MainActor
+final class ServerSociale: ServizioSociale {
+    /// Quanto dura una sessione privata accesa dalle pagine: il server vuole un'ora di fine, le pagine un interruttore.
+    static let durataSessionePrivata: TimeInterval = 6 * 3600
+
+    private unowned let server: Server
+    private var client: APIClient { server.client }
+
+    /// L'ultimo profilo privato letto: chi sono, la riservatezza com'è sul server, i legami com'erano.
+    private var io: PrivateUser?
+    /// L'ultimo quadro di amici e richieste: dice a ogni persona che amicizia c'è.
+    private var quadro: FriendsOverview?
+
+    init(server: Server) { self.server = server }
+
+    func ricorda(_ user: PrivateUser) { io = user }
+
+    func dimentica() {
+        io = nil
+        quadro = nil
+    }
+
+    // MARK: Amicizie
+
+    private func rileggiQuadro() async throws -> FriendsOverview {
+        let letto = try await alServer { try await client.friends() }
+        quadro = letto
+        return letto
+    }
+
+    private func amicizia(_ id: String) -> StatoAmicizia {
+        if id == io?.id { return .io }
+        guard let quadro else { return .nessuno }
+        if quadro.friends.contains(where: { $0.id == id }) { return .amico }
+        if quadro.incoming.contains(where: { $0.user.id == id }) { return .richiestaRicevuta }
+        if quadro.outgoing.contains(where: { $0.user.id == id }) { return .richiestaInviata }
+        return .nessuno
+    }
+
+    private func persona(_ utente: CompactUser) -> Persona {
+        Converti.persona(utente, amicizia(utente.id), client)
+    }
+
+    func amiciInAscolto() async throws -> [AmicoInAscolto] {
+        let voci = try await alServer { try await client.friendsActivity() }
+        return voci.map { voce in
+            let p = Converti.persona(voce.user, .amico, client)
+            return AmicoInAscolto(id: p.id, nome: p.nome, handle: p.handle, foto: p.foto, colore: p.colore, brano: voce.track, suona: voce.playing)
+        }
+    }
+
+    func amici() async throws -> [Persona] {
+        try await rileggiQuadro().friends.map { Converti.persona($0.user, .amico, client) }
+    }
+
+    func richieste() async throws -> [RichiestaAmicizia] {
+        let letto = try await rileggiQuadro()
+        return letto.incoming.map { RichiestaAmicizia(id: $0.id, persona: Converti.persona($0.user, .richiestaRicevuta, client), ricevuta: true) }
+            + letto.outgoing.map { RichiestaAmicizia(id: $0.id, persona: Converti.persona($0.user, .richiestaInviata, client), ricevuta: false) }
+    }
+
+    func chiediAmicizia(handle scritto: String) async throws {
+        let handle = HandleRules.normalize(scritto)
+        guard !handle.isEmpty else { throw Avviso("Enter the name of the person you want to add.") }
+        if handle == io?.handle { throw Avviso("That's you.") }
+        _ = try await alServer(handle: handle) { try await client.requestFriend(handle: handle) }
+        quadro = nil
+    }
+
+    /// `id` è quello della richiesta (dalla pagina Amici) o quello della persona (dal suo profilo).
+    private func richiesta(_ id: String, ricevuta: Bool) async throws -> String {
+        func cerca(_ q: FriendsOverview) -> String? {
+            let elenco = ricevuta ? q.incoming : q.outgoing
+            return elenco.first { $0.id == id || $0.user.id == id }?.id
+        }
+        if let quadro, let trovata = cerca(quadro) { return trovata }
+        guard let trovata = cerca(try await rileggiQuadro()) else { throw Avviso("This request isn't there anymore.") }
+        return trovata
+    }
+
+    func rispondi(richiesta id: String, accetta: Bool) async throws {
+        let vera = try await richiesta(id, ricevuta: true)
+        if accetta {
+            _ = try await alServer { try await client.acceptFriendRequest(id: vera) }
+        } else {
+            try await alServer { try await client.declineFriendRequest(id: vera) }
+        }
+        quadro = nil
+    }
+
+    func annulla(richiesta id: String) async throws {
+        let vera = try await richiesta(id, ricevuta: false)
+        try await alServer { try await client.withdrawFriendRequest(id: vera) }
+        quadro = nil
+    }
+
+    func rimuoviAmico(_ id: String) async throws {
+        try await alServer { try await client.removeFriend(userID: id) }
+        quadro = nil
+    }
+
+    func cercaPersone(_ testo: String) async throws -> [Persona] {
+        let cercato = testo.trimmingCharacters(in: CharacterSet(charactersIn: "@ "))
+        guard cercato.count >= 2 else { return [] }
+        if quadro == nil { _ = try? await rileggiQuadro() }
+        return try await alServer { try await client.searchUsers(cercato) }.map(persona)
+    }
+
+    // MARK: Profili
+
+    func profilo(handle: String?) async throws -> Profilo {
+        if let handle, HandleRules.normalize(handle) != io?.handle {
+            return try await altro(HandleRules.normalize(handle))
+        }
+        return try await mio()
+    }
+
+    private func mio() async throws -> Profilo {
+        let client = self.client
+        let me = try await alServer { try await client.me() }
+        io = me.user
+        let handle = me.user.handle
+        async let numeri = try? client.myStats()
+        async let liste = try? Pagination.collect(maxItems: 30) { try await client.userPlaylists(handle: handle, cursor: $0) }
+        var profilo = base(me.user.profile)
+        profilo.amicizia = .io
+        profilo.amici = me.counts.friends
+        profilo.visite = me.user.views
+        profilo.discord = me.user.privacy.showDiscord ? me.user.discord?.username : nil
+        if let numeri = await numeri {
+            profilo.oreStagione = numeri.season.seconds / 3600
+            profilo.postoStagione = numeri.season.rank
+            profilo.giorniDiFila = numeri.streakDays
+        }
+        profilo.playlist = schede(await liste ?? [])
+        return profilo
+    }
+
+    private func altro(_ handle: String) async throws -> Profilo {
+        let client = self.client
+        let utente = try await alServer(handle: handle) { try await client.user(handle: handle) }
+        async let numeri = try? client.userStats(handle: handle)
+        async let liste = try? Pagination.collect(maxItems: 30) { try await client.userPlaylists(handle: handle, cursor: $0) }
+        async let tavola = try? client.leaderboard(limit: 100)
+        var profilo = base(utente.profile)
+        profilo.amicizia = switch utente.relation {
+        case .me: .io
+        case .friend: .amico
+        case .requestSent: .richiestaInviata
+        case .requestReceived: .richiestaRicevuta
+        default: .nessuno
+        }
+        profilo.visite = utente.views
+        profilo.discord = utente.discord?.username
+        profilo.giorniNoti = false
+        if let numeri = await numeri { profilo.postoStagione = numeri.season.rank }
+        // le ore del mese non sono nei numeri pubblici: si leggono dalla classifica, se ci sta
+        if let voce = await tavola?.entries.first(where: { $0.user.id == utente.id }) { profilo.oreStagione = voce.seconds / 3600 }
+        let ascolti = utente.relation == .friend ? ((try? await client.friendsActivity()) ?? []) : []
+        if let ascolto = ascolti.first(where: { $0.user.id == utente.id }) {
+            profilo.ascolta = ascolto.track
+            profilo.suona = ascolto.playing
+        }
+        profilo.playlist = schede(await liste ?? [])
+        return profilo
+    }
+
+    /// Quello che il profilo ha uguale per me e per gli altri.
+    private func base(_ u: UserProfile) -> Profilo {
+        let posseduti = u.badges.map(Converti.badge)
+        // in vista quelli scelti, nell'ordine scelto; se non ne ha scelto nessuno, i primi del catalogo
+        let scelti = u.featuredBadges.compactMap { voluto in
+            posseduti.first { $0.id == voluto.id.rawValue && (voluto.season == nil || $0.stagione == voluto.season) }
+        }
+        var profilo = Profilo(nome: u.displayName, handle: u.handle, bio: u.bio, foto: Converti.media(u.avatar, client),
+                              banner: Converti.media(u.banner, client), sfumatura: (u.theme?.colors ?? []).compactMap { Converti.colore($0) },
+                              verso: Double(u.theme?.angle ?? 135), badge: Array((scelti.isEmpty ? posseduti : scelti).prefix(6)),
+                              vetrina: u.showcase.compactMap(Converti.album), amici: 0, oreStagione: 0, postoStagione: nil, giorniDiFila: 0)
+        profilo.id = u.id
+        profilo.badgeOttenuti = posseduti
+        profilo.accento = Converti.colore(u.accent)
+        profilo.sfondo = Converti.media(u.background, client)
+        profilo.schedaOpacita = u.card?.opacity ?? 1
+        profilo.schedaSfocatura = u.card?.blur ?? 0
+        profilo.effettoNome = Converti.effetto(u.nameEffect)
+        if let anello = u.avatarRing, anello.style != .none {
+            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, alone: anello.style == .glow)
+        }
+        profilo.inno = u.anthem
+        profilo.luogo = u.location
+        profilo.pronomi = u.pronouns
+        profilo.legami = u.links.compactMap { link in
+            guard let url = URL(string: link.url) else { return nil }
+            return Profilo.Legame(tipo: Converti.tipoApp(link.kind, url: url), url: url, etichetta: link.label?.isEmpty == false ? link.label : nil)
+        }
+        return profilo
+    }
+
+    private func schede(_ elenco: [Playlist]) -> [Profilo.Lista] {
+        elenco.map { lista in
+            Profilo.Lista(id: lista.id, nome: lista.name,
+                          copertina: Converti.media(lista.cover, client) ?? server.libreria.figura(di: lista.id))
+        }
+    }
+
+    func salva(_ modifica: ModificaProfilo) async throws -> Profilo {
+        let client = self.client
+        if io == nil { io = try await alServer { try await client.me().user } }
+        guard let io else { throw Avviso("You were signed out. Sign in again.") }
+        let nome = modifica.nome.trimmingCharacters(in: .whitespaces)
+        guard (1...32).contains(nome.count) else { throw Avviso("The name must be 1 to 32 characters.") }
+        guard modifica.bio.count <= 190 else { throw Avviso("The bio can be up to 190 characters.") }
+        guard modifica.legami.count <= 6, modifica.legami.allSatisfy({ $0.url.scheme == "https" && $0.url.absoluteString.count <= 200 }) else {
+            throw Avviso("Up to six links, each starting with https.")
+        }
+        let discord = modifica.discord.trimmingCharacters(in: .whitespaces)
+        if !discord.isEmpty, io.discord == nil { throw Avviso("Your Discord name comes from your Discord account, which isn't connected yet.") }
+
+        var patch = ProfilePatch()
+        patch.displayName = nome
+        patch.bio = modifica.bio
+        patch.pronouns = String(modifica.pronomi.prefix(40))
+        patch.location = String(modifica.luogo.prefix(40))
+        if modifica.handle != io.handle { patch.handle = modifica.handle }
+        patch.accent = .set(Converti.hex(modifica.accento))
+        patch.theme = modifica.sfumatura.isEmpty ? .clear
+            : .set(ProfileTheme(colors: modifica.sfumatura.prefix(3).map(Converti.hex), angle: min(360, max(0, Int(modifica.verso.rounded())))))
+        patch.card = .set(ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded()))))
+        patch.nameEffect = Converti.effetto(modifica.effettoNome)
+        patch.avatarRing = modifica.anello.map { .set(AvatarRing(color: Converti.hex($0.colore), style: $0.alone ? .glow : .solid)) } ?? .clear
+        patch.anthem = modifica.inno.map { .set($0) } ?? .clear
+        patch.showcase = modifica.vetrina.prefix(6).map(Converti.vetrina)
+        // un legame che non è cambiato tiene il tipo preciso che aveva sul server
+        patch.links = modifica.legami.map { legame in
+            let prima = io.links.first { $0.url == legame.url.absoluteString }
+            return ProfileLink(kind: prima?.kind ?? Converti.tipoServer(legame), url: legame.url.absoluteString, label: legame.etichetta ?? prima?.label)
+        }
+        patch.featuredBadges = modifica.badgeInVista.prefix(6).map { FeaturedBadge(id: BadgeID(rawValue: $0.id), season: $0.stagione) }
+        if io.discord != nil, io.privacy.showDiscord != !discord.isEmpty {
+            patch.privacy = PrivacyPatch(showDiscord: !discord.isEmpty)
+        }
+        let salvato = try await alServer(handle: modifica.handle) { try await client.updateProfile(patch) }
+        self.io = salvato.user
+
+        // le immagini dopo il resto: il server lo accetta tutto o niente, le immagini una alla volta
+        try await immagine(.avatar, nuova: modifica.nuovaFoto, togli: modifica.togliFoto)
+        try await immagine(.banner, nuova: modifica.nuovoBanner, togli: modifica.togliBanner)
+        try await immagine(.background, nuova: modifica.nuovoSfondo, togli: modifica.togliSfondo)
+        if let account = server.account.account {
+            server.account.account = Account(id: account.id, email: account.email, handle: salvato.user.handle, nome: salvato.user.displayName)
+        }
+        return try await mio()
+    }
+
+    private func immagine(_ posto: ProfileImageSlot, nuova: URL?, togli: Bool) async throws {
+        let client = self.client
+        if let nuova {
+            let file = try Converti.immagine(nuova)
+            guard file.dati.count <= posto.maxBytes else {
+                throw Avviso(posto == .avatar ? "The photo can be up to 4 MB." : "This image can be up to 8 MB.")
+            }
+            _ = try await alServer { try await client.uploadProfileImage(posto, data: file.dati, contentType: file.tipo) }
+        } else if togli {
+            try await alServer { try await client.deleteProfileImage(posto) }
+        }
+    }
+
+    // MARK: Riservatezza
+
+    func riservatezza() async throws -> Riservatezza {
+        let client = self.client
+        let user = try await alServer { try await client.me().user }
+        io = user
+        return Self.riservatezza(user.privacy)
+    }
+
+    static func riservatezza(_ p: PrivacySettings) -> Riservatezza {
+        var r = Riservatezza()
+        r.condividiAscolto = p.shareListening != .off
+        r.sessionePrivata = (p.privateUntil?.date ?? .distantPast) > Date()
+        r.inClassifica = p.leaderboard
+        r.mostraVisite = p.showViews
+        r.trovabile = p.discoverable
+        r.richieste = switch p.friendRequests {
+        case .nobody: .nessuno
+        case .friendsOfFriends: .amiciDiAmici
+        default: .tutti
+        }
+        return r
+    }
+
+    func salva(_ riservatezza: Riservatezza) async throws {
+        let client = self.client
+        if io == nil { io = try await alServer { try await client.me().user } }
+        guard let io else { return }
+        let ora = Self.riservatezza(io.privacy)
+        guard ora != riservatezza else { return }
+        var patch = PrivacyPatch()
+        if ora.condividiAscolto != riservatezza.condividiAscolto { patch.shareListening = riservatezza.condividiAscolto ? .friends : .off }
+        // si manda solo quando l'interruttore cambia: un salvataggio qualunque non deve allungarla
+        if ora.sessionePrivata != riservatezza.sessionePrivata {
+            patch.privateUntil = riservatezza.sessionePrivata ? .set(Date().addingTimeInterval(Self.durataSessionePrivata)) : .clear
+        }
+        if ora.inClassifica != riservatezza.inClassifica { patch.leaderboard = riservatezza.inClassifica }
+        if ora.mostraVisite != riservatezza.mostraVisite { patch.showViews = riservatezza.mostraVisite }
+        if ora.trovabile != riservatezza.trovabile { patch.discoverable = riservatezza.trovabile }
+        if ora.richieste != riservatezza.richieste {
+            patch.friendRequests = switch riservatezza.richieste {
+            case .tutti: .everyone
+            case .amiciDiAmici: .friendsOfFriends
+            case .nessuno: .nobody
+            }
+        }
+        self.io = try await alServer { try await client.updateProfile(ProfilePatch(privacy: patch)) }.user
+    }
+
+    // MARK: Classifica
+
+    func classifica(stagione: String?, soloAmici: Bool) async throws -> Stagione {
+        let client = self.client
+        let tavola = try await alServer { try await client.leaderboard(season: stagione, scope: soloAmici ? .friends : .global, limit: 100) }
+        if quadro == nil { _ = try? await rileggiQuadro() }
+        if io == nil { io = try? await client.me().user }
+        let voci = tavola.entries.map { VoceClassifica(posto: $0.rank, persona: persona($0.user), secondi: $0.seconds) }
+        var mia: VoceClassifica?
+        if let me = tavola.me {
+            mia = voci.first { $0.persona.amicizia == .io }
+                ?? io.map { VoceClassifica(posto: me.rank, persona: Converti.persona($0.profile.compact, .io, client), secondi: me.seconds) }
+        }
+        return Stagione(id: tavola.season.id, fine: tavola.season.endsAt.date, definitiva: tavola.season.final, voci: voci, io: mia)
+    }
+
+    func stagioniPassate() async throws -> [String] {
+        let client = self.client
+        return try await alServer { try await Pagination.collect(maxItems: 24) { try await client.seasons(cursor: $0) } }.map(\.id)
+    }
+}

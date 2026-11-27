@@ -171,7 +171,7 @@ struct TesseraPersona: View {
                 if let stato {
                     Text(stato.testo)
                         .carattere(11, .grassetto)
-                        .foregroundStyle(stato.pieno ? Tema.sopraAccento : Tema.inchiostro2)
+                        .foregroundStyle(stato.pieno ? aspetto.sopraAccento : Tema.inchiostro2)
                         .padding(.horizontal, 11)
                         .frame(height: 26)
                         .background(stato.pieno ? aspetto.accento : Tema.fondo, in: .capsule)

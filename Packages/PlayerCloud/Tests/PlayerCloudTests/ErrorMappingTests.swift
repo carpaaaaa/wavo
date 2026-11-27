@@ -174,3 +174,10 @@ import Testing
         #expect(await client.isSignedIn)
     }
 }
+
+@Test func ilLimiteAiCambiDiNomeNonPassaDaSolo() {
+    let limite = APIError.rateLimited(retryAfter: nil, APIFailure(code: "handle_change_limit", status: 429, message: "x"))
+    let troppe = APIError.rateLimited(retryAfter: 3, APIFailure(code: "rate_limited", status: 429, message: "x"))
+    #expect(!limite.isTransient)
+    #expect(troppe.isTransient)
+}

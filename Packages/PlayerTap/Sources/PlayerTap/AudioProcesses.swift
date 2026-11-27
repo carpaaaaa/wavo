@@ -1,3 +1,4 @@
+import AppKit
 import CoreAudio
 import Darwin
 import Foundation
@@ -8,7 +9,8 @@ public struct AudioProcess: Sendable, Equatable, Hashable, Identifiable {
     public var objectID: UInt32
     public var pid: pid_t
     public var bundleID: String?
-    /// Vero se in questo momento ha un'uscita accesa (non dice se dentro c'è suono o silenzio).
+    /// Vero se in questo momento ha un'uscita accesa. Non dice se dentro c'è suono: l'aiutante di WebKit
+    /// la tiene accesa anche a lettore fermo (osservato su macOS 27, vedi NOTES).
     public var isRunningOutput: Bool
     public var isRunning: Bool
 
@@ -31,19 +33,25 @@ public protocol TapObservation: AnyObject, Sendable {
 /// Chi sa elencare i processi audio. Elencare non chiede nessun permesso.
 public protocol AudioProcessListing: Sendable {
     func processes() -> [AudioProcess]
-    /// Avvisa quando la lista cambia (un processo nasce o muore). Si smette lasciando andare il risultato.
+    /// Avvisa quando la lista cambia (un processo nasce o muore). Si smette con `cancel()`.
     func observeList(_ onChange: @escaping @Sendable () -> Void) -> any TapObservation
 }
 
 /// Chi sa dire di chi è un processo.
 public protocol ProcessLineage: Sendable {
     var ownPID: pid_t { get }
+    /// Vero se il sistema sa dire chi risponde di un processo (vedi `responsiblePID`).
+    var canTellResponsible: Bool { get }
     /// Il processo che risponde di `pid` davanti al sistema (per un aiutante di WebKit è l'app che lo usa).
     /// `nil` se il sistema non lo sa dire.
     func responsiblePID(of pid: pid_t) -> pid_t?
     /// Quando è partito, in secondi dal 1970.
     func startTime(of pid: pid_t) -> TimeInterval?
     func executablePath(of pid: pid_t) -> String?
+    /// Il nome che il sistema mostra per il processo. Per gli aiutanti di WebKit è "<nome dell'app> Graphics and Media".
+    func displayName(of pid: pid_t) -> String?
+    /// Il nostro nome come lo mostra il sistema.
+    var ownDisplayName: String? { get }
 }
 
 // MARK: Le versioni vere
@@ -90,6 +98,7 @@ public struct SystemAudioProcesses: AudioProcessListing {
 
 final class SystemObservation: TapObservation, @unchecked Sendable {
     static let queue = DispatchQueue(label: "player-tap.listeners")
+    // si tocca solo da chi crea e da `cancel`, mai insieme: lo garantisce chi la usa (la coda del motore)
     private var listeners: [HALListener]
 
     init(listeners: [HALListener]) { self.listeners = listeners }
@@ -120,6 +129,7 @@ public struct SystemProcessLineage: ProcessLineage {
 
     /// Vero se su questo sistema la funzione c'è.
     public static var canTellResponsible: Bool { responsible != nil }
+    public var canTellResponsible: Bool { Self.canTellResponsible }
 
     public func responsiblePID(of pid: pid_t) -> pid_t? {
         guard let function = Self.responsible else { return nil }
@@ -139,5 +149,13 @@ public struct SystemProcessLineage: ProcessLineage {
         let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return nil }
         return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    public func displayName(of pid: pid_t) -> String? {
+        NSRunningApplication(processIdentifier: pid)?.localizedName
+    }
+
+    public var ownDisplayName: String? {
+        NSRunningApplication.current.localizedName ?? ProcessInfo.processInfo.processName
     }
 }

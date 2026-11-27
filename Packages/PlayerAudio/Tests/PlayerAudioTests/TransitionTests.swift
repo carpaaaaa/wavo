@@ -65,8 +65,8 @@ extension OneAtATime {
         @Test func attaccatiConLEqualizzatoreAcceso() async throws {
             // Con una curva accesa i filtri hanno memoria. Se il tap del primo brano finisce prima che parta quello
             // del secondo, la memoria passa di mano e l'uscita è quella di un flusso solo; se no, il secondo parte
-            // da zero. Il motore mette l'ordine dalla parte giusta ma non può garantirlo (riesce circa tre volte su
-            // quattro): qui si controlla che il passaggio avvenga comunque e, quando la memoria passa, che il
+            // da zero. Il motore mette l'ordine dalla parte giusta ma non può garantirlo (nelle prove è riuscito 23
+            // volte su 23, ma non è una promessa): qui si controlla che il passaggio avvenga comunque e, quando la memoria passa, che il
             // risultato sia quello giusto. Che passi sempre non si può pretendere, e la prova non lo finge.
             var settings = AudioSettings(normalization: .off)
             settings.eq = EQSettings(enabled: true, gains: [9, 6, 3, 0, 0, 0, 0, 0, 0, 0], preampDB: -9, autoPreamp: false)

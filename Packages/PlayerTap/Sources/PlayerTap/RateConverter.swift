@@ -109,21 +109,24 @@ final class RateConverter {
     func pull(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int) {
         guard frames > 0 else { return }
         let half = Int64(Self.half)
+        // Quanti campioni d'entrata servono oltre il punto di lettura per questo blocco (filtro compreso).
+        let ahead = (Double(frames) * baseStep * trim).rounded(.up) + (isUnity ? 0 : Double(half))
         if !primed {
-            // Si parte solo con la scorta piena, e da un punto che la lascia intera.
-            let needed = Int64(cushion) + Int64(Self.taps)
-            if written >= needed {
-                position = Double(written - Int64(cushion) - (isUnity ? 0 : half))
-                primed = true
-                trim = 1
-            } else {
+            // Si parte (o si riparte) solo quando, dopo questo blocco, resta intera la scorta.
+            // Alla prima partenza si salta in avanti vicino alla testa; dopo un buco si resta dove si era,
+            // così non si risente niente due volte.
+            let start = Double(written) - Double(cushion) - ahead
+            if start > position { position = start.rounded(.down) }
+            if Double(written) - position < Double(cushion) + ahead || position < 0 {
                 for i in 0..<frames { left[i] = 0; right[i] = 0 }
                 return
             }
+            primed = true
+            trim = 1
         }
         // Serbatoio troppo pieno (chi legge è rimasto indietro): si salta avanti invece di leggere roba sovrascritta.
         if Double(written) - position > Double(capacity / 2) {
-            position = Double(written - Int64(cushion) - (isUnity ? 0 : half))
+            position = (Double(written) - Double(cushion) - ahead).rounded(.down)
             overruns &+= 1
         }
 

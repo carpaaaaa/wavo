@@ -1,8 +1,8 @@
 {
-  "nome": "Solco",
-  "nota": "Il nome dell'app sta solo qui. Per cambiarlo: modifica questo file e lancia Scripts/applica-marchio.sh. I moduli del codice hanno nomi neutri (PlayerModels, PlayerCore, PlayerAudio, PlayerCloud) e non vanno rinominati.",
-  "identificativo": "com.carpa.solco",
-  "schema_url": "solco",
+  "nome": "Wavo",
+  "nota": "Il nome dell'app sta solo qui. Per cambiarlo: modifica questo file e lancia Scripts/applica-marchio.sh. I moduli del codice hanno nomi neutri (PlayerModels, PlayerCore, PlayerAudio, PlayerWeb, PlayerImport, PlayerCloud, PlayerTap) e non vanno rinominati.",
+  "identificativo": "com.carpa.wavo",
+  "schema_url": "wavo",
   "sito": "",
   "server": "http://127.0.0.1:8787",
   "discord_client_id": "",

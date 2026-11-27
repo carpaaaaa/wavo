@@ -167,13 +167,17 @@ struct LiveTransport: HTTPTransport {
     }
 }
 
-/// I WebSocket veri, che registrano i messaggi ricevuti col nome di chi li riceve.
+/// I WebSocket veri, che registrano i messaggi ricevuti col nome di chi li riceve. `opened`: se c'è, ci finiscono i
+/// socket aperti, così una prova può farne cadere uno come farebbe la rete.
 struct LiveSocketTransport: SocketTransport {
     let who: String
+    var opened: LiveBox<LiveSocket>? = nil
     let base = URLSessionSocketTransport()
 
     func connect(to url: URL, userAgent: String) async throws -> any SocketConnection {
-        LiveSocket(inner: try await base.connect(to: url, userAgent: userAgent), who: who)
+        let socket = LiveSocket(inner: try await base.connect(to: url, userAgent: userAgent), who: who)
+        opened?.append(socket)
+        return socket
     }
 }
 
@@ -190,6 +194,18 @@ struct LiveSocket: SocketConnection {
     }
 
     func close(code: Int, reason: String?) async { await inner.close(code: code, reason: reason) }
+}
+
+/// Un orologio vero ma sbagliato di `skew` secondi, come quello di un dispositivo regolato male.
+struct SkewedClock: CloudClock {
+    let skew: TimeInterval
+
+    func now() -> Date { Date().addingTimeInterval(skew) }
+
+    func sleep(for seconds: TimeInterval) async throws {
+        guard seconds > 0 else { return }
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
 }
 
 /// Un elenco che si riempie da un altro lavoro (gli eventi di una stanza, le notifiche del poller).
@@ -259,15 +275,20 @@ actor LiveWorld {
         return person
     }
 
+    private func pair(_ a: LivePerson, _ b: LivePerson) -> String { [a.id, b.id].sorted().joined(separator: "+") }
+
     /// Fa diventare amici due persone, se non lo sono già: uno chiede, l'altro accetta.
     func befriend(_ a: LivePerson, _ b: LivePerson) async throws {
-        let key = [a.id, b.id].sorted().joined(separator: "+")
-        guard !friendships.contains(key) else { return }
+        guard !friendships.contains(pair(a, b)) else { return }
         if case .pending(let request) = try await a.client.requestFriend(handle: b.handle) {
             _ = try await b.client.acceptFriendRequest(id: request.id)
         }
-        friendships.insert(key)
+        friendships.insert(pair(a, b))
     }
+
+    /// Per le prove che fanno il giro dell'amicizia a mano.
+    func noteFriends(_ a: LivePerson, _ b: LivePerson) { friendships.insert(pair(a, b)) }
+    func forgetFriends(_ a: LivePerson, _ b: LivePerson) { friendships.remove(pair(a, b)) }
 }
 
 /// Immagini vere e minuscole, fatte a mano: il server guarda i primi byte, ma qui sono file validi fino in fondo.

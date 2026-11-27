@@ -102,7 +102,10 @@ struct LastraAmici: View {
                     }
                     .padding(.vertical, 5).padding(.horizontal, 4)
                 }
-                invito.padding(.top, 8)
+                // l'invito vero arriva dal server; con i dati di prova se ne mostra uno d'esempio
+                if Server.comune.invitoJam != nil || app.servizi.jam is ProvaJam {
+                    invito.padding(.top, 8)
+                }
             }
             .padding(12)
             .frame(width: 250)
@@ -112,17 +115,29 @@ struct LastraAmici: View {
     /// Un invito a una jam. Raggio 10: è a 12 dal bordo di una lastra di raggio 22.
     private var invito: some View {
         VStack(spacing: 10) {
+            let vero = Server.comune.invitoJam
             HStack(spacing: -7) {
-                ForEach(app.amici.prefix(2)) { amico in
-                    Avatar(url: amico.foto, nome: amico.nome, lato: 28, colore: Color(hex: amico.colore))
+                if let vero {
+                    Avatar(url: vero.da.foto, nome: vero.da.nome, lato: 28, colore: Color(hex: vero.da.colore))
+                } else {
+                    ForEach(app.amici.prefix(2)) { amico in
+                        Avatar(url: amico.foto, nome: amico.nome, lato: 28, colore: Color(hex: amico.colore))
+                    }
                 }
             }
             VStack(spacing: 1) {
-                Text("\(app.amici.first?.nome ?? "A friend") invites you to a jam").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+                Text("\(vero?.da.nome ?? app.amici.first?.nome ?? "A friend") invites you to a jam").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
                 Text("Join and listen together").carattere(12).foregroundStyle(Tema.inchiostro2)
             }
             .multilineTextAlignment(.center)
-            Pillola(titolo: "Join") {}
+            Pillola(titolo: "Join") {
+                guard let vero else { app.pannello = .jam; return }
+                Task {
+                    try? await app.servizi.jam.entra(codice: vero.codice)
+                    Server.comune.invitoJam = nil
+                    app.pannello = .jam
+                }
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(12)

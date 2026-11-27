@@ -72,3 +72,22 @@ import Foundation
         #expect(String(decoding: back, as: UTF8.self).contains("\"duration_ms\":215000"))
     }
 }
+
+@Suite struct NomiDArteTests {
+    typealias C = TrackMatcher.Candidate
+
+    @Test func segniComeLettere() {
+        #expect(Normalize.key("Ke$ha") == Normalize.key("Kesha"))
+        #expect(Normalize.key("P!nk") == Normalize.key("Pink"))
+        #expect(Normalize.key("A$AP Rocky") == Normalize.key("ASAP Rocky"))
+        // fuori dalle parole il segno resta un segno
+        #expect(Normalize.tokens("$100 Bill") == ["100", "bill"])
+        #expect(Normalize.tokens("Help!") == ["help"])
+    }
+
+    @Test func keshaTrovaKeDollaroHa() {
+        let a = C(title: "TiK ToK", artist: "Kesha", durationMs: 199_000)
+        let b = C(title: "TiK ToK", artist: "Ke$ha", durationMs: 200_000)
+        #expect(TrackMatcher.verdict(a, b) == .same)
+    }
+}

@@ -1,3 +1,4 @@
+import PlayerTap
 import SwiftUI
 
 /// Una curva pronta dell'equalizzatore, letta da `eq-presets.json` (lo stesso file su ogni piattaforma).
@@ -27,6 +28,10 @@ final class Suono {
     var volume: Volume = .normale
     var albumSenzaPause = true
     var ricordaPerUscita = true
+    /// L'equalizzatore anche sull'audio del lettore web: chiede il permesso di registrare l'audio del Mac. Spento di serie.
+    var equalizzatoreWeb = UserDefaults.standard.bool(forKey: "eqWeb") {
+        didSet { UserDefaults.standard.set(equalizzatoreWeb, forKey: "eqWeb") }
+    }
 
     private(set) var curve: [CurvaPronta] = []
     static let bande = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
@@ -108,6 +113,7 @@ struct VistaSuono: View {
                     }
                     riga("Gapless albums", "No crossfade within the same album", $suono.albumSenzaPause)
                     riga("Remember for each output", "Headphones and speakers each keep their own curve", $suono.ricordaPerUscita)
+                    EqualizzatoreWeb(suono: suono, tap: app.tap, colore: aspetto.accentoTesto(schema))
                 }
                 .padding(18)
                 .frame(width: 300)
@@ -217,5 +223,42 @@ struct Segmenti<Valore: Hashable>: View {
         }
         .frame(height: 34)
         .background(Tema.fondo, in: .rect(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// L'interruttore dell'equalizzatore sull'audio del lettore web, con il suo stato in una riga.
+/// Senza permesso l'audio resta com'è: lo si dice, e un tasto apre le Impostazioni di Sistema al punto giusto.
+struct EqualizzatoreWeb: View {
+    @Bindable var suono: Suono
+    let tap: TapController
+    let colore: Color
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Equalizer on the web player").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+                Text(stato).carattere(12).foregroundStyle(Tema.inchiostro2)
+                if tap.state == .needsPermission {
+                    Button("Open System Settings") { _ = tap.openPrivacySettings() }
+                        .buttonStyle(.plain)
+                        .carattere(12, .semi)
+                        .foregroundStyle(colore)
+                        .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+            Toggle("Equalizer on the web player", isOn: $suono.equalizzatoreWeb)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(colore)
+        }
+    }
+
+    private var stato: String {
+        guard suono.equalizzatoreWeb else { return "Asks to record this Mac's audio, only its own" }
+        switch tap.state {
+        case .off, .starting: return "Starts with the next song from the web player"
+        case .active: return "On"
+        case .needsPermission: return "Allow System Audio Recording, then play a song"
+        case .unavailable(let motivo): return motivo.isEmpty ? "Not available on this Mac" : motivo
+        }
     }
 }

@@ -24,6 +24,11 @@ packages:
     path: ../../Packages/PlayerAudio
   PlayerImport:
     path: ../../Packages/PlayerImport
+  PlayerTap:
+    path: ../../Packages/PlayerTap
+  # Il client del server: account, amici, libreria, playlist, ascolto, classifica.
+  PlayerCloud:
+    path: ../../Packages/PlayerCloud
 
 settings:
   base:
@@ -50,6 +55,9 @@ targets:
     sources:
       - path: Sources/App
       - path: Resources/Assets.xcassets
+      # L'icona, fatta con Icon Composer: «Fragola di notte» (design/icona), scelta da carpa il 27 novembre 2026.
+      - path: Resources/AppIcon.icon
+        buildPhase: resources
       # Le curve dell'equalizzatore, le stesse per ogni piattaforma.
       - path: ../../spec/eq-presets.json
         buildPhase: resources
@@ -66,11 +74,15 @@ targets:
       - package: PlayerAudio
         product: PlayerDSP
       - package: PlayerImport
+      - package: PlayerTap
+        product: PlayerTap
+      - package: PlayerCloud
     settings:
       base:
         ENABLE_APP_SANDBOX: NO
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Config/Info.plist
       properties:

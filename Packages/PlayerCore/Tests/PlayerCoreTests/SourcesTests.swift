@@ -225,7 +225,7 @@ private let handmadeItem = """
         // la domanda: le parole senza i segni che per l'archivio sono comandi, solo audio, i campi che servono
         let search = try #require(http.requests.first { $0.url?.path == "/advancedsearch.php" }?.url)
         let items = URLComponents(url: search, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        #expect(items.first { $0.name == "q" }?.value == "(kevin macleod live) AND mediatype:audio")
+        #expect(items.first { $0.name == "q" }?.value?.hasPrefix("(kevin macleod live) AND mediatype:audio AND (licenseurl:*") == true)
         #expect(items.first { $0.name == "fl[]" }?.value == "identifier,title,creator")
         #expect(items.first { $0.name == "rows" }?.value == "3")
         #expect(items.first { $0.name == "output" }?.value == "json")
@@ -431,5 +431,15 @@ private let subsonicSearch = """
         #expect(!InternetArchiveSource.isFileName("../x.mp3"))
         #expect(!InternetArchiveSource.isFileName("a//b.mp3"))
         #expect(!InternetArchiveSource.isFileName(""))
+    }
+}
+
+
+@Suite struct ArchivioLiberoTests {
+    @Test func diSerieSoloMusicaLibera() {
+        let url = InternetArchiveSource.searchURL("karol g bby wow", rows: 3, onlyOpenLicence: true)!
+        let q = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "q" }!.value!
+        #expect(q.hasPrefix("(karol g bby wow) AND mediatype:audio AND (licenseurl:* OR collection:etree"))
+        #expect(InternetArchiveSource.Settings().onlyOpenLicence)
     }
 }

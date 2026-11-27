@@ -108,7 +108,14 @@ public final class AudioEngine {
     @ObservationIgnored public var onItemEnded: (@MainActor (EngineItem) -> Void)?
     @ObservationIgnored public var onTransition: (@MainActor (_ from: EngineItem?, _ to: EngineItem) -> Void)?
     /// Chiede il brano successivo: 30 secondi prima della fine, o dissolvenza più 10 secondi se è di più.
+    /// Arriva di nuovo se il seguito dato non si apre.
     @ObservationIgnored public var onNeedsNext: (@MainActor (EngineItem) -> Void)?
+    /// Un brano non si è potuto suonare (o preparare): lo stesso dell'evento `.failed`. Dopo un seguito che non
+    /// si apre arriva di nuovo `onNeedsNext`.
+    @ObservationIgnored public var onFailed: (@MainActor (_ item: EngineItem?, _ message: String) -> Void)?
+    /// Quanti secondi di attesa della rete senza progressi, mentre si dovrebbe suonare, prima di arrendersi
+    /// con `.failed`. Zero o meno: si aspetta per sempre.
+    @ObservationIgnored public var bufferingTimeout: TimeInterval = 15
     /// Gli stessi eventi come flusso.
     @ObservationIgnored public let events: AsyncStream<AudioEngineEvent>
     /// Chi misura il volume e ricorda le misure.
@@ -135,7 +142,11 @@ public final class AudioEngine {
     @ObservationIgnored private var transportTask: Task<Void, Never>?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var scheduled: Scheduled?
-    @ObservationIgnored private var scheduling = false
+    /// Il compito che sta armando il passaggio, e il suo numero: annullare lo ferma e libera subito il posto.
+    @ObservationIgnored private var schedulingTask: Task<Void, Never>?
+    @ObservationIgnored private var schedulingID: Int?
+    /// Il deck uscente di un passaggio armato (anche se non ancora programmato): annullare deve disarmarlo.
+    @ObservationIgnored private var armedFromIndex: Int?
     @ObservationIgnored private var scheduleGeneration = 0
     @ObservationIgnored private var overlap: Overlap?
     @ObservationIgnored private var askedNext = false
@@ -145,6 +156,8 @@ public final class AudioEngine {
     @ObservationIgnored private var seekGeneration = 0
     @ObservationIgnored private var analyses: [String: TrackAnalysis] = [:]
     @ObservationIgnored private var albumLoudness: [String: (lufs: Double, peak: Double?)] = [:]
+    /// Gli album il cui volume è stato dato a mano: la stima dalle misure non lo sostituisce.
+    @ObservationIgnored private var manualAlbums: Set<String> = []
     @ObservationIgnored private var handoffToken: UInt32 = 0
     @ObservationIgnored private var deviceObserver: OutputDeviceObserver?
     @ObservationIgnored private var deviceKey: String?
@@ -153,6 +166,12 @@ public final class AudioEngine {
     @ObservationIgnored private var resuming = false
     @ObservationIgnored private var pendingSeek: TimeInterval?
     @ObservationIgnored private var lastMeterUpdate = Date()
+    /// L'attesa della rete in corso: l'ultimo segno di progresso visto e quanto si è aspettato da allora.
+    @ObservationIgnored private var waiting: (state: EngineState, mark: Double, waited: TimeInterval, last: Date)?
+    /// Il brano è finito e si aspetta il seguito che sta caricando: se il seguito non si apre, è una fine.
+    @ObservationIgnored private var endedWaitingForNext = false
+    /// L'ultimo tempo dell'uscente visto andare avanti durante una dissolvenza.
+    @ObservationIgnored private var outgoingWatch: (time: TimeInterval, since: Date)?
 
     private var active: Deck { decks[activeIndex] }
     private var other: Deck { decks[1 - activeIndex] }
@@ -161,6 +180,10 @@ public final class AudioEngine {
     static let scheduleWindow: TimeInterval = 3
     /// Il margine minimo fra adesso e una partenza programmata.
     static let minimumScheduleLead: TimeInterval = 0.45
+    /// Quanto dura la salita quando un'entrata si chiude prima del tempo (salto, uscente fermo).
+    static let fadeInRelease: TimeInterval = 0.15
+    /// Dopo quanto un uscente fermo (senza avvisi) chiude la dissolvenza.
+    static let outgoingStuckLimit: TimeInterval = 1.5
 
     public init(settings: AudioSettings = AudioSettings(), analyzer: LoudnessAnalyzer = LoudnessAnalyzer()) {
         storedSettings = settings
@@ -175,6 +198,7 @@ public final class AudioEngine {
         for deck in decks {
             deck.onEnded = { [weak self] deck in self?.deckEnded(deck) }
             deck.onStalled = { [weak self] deck in self?.deckStalled(deck) }
+            deck.onFailed = { [weak self] deck in self?.deckFailed(deck) }
         }
         refreshDevices()
         deviceObserver = OutputDeviceObserver { [weak self] in
@@ -211,6 +235,7 @@ public final class AudioEngine {
         // Quello che era in coda per dopo non serve più: si riparte da questo brano.
         queuedPrepare = nil
         pendingAdvance = false
+        endedWaitingForNext = false
         cancelScheduled()
         endOverlapNow()
         prepareGeneration += 1
@@ -292,6 +317,7 @@ public final class AudioEngine {
         guard let item else {
             preparedItem = nil
             pendingAdvance = false
+            endedWaitingForNext = false
             if !other.isRetiring { other.unload() }
             return
         }
@@ -310,11 +336,20 @@ public final class AudioEngine {
             } catch {
                 guard generation == self.prepareGeneration else { return }
                 self.preparedItem = nil
-                self.emit(.failed(item, Self.describe(error)))
+                // Il seguito manca di nuovo: lo si richiede.
+                self.askedNext = false
                 if self.pendingAdvance {
                     self.pendingAdvance = false
-                    self.state = .ended
+                    // Solo una fine naturale in attesa del seguito diventa una fine; un salto chiesto mentre il
+                    // brano suonava (o caricava) lo lascia stare.
+                    if self.endedWaitingForNext {
+                        self.endedWaitingForNext = false
+                        self.wantsToPlay = false
+                        self.state = .ended
+                    }
                 }
+                // Per ultimo: chi riceve l'errore può già chiedere un altro brano.
+                self.emit(.failed(item, Self.describe(error)))
                 return
             }
             guard generation == self.prepareGeneration else { return }
@@ -358,7 +393,7 @@ public final class AudioEngine {
             state = .paused
             let stopping = overlap.map { [active, decks[$0.outgoingIndex]] } ?? [active]
             transport {
-                // Dieci millisecondi di discesa sull'uscita, poi si ferma: niente clic.
+                // Dodici millisecondi di discesa sull'uscita, poi si ferma: niente clic.
                 let ramps = stopping.filter(\.isStarted).map { deck in
                     Task { @MainActor in await deck.rampVolume(to: 0, seconds: 0.012) }
                 }
@@ -386,6 +421,8 @@ public final class AudioEngine {
         let mine = seekGeneration
         cancelScheduled()
         endOverlapNow()
+        // Dopo il salto il brano suona da solo: un'entrata rimasta (chiusa da poco) lo zittirebbe tornando indietro.
+        clearFadeIn(active)
         position = target
         askedNext = false
         if state == .ended { state = .paused }
@@ -401,7 +438,11 @@ public final class AudioEngine {
             } else {
                 await deck.seek(to: target)
             }
-            if mine == self.seekGeneration { self.position = self.clampedPosition(deck.currentTime) }
+            if mine == self.seekGeneration {
+                // Un passaggio programmato mentre il salto era in volo usava l'orologio di prima: si rifà.
+                self.cancelScheduled()
+                self.position = self.clampedPosition(deck.currentTime)
+            }
         }
     }
 
@@ -409,8 +450,9 @@ public final class AudioEngine {
     @discardableResult
     public func skipToPrepared() -> Bool {
         if overlap != nil {
-            // È già in corso il passaggio al brano preparato (che è diventato quello corrente): lo si chiude qui.
-            endOverlapNow()
+            // È già in corso il passaggio al brano preparato (che è diventato quello corrente): lo si chiude qui,
+            // portando su il brano entrante in fretta ma senza gradino.
+            endOverlapNow(rampIn: true)
             return true
         }
         guard preparedItem != nil else { return false }
@@ -430,6 +472,7 @@ public final class AudioEngine {
         cancelScheduled()
         overlap = nil
         pendingAdvance = false
+        endedWaitingForNext = false
         queuedPrepare = nil
         wantsToPlay = false
         for deck in decks {
@@ -463,10 +506,19 @@ public final class AudioEngine {
         reapplyGain(glide: 5)
     }
 
-    /// Dice al motore il volume di un album intero (per il guadagno d'album).
+    /// Dice al motore il volume di un album intero (per il guadagno d'album). Vale più della stima fatta dalle misure.
     public func setAlbumLoudness(_ lufs: Double, truePeakDB: Double? = nil, forAlbumID id: String) {
         albumLoudness[id] = (lufs, truePeakDB)
+        manualAlbums.insert(id)
         reapplyGain(glide: 5)
+    }
+
+    /// Vero se il brano corrente arriva al tap in un formato che la catena non tratta (più di due canali, o non
+    /// in virgola mobile a 32 bit): suona com'è, senza equalizzatore, normalizzazione e limitatore. Le
+    /// dissolvenze in quel caso le fa il volume del lettore.
+    public var isProcessingUnavailable: Bool {
+        guard currentItem != nil, let format = active.context?.currentFormat else { return false }
+        return !format.usable
     }
 
     /// Il guadagno di normalizzazione che il motore sta applicando al brano corrente, in dB.
@@ -499,6 +551,8 @@ public final class AudioEngine {
         let deck = active
         guard deck.isReady else { return }
         if clean { deck.control.cleanStartToken &+= 1 }
+        // Fuori da una dissolvenza il brano suona da solo: niente entrata rimasta da prima.
+        if overlap == nil { deck.control.fadeInLength = 0 }
         deck.control.endTime = deck.duration > 0 ? deck.duration : -1
         deck.control.gainDB = Float(deck.item.map { gainDB(for: $0) } ?? 0)
         deck.control.gainGlideSeconds = 0
@@ -556,6 +610,7 @@ public final class AudioEngine {
         preparedItem = nil
         askedNext = false
         pendingAdvance = false
+        endedWaitingForNext = false
         lateForSchedule = false
         duration = new.duration > 0 ? new.duration : (next.durationHint ?? 0)
         let start = startPosition(for: next)
@@ -618,23 +673,30 @@ public final class AudioEngine {
     @discardableResult
     func tick() -> TimeInterval? {
         guard currentItem != nil else { return nil }
-        let deck = active
 
         if let scheduled, CMTimeCompare(Deck.hostNow, scheduled.hostTime) >= 0 { beginOverlap() }
         if let overlap {
             let outgoing = decks[overlap.outgoingIndex]
-            if outgoing.hasEnded || !outgoing.isReady || outgoing.currentTime >= overlap.plan.outgoingEnd - 0.01 {
+            if let why = outgoing.failureDescription {
+                // L'uscente si è rotto: la dissolvenza finisce qui.
+                finishOverlap(early: true, failure: why)
+            } else if outgoing.hasEnded || !outgoing.isReady || outgoing.currentTime >= overlap.plan.outgoingEnd - 0.01 {
                 finishOverlap()
+            } else if isOutgoingStuck(outgoing) {
+                // Fermo senza che il sistema lo dica: non si aspetta per sempre, la coda deve poter ripartire.
+                finishOverlap(early: true)
             }
         }
+        // Dopo l'eventuale passaggio: il deck da leggere è quello entrante.
+        let deck = active
 
-        if state == .playing || state == .buffering || state == .paused, let item = currentItem, let why = deck.failureDescription {
+        if state == .playing || state == .buffering || state == .paused, let why = deck.failureDescription {
             // Il lettore di sistema si è arreso a metà (rete caduta, file rovinato).
-            cancelScheduled()
-            deck.pauseNow()
-            state = .failed(why)
-            wantsToPlay = false
-            emit(.failed(item, why))
+            failActive(why)
+            return nil
+        }
+        if let why = waitedTooLong(deck) {
+            failActive(why)
             return nil
         }
 
@@ -689,7 +751,9 @@ public final class AudioEngine {
             askedNext = true
             emit(.needsNext(after: item))
         }
-        guard scheduled == nil, !scheduling, !lateForSchedule, let next = preparedItem, other.isReady, other.item == next else { return }
+        // Con l'orologio fermo (salto appena fatto) l'ora del passaggio non si può ancora calcolare.
+        guard scheduled == nil, schedulingID == nil, !lateForSchedule, let next = preparedItem, other.isReady, other.item == next,
+              deck.isClockRunning else { return }
         let plan = TransitionPlanner.plan(settings: storedSettings, outgoing: item, outgoingTiming: timing(for: item, deck: deck),
                                           incoming: next, incomingTiming: timing(for: next, deck: other))
         if plan.outgoingStart - position <= Self.scheduleWindow { schedule(from: deck, to: other, outgoing: item, incoming: next) }
@@ -697,12 +761,19 @@ public final class AudioEngine {
 
     /// Programma la partenza del brano successivo all'ora esatta in cui il corrente arriva al punto di passaggio.
     private func schedule(from outgoing: Deck, to incoming: Deck, outgoing outItem: EngineItem, incoming inItem: EngineItem) {
-        scheduling = true
         scheduleGeneration += 1
         let generation = scheduleGeneration
         let mine = epoch
-        Task { @MainActor in
-            defer { self.scheduling = false }
+        schedulingID = generation
+        armedFromIndex = decks.firstIndex { $0 === outgoing }
+        schedulingTask = Task { @MainActor in
+            // Solo il compito ancora in carica libera il posto: uno annullato non tocca quello di un altro.
+            defer {
+                if self.schedulingID == generation {
+                    self.schedulingID = nil
+                    self.schedulingTask = nil
+                }
+            }
             var plan = TransitionPlanner.plan(settings: self.storedSettings, outgoing: outItem, outgoingTiming: self.timing(for: outItem, deck: outgoing),
                                               incoming: inItem, incomingTiming: self.timing(for: inItem, deck: incoming),
                                               earliestOutgoingStart: outgoing.currentTime + Self.minimumScheduleLead)
@@ -710,21 +781,31 @@ public final class AudioEngine {
             incoming.pauseNow()
             incoming.setRamp(1)
             await incoming.seek(to: plan.incomingStart)
+            // Annullato mentre aspettava: i deck forse li sta già usando qualcun altro, non si tocca più niente.
+            guard generation == self.scheduleGeneration else { return }
             if plan.kind == .gapless, !self.storedSettings.eq.isFlat {
                 // I blocchi del deck entrante cominciano a cadere da quando lo si avvia. Avviandolo subito dopo
                 // una chiamata del tap uscente, il suo tap gira ogni volta poco dopo quell'altro: così, nel
                 // blocco del cambio, chi esce ha già lasciato la memoria dei filtri quando chi entra la cerca.
                 await self.waitForTapCallback(of: outgoing)
+                guard generation == self.scheduleGeneration else { return }
             }
             await incoming.preroll()
+            guard generation == self.scheduleGeneration else { return }
 
             let valid = generation == self.scheduleGeneration && mine == self.epoch && self.state == .playing
                 && outgoing.isStarted && !outgoing.hasEnded && incoming.isReady && self.preparedItem == inItem
             guard valid else {
-                if generation == self.scheduleGeneration { self.disarm(outgoing: outgoing, incoming: incoming) }
+                self.disarm(outgoing: outgoing, incoming: incoming)
                 return
             }
             var host = outgoing.hostTime(forMediaTime: plan.outgoingStart)
+            guard host != nil else {
+                // L'orologio del brano uscente è fermo (subito dopo un salto il lettore si rimette in moto):
+                // non è tardi, non si sa ancora quando. Si riprova al prossimo giro.
+                self.disarm(outgoing: outgoing, incoming: incoming)
+                return
+            }
             if let h = host, CMTimeSubtract(h, Deck.hostNow).seconds < Deck.scheduledLead {
                 // Preparare il secondo deck ha preso troppo: il punto di passaggio è ormai troppo vicino.
                 // Lo si sposta più avanti accorciando la dissolvenza, se resta abbastanza brano.
@@ -742,6 +823,8 @@ public final class AudioEngine {
                 self.lateForSchedule = true
                 return
             }
+            // Un tap che non sa sfumare: l'entrante parte muto e sale col volume del lettore (in `beginOverlap`).
+            if plan.overlap > 0, incoming.needsVolumeFades { incoming.setRamp(0) }
             incoming.start(atMediaTime: plan.incomingStart, hostTime: host)
             self.scheduled = Scheduled(plan: plan, hostTime: host, fromIndex: self.decks.firstIndex { $0 === outgoing } ?? 0)
 
@@ -756,13 +839,12 @@ public final class AudioEngine {
 
     /// Aspetta la prossima chiamata del tap di un deck (al più un decimo di secondo e qualcosa).
     private func waitForTapCallback(of deck: Deck) async {
-        guard let context = deck.context else { return }
-        var stats = TapStats()
-        context.stats.take(into: &stats)
+        guard deck.context != nil else { return }
+        deck.refreshStats()
         let started = Date()
-        while Date().timeIntervalSince(started) < 0.12 {
+        while Date().timeIntervalSince(started) < 0.12, !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000)
-            if context.stats.take(into: &stats) { return }
+            if deck.refreshStats() { return }
         }
     }
 
@@ -790,6 +872,7 @@ public final class AudioEngine {
     }
 
     private func disarm(outgoing: Deck, incoming: Deck) {
+        armedFromIndex = nil
         outgoing.control.fadeOutLength = 0
         outgoing.control.endTime = outgoing.duration > 0 ? outgoing.duration : -1
         incoming.control.fadeInLength = 0
@@ -797,25 +880,34 @@ public final class AudioEngine {
         incoming.publishControl()
     }
 
-    /// Annulla una partenza programmata che non è ancora avvenuta (pausa, salto, cambio di impostazioni).
+    /// Annulla un passaggio non ancora avvenuto (pausa, salto, cambio di impostazioni), anche se lo si sta
+    /// ancora armando: le dissolvenze tornano via e il battito può rifarlo subito.
     private func cancelScheduled() {
         scheduleGeneration += 1
         lateForSchedule = false
-        guard let scheduled else { return }
-        self.scheduled = nil
-        let outgoing = decks[scheduled.fromIndex]
-        let incoming = decks[1 - scheduled.fromIndex]
-        incoming.pauseNow()
+        schedulingTask?.cancel()
+        schedulingTask = nil
+        schedulingID = nil
+        let from = scheduled?.fromIndex ?? armedFromIndex
+        scheduled = nil
+        armedFromIndex = nil
+        guard let from else { return }
+        let outgoing = decks[from]
+        let incoming = decks[1 - from]
+        if incoming.isStarted { incoming.pauseNow() }
         disarm(outgoing: outgoing, incoming: incoming)
     }
 
     /// L'ora del passaggio è arrivata: il brano successivo diventa quello corrente.
     private func beginOverlap() {
         guard let scheduled, let next = preparedItem else {
-            self.scheduled = nil
+            // Il seguito non c'è più: niente passaggio, e il deck entrante non resta acceso.
+            cancelScheduled()
             return
         }
         self.scheduled = nil
+        // Da qui le dissolvenze armate sono quelle vere della sovrapposizione.
+        armedFromIndex = nil
         let outgoing = decks[scheduled.fromIndex]
         let from = currentItem
         activeIndex = 1 - scheduled.fromIndex
@@ -827,43 +919,155 @@ public final class AudioEngine {
         duration = incoming.duration > 0 ? incoming.duration : (next.durationHint ?? 0)
         position = clampedPosition(incoming.currentTime)
         bufferedRanges = incoming.bufferedRanges
-        emit(.transition(from: from, to: next))
+        let length = scheduled.plan.overlap
+        if length > 0 {
+            // Dove il tap non sa sfumare lo fa il volume del lettore, con la stessa curva e da adesso, che è
+            // quando la sovrapposizione si sente.
+            if incoming.needsVolumeFades { Task { await incoming.rampVolume(to: 1, seconds: length, curve: scheduled.plan.curve) } }
+            if outgoing.needsVolumeFades { Task { await outgoing.rampVolume(to: 0, seconds: length, curve: scheduled.plan.curve) } }
+        }
         if let from {
             overlap = Overlap(plan: scheduled.plan, outgoingIndex: scheduled.fromIndex, outgoingItem: from)
-            if scheduled.plan.overlap <= 0 { finishOverlap() }
         } else {
             outgoing.unload()
         }
+        // Si avvisa a sovrapposizione già registrata: un `prepareNext` chiesto dall'avviso va in coda invece di
+        // scaricare il deck uscente mentre suona.
+        emit(.transition(from: from, to: next))
+        if from != nil, length <= 0 { finishOverlap() }
     }
 
-    /// Il brano uscente ha finito di sentirsi.
-    private func finishOverlap() {
+    /// Il brano uscente ha finito di sentirsi: arrivato in fondo, oppure (`early`) fermo o rotto prima della fine.
+    /// Prima si sistema tutto e solo alla fine si avvisa: chi riceve l'evento trova i deck già liberi.
+    private func finishOverlap(early: Bool = false, failure: String? = nil) {
         guard let overlap else { return }
         self.overlap = nil
+        outgoingWatch = nil
         let outgoing = decks[overlap.outgoingIndex]
-        emit(.itemEnded(overlap.outgoingItem))
-        outgoing.pauseNow()
-        outgoing.unload()
-        active.control.fadeInLength = 0
-        active.publishControl()
+        if early {
+            if failure != nil { outgoing.noteFailure() }
+            if outgoing.isStarted { retire(outgoing, fade: 0.012) } else { outgoing.unload() }
+            // L'entrante era a metà salita: ci arriva in fretta, senza gradino.
+            releaseFadeIn(active)
+        } else {
+            outgoing.pauseNow()
+            outgoing.unload()
+            active.control.fadeInLength = 0
+            active.publishControl()
+        }
         if let queued = queuedPrepare {
             queuedPrepare = nil
             prepareNext(queued)
         }
+        if let failure { emit(.failed(overlap.outgoingItem, failure)) }
+        emit(.itemEnded(overlap.outgoingItem))
     }
 
     /// Chiude subito una dissolvenza in corso (salto, nuovo brano): resta solo il brano entrante.
-    private func endOverlapNow() {
+    /// Con `rampIn` l'entrante sale in 150 ms invece di saltare al pieno; l'uscente scende negli stessi 150 ms,
+    /// ma solo quando quella salita si sente (il tap lavora in anticipo, il volume del lettore no).
+    private func endOverlapNow(rampIn: Bool = false) {
         guard let overlap else { return }
         self.overlap = nil
+        outgoingWatch = nil
         let outgoing = decks[overlap.outgoingIndex]
-        if outgoing.isStarted { retire(outgoing, fade: 0.012) } else { outgoing.unload() }
-        active.control.fadeInLength = 0
-        active.publishControl()
+        if rampIn {
+            let lead = active.tapLead ?? 0
+            if outgoing.isStarted { retire(outgoing, fade: Self.fadeInRelease, delay: lead) } else { outgoing.unload() }
+            releaseFadeIn(active)
+        } else {
+            if outgoing.isStarted { retire(outgoing, fade: 0.012) } else { outgoing.unload() }
+            clearFadeIn(active)
+        }
         if let queued = queuedPrepare {
             queuedPrepare = nil
             prepareNext(queued)
         }
+    }
+
+    private func clearFadeIn(_ deck: Deck) {
+        guard deck.control.fadeInLength != 0 else { return }
+        deck.control.fadeInLength = 0
+        deck.publishControl()
+    }
+
+    /// Chiede al tap di chiudere l'entrata in corso in `fadeInRelease`. Poco dopo, a salita finita, l'entrata
+    /// si toglie del tutto: così un salto indietro o una ripresa non la ritrovano.
+    private func releaseFadeIn(_ deck: Deck) {
+        if deck.needsVolumeFades, deck.rampFactor < 1 {
+            // L'entrata la stava facendo il volume del lettore: la si chiude lì.
+            Task { await deck.rampVolume(to: 1, seconds: Self.fadeInRelease) }
+        }
+        guard deck.control.fadeInLength > 0 else { return }
+        deck.control.fadeInReleaseToken &+= 1
+        deck.control.fadeInReleaseSeconds = Self.fadeInRelease
+        deck.publishControl()
+        let token = deck.control.fadeInReleaseToken
+        let start = deck.control.fadeInStart, length = deck.control.fadeInLength
+        let item = deck.item
+        Task { @MainActor [weak deck] in
+            // Il tap lavora al più un quarto di secondo avanti: dopo un secondo la salita è finita da un pezzo.
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let deck, deck.item == item, deck.control.fadeInReleaseToken == token,
+                  deck.control.fadeInStart == start, deck.control.fadeInLength == length else { return }
+            deck.control.fadeInLength = 0
+            deck.publishControl()
+        }
+    }
+
+    /// Vero se durante una dissolvenza che sta suonando il brano uscente non va avanti da troppo.
+    private func isOutgoingStuck(_ outgoing: Deck) -> Bool {
+        guard state == .playing, outgoing.isStarted else {
+            outgoingWatch = nil
+            return false
+        }
+        let time = outgoing.currentTime
+        let now = Date()
+        guard let watch = outgoingWatch, time <= watch.time + 0.001 else {
+            outgoingWatch = (time, now)
+            return false
+        }
+        return now.timeIntervalSince(watch.since) > Self.outgoingStuckLimit
+    }
+
+    /// Se si sta aspettando la rete senza progressi da più di `bufferingTimeout`, il perché dell'errore.
+    /// Progresso vuol dire: suonando, la posizione che avanza; in attesa, il tratto scaricato che cresce.
+    private func waitedTooLong(_ deck: Deck) -> String? {
+        // Solo la rete: un file locale fermo non aspetta niente (se l'ha fermato il sistema, riparte).
+        let remote = deck.item.map { !$0.url.isFileURL } ?? false
+        guard bufferingTimeout > 0, remote, state == .buffering || (state == .playing && deck.isStarted) else {
+            waiting = nil
+            return nil
+        }
+        let mark = state == .buffering ? (deck.bufferedRanges.map(\.upperBound).max() ?? 0) : deck.currentTime
+        let now = Date()
+        // Ogni cambio conta, anche all'indietro: dopo un passaggio o un salto il tempo riparte più in basso.
+        guard var current = waiting, current.state == state, abs(mark - current.mark) <= 0.001 else {
+            waiting = (state, mark, 0, now)
+            return nil
+        }
+        // Si sommano i giri, al più mezzo secondo l'uno: col Mac addormentato il primo giro al risveglio non
+        // deve contare tutta la notte.
+        current.waited += min(max(now.timeIntervalSince(current.last), 0), 0.5)
+        current.last = now
+        waiting = current
+        guard current.waited > bufferingTimeout else { return nil }
+        var why = "stopped waiting for the network after \(Int(current.waited.rounded())) s"
+        if let status = deck.lastHTTPStatus { why += " (HTTP \(status))" }
+        return why
+    }
+
+    /// Il brano corrente non si può più suonare: tutto fermo, stato e avviso.
+    private func failActive(_ why: String) {
+        guard let item = currentItem else { return }
+        cancelScheduled()
+        endOverlapNow()
+        active.pauseNow()
+        active.noteFailure()
+        waiting = nil
+        state = .failed(why)
+        wantsToPlay = false
+        emit(.failed(item, why))
     }
 
     private func deckEnded(_ deck: Deck) {
@@ -888,6 +1092,7 @@ public final class AudioEngine {
                 advance(manual: false)
             } else {
                 pendingAdvance = true
+                endedWaitingForNext = true
                 state = .loading
             }
         } else {
@@ -897,11 +1102,25 @@ public final class AudioEngine {
     }
 
     private func deckStalled(_ deck: Deck) {
+        if let overlap, deck === decks[overlap.outgoingIndex] {
+            // L'uscente si è fermato (rete): la dissolvenza finisce qui e l'entrante sale in fretta.
+            finishOverlap(early: true)
+            return
+        }
         guard deck === active, state == .playing, !deck.hasEnded else { return }
         // La rete non tiene il passo. Si ferma l'orologio: appena c'è di nuovo abbastanza audio si riparte.
         cancelScheduled()
         deck.pauseNow()
         state = .buffering
+    }
+
+    private func deckFailed(_ deck: Deck) {
+        if let overlap, deck === decks[overlap.outgoingIndex] {
+            finishOverlap(early: true, failure: deck.failureDescription)
+            return
+        }
+        // Il deck corrente: se ne occupa il battito, con lo stesso percorso di ogni altro errore.
+        if deck === active, currentItem != nil { tick() }
     }
 
     private func fail(_ item: EngineItem, _ error: Error) {
@@ -921,7 +1140,7 @@ public final class AudioEngine {
         case .itemEnded(let item): onItemEnded?(item)
         case .transition(let from, let to): onTransition?(from, to)
         case .needsNext(let item): onNeedsNext?(item)
-        case .failed: break
+        case .failed(let item, let message): onFailed?(item, message)
         }
     }
 
@@ -960,6 +1179,7 @@ public final class AudioEngine {
             cancelScheduled()
         }
         if new.normalization != .off || new.trimSilence {
+            // Anche per i brani già misurati: lì si rilegge la stima d'album (serve appena si accende il modo album).
             if let item = currentItem { learnLoudness(of: item) }
             if let item = preparedItem { learnLoudness(of: item) }
         }
@@ -991,7 +1211,11 @@ public final class AudioEngine {
 
     /// Cerca la misura di un brano: prima in memoria, poi (se la regola lo permette) misurandolo.
     private func learnLoudness(of item: EngineItem) {
-        guard analyses[item.id]?.duration ?? 0 <= 0 else { return }
+        guard analyses[item.id]?.duration ?? 0 <= 0 else {
+            // Misura già nota: può mancare (o essere vecchia) solo la stima del suo album.
+            refreshAlbumLoudness(for: item)
+            return
+        }
         let wanted = storedSettings.normalization != .off || storedSettings.trimSilence
         let policy = loudnessAnalysis
         Task { @MainActor in
@@ -1006,11 +1230,22 @@ public final class AudioEngine {
                 found.integratedLUFS = hint
             }
             self.analyses[item.id] = found
-            if self.storedSettings.albumMode, let album = item.albumID, self.albumLoudness[album] == nil,
-               let estimate = await self.analyzer.albumLoudness(albumID: album) {
-                self.albumLoudness[album] = (estimate.lufs, estimate.truePeakDB)
-            }
             // Scoperto a brano già partito: ci si arriva piano, in cinque secondi.
+            self.reapplyGain(glide: 5)
+            // Un brano misurato in più cambia la stima del suo album.
+            self.refreshAlbumLoudness(for: item)
+        }
+    }
+
+    /// Rilegge la stima del volume dell'album di un brano dalle misure ricordate (cambia a ogni brano misurato in
+    /// più). Solo col modo album acceso; un volume d'album dato a mano resta quello.
+    private func refreshAlbumLoudness(for item: EngineItem) {
+        guard storedSettings.albumMode, storedSettings.normalization != .off, let album = item.albumID,
+              !manualAlbums.contains(album) else { return }
+        Task { @MainActor in
+            guard let estimate = await self.analyzer.albumLoudness(albumID: album), !self.manualAlbums.contains(album) else { return }
+            if let known = self.albumLoudness[album], known.lufs == estimate.lufs, known.peak == estimate.truePeakDB { return }
+            self.albumLoudness[album] = (estimate.lufs, estimate.truePeakDB)
             self.reapplyGain(glide: 5)
         }
     }

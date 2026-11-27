@@ -3,6 +3,8 @@ import PlayerModels
 import PlayerWeb
 import PlayerAudio
 import PlayerDSP
+import PlayerTap
+import AppKit
 import SwiftUI
 
 /// Una playlist come compare nella barra laterale.
@@ -64,7 +66,7 @@ final class AppModel {
     var foglio: Foglio?
     var pannello: Pannello?
 
-    /// Catalogo, libreria, amici, account, jam, impostazioni: per ora i dati di prova.
+    /// Catalogo, libreria, amici, account, jam, impostazioni: si parte da quelli di prova, `init` mette i veri.
     var servizi = Servizi.diProva()
 
     let lettore = Lettore()
@@ -72,6 +74,8 @@ final class AppModel {
     let suono = Suono()
     /// Catalogo, testi e sorgenti veri.
     let nucleo = Nucleo()
+    /// L'equalizzatore sull'audio del lettore web, che ascolta l'audio dell'app stessa. Spento di serie.
+    let tap = TapController()
     /// Chi altro vuole sapere cosa suona, oltre a Discord: il server (amici e tempo d'ascolto per la classifica).
     @ObservationIgnored var raccontaAlServer: (@MainActor (Track?, Double, Double, Bool) -> Void)?
 
@@ -80,12 +84,13 @@ final class AppModel {
         // Il tempo del testo: la correzione fatta a mano per ogni brano e il ritardo dell'uscita audio.
         lettore.leggiScarto = { [nucleo] brano in await nucleo.scarti.userOffsetMs(for: brano.key) }
         lettore.salvaScarto = { [nucleo] brano, ms in await nucleo.scarti.setUserOffsetMs(ms, for: brano.key) }
-        lettore.ritardoUscita = { OutputDeviceCatalog.latency(forUID: nil) }
+        // con l'equalizzatore sul lettore web acceso l'audio passa da un giro in più, e il testo lo aspetta
+        lettore.ritardoUscita = { [tap] in OutputDeviceCatalog.latency(forUID: nil) + (tap.state == .active ? tap.latency : 0) }
         // Il catalogo è quello vero; le persone si cercano dove stanno gli account.
         let catalogo = CatalogoVero(nucleo.catalogo)
         catalogo.cercaPersone = { [weak self] testo in (try? await self?.servizi.sociale.cercaPersone(testo)) ?? [] }
         servizi.catalogo = catalogo
-        // Le sorgenti vere stanno nel lettore; l'importazione è ancora quella di prova.
+        // Le sorgenti vere stanno nel lettore; l'importazione è quella vera (resta di prova solo il link finto dei fogli di prova).
         servizi.impostazioni = ImpostazioniVere(lettore: lettore, importazione: servizi.impostazioni)
         lettore.cartella = Nucleo.cartella().appending(path: "Sorgenti")
         lettore.sorgentiAperte = nucleo.sorgentiAperte
@@ -103,10 +108,39 @@ final class AppModel {
                                  normalization: livello, crossfadeSeconds: suono.dissolvenza, smartCrossfade: suono.albumSenzaPause,
                                  rememberEQPerDevice: suono.ricordaPerUscita)
         }
+        let sistema = RiproduzioneDiSistema(lettore: lettore)
         lettore.racconta = { [weak self] brano, posizione, durata, suona in
+            sistema.racconta(brano, posizione: posizione, durata: durata, suona: suona)
+            if let self { self.tap.audioIsPlaying(self.lettore.suonaSulWeb) }
             PresenzaDiscord.comune.aggiorna(brano: brano, posizione: posizione, durata: durata, suona: suona)
             self?.raccontaAlServer?(brano, posizione, durata, suona)
         }
+        // Account, amici e libreria dal server (catalogo, impostazioni e jam restano quelli scelti sopra),
+        // salvo negli scatti senza `SCATTO_SERVER=1` o con `DATI_PROVA=1`: lì restano i dati di prova.
+        if Server.scelto { Server.comune.collega(self) }
+        // l'importazione scrive nella libreria di questa app anche prima che il foglio si apra
+        Importazione.app = self
+        // mai negli scatti e nelle prove senza finestre: chiederebbe il permesso a nome di chi le fa girare
+        if !Server.fuoriSchermo, ProcessInfo.processInfo.environment["PROVA_IMPORTA_FILE"] == nil {
+            aggiornaSuono()
+            tap.isEnabled = suono.equalizzatoreWeb
+            // il lettore web si scalda poco dopo l'avvio, quando la finestra c'è già
+            Task { [lettore] in
+                try? await Task.sleep(for: .seconds(2))
+                lettore.preparaMotore()
+            }
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [tap] _ in
+                MainActor.assumeIsolated { tap.stop() }
+            }
+        }
+        raccontaAlServer = { brano, posizione, durata, suona in Server.comune.racconta(brano, posizione, durata, suona) }
+    }
+
+    /// Porta le regolazioni del pannello Suono ai due motori e all'equalizzatore del lettore web.
+    func aggiornaSuono() {
+        lettore.aggiornaRegolazioni()
+        tap.settings = EQSettings(enabled: suono.equalizzatore, gains: suono.guadagni.map { Float($0) })
+        if !Server.fuoriSchermo, tap.isEnabled != suono.equalizzatoreWeb { tap.isEnabled = suono.equalizzatoreWeb }
     }
 
     func vai(_ nuova: Pagina) {

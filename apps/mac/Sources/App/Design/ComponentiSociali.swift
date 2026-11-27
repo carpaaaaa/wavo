@@ -139,7 +139,7 @@ struct PillolaLarga: View {
                 if let icona { Icona(icona, misura: 13) }
                 Text(attesa ? "One moment" : titolo).carattere(13, .grassetto)
             }
-            .foregroundStyle(quieta ? Tema.inchiostro : Tema.sopraAccento)
+            .foregroundStyle(quieta ? Tema.inchiostro : aspetto.sopraAccento)
             .frame(maxWidth: .infinity)
             .frame(height: 40)
             .background(quieta ? fondo : aspetto.accento, in: .capsule)
@@ -231,8 +231,8 @@ struct SceltaColore: View {
     var campioni: [UInt32] = SceltaColore.accenti
     let etichetta: String
 
-    /// Gli accenti pronti: tenui, perché sopra ci va testo scuro.
-    static let accenti: [UInt32] = [0xC9E4CA, 0xB7E0D2, 0x9FC2F5, 0xCDB8F0, 0xF4A9C0, 0xFFB199, 0xF2C66D, 0xE3D5B8]
+    /// Gli accenti pronti: primo il rosso dell'app, poi colori tenui. Il testo sopra si sceglie da solo (`Tema.sopra`).
+    static let accenti: [UInt32] = [0xF71735, 0xB7E0D2, 0x9FC2F5, 0xCDB8F0, 0xF4A9C0, 0xFFB199, 0xF2C66D, 0xE3D5B8]
 
     var body: some View {
         HStack(spacing: 6) {

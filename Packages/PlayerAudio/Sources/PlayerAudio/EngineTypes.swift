@@ -34,7 +34,9 @@ public struct EngineItem: Sendable, Hashable, Identifiable {
 public struct AudioSettings: Codable, Sendable, Equatable {
     public var eq: EQSettings
     public var normalization: NormalizationTarget
-    /// Un guadagno solo per tutti i brani di un album (quando il volume dell'album è noto).
+    /// Un guadagno solo per tutti i brani di un album. Il volume dell'album è quello dato con
+    /// `AudioEngine.setAlbumLoudness`; se manca, la stima dai brani dell'album già misurati, rifatta a ogni brano
+    /// misurato in più (con un brano solo l'album vale quanto lui). Senza nessuna misura dell'album vale il brano.
     public var albumMode: Bool
     /// Da 0 a 12 secondi. Zero è spento davvero: i brani si attaccano senza sovrapporsi.
     public var crossfadeSeconds: Double {
@@ -101,7 +103,8 @@ public enum EngineState: Sendable, Equatable {
     case loading
     case playing
     case paused
-    /// La rete non tiene il passo: l'audio riparte da solo appena c'è abbastanza da suonare.
+    /// La rete non tiene il passo: l'audio riparte da solo appena c'è abbastanza da suonare. Dopo
+    /// `AudioEngine.bufferingTimeout` senza progressi diventa `.failed`.
     case buffering
     /// Il brano è finito e non ce n'era un altro pronto.
     case ended

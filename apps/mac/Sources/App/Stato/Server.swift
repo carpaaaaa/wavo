@@ -1,0 +1,350 @@
+import AppKit
+import Foundation
+import PlayerCloud
+import PlayerModels
+import SwiftUI
+
+/// Il server dell'app: un client solo, la sessione nel Portachiavi, il controllo all'avvio, l'ascolto raccontato
+/// agli amici e al tempo della classifica, i ritorni dal browser. Le pagine non lo vedono: parlano coi servizi.
+@MainActor @Observable
+final class Server {
+    static let comune = Server()
+
+    enum Stato: Equatable {
+        /// All'avvio, mentre si chiede al server se c'è.
+        case controllo
+        /// Il server non risponde: la pagina d'accesso lo dice e offre di riprovare.
+        case irraggiungibile
+        case pronto
+    }
+
+    /// Cosa sta suonando, da passare a chi lo dice al server.
+    struct Ascolto: Sendable {
+        var brano: Track?
+        var posizione: Double
+        var suona: Bool
+    }
+
+    /// Deciso una volta all'avvio: i servizi del server, tranne negli scatti senza `SCATTO_SERVER=1` e, nelle build
+    /// di sviluppo, con `DATI_PROVA=1`.
+    static let scelto: Bool = {
+        let ambiente = ProcessInfo.processInfo.environment
+        if ambiente["SCATTO"] != nil { return ambiente["SCATTO_SERVER"] == "1" }
+        return Prova.valore("DATI_PROVA") != "1"
+    }()
+
+    /// Negli scatti fuori schermo: niente Portachiavi, niente browser, niente giri sullo sfondo.
+    static let fuoriSchermo = ProcessInfo.processInfo.environment["SCATTO"] != nil
+
+    /// L'indirizzo del server: `SERVER` nell'ambiente (prove e scatti), se no quello delle Impostazioni.
+    static var indirizzo: URL {
+        let ambiente = ProcessInfo.processInfo.environment
+        let salvato = UserDefaults.standard.string(forKey: "server") ?? ""
+        let scritto = (ambiente["SERVER"] ?? (salvato.isEmpty ? Marchio.server : salvato)).trimmingCharacters(in: .whitespaces)
+        return URL(string: scritto).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(string: Marchio.server)!
+    }
+
+    private(set) var stato: Stato = .controllo
+    /// Vero finché l'app usa i servizi del server; falso dopo «Use demo data».
+    private(set) var inUso = Server.scelto
+    /// Una riga per la pagina d'accesso: un ritorno da Discord andato male, una sessione scaduta.
+    var avvisoAccesso: String?
+    /// L'ultimo invito a una jam arrivato da un amico e non ancora usato: la Home lo mostra.
+    var invitoJam: InvitoJam?
+    @ObservationIgnored private var notificheViste: Set<String> = []
+
+    @ObservationIgnored private(set) var account: ServerAccount!
+    @ObservationIgnored private(set) var sociale: ServerSociale!
+    @ObservationIgnored private(set) var libreria: ServerLibreria!
+    @ObservationIgnored weak var app: AppModel?
+
+    /// Apre un indirizzo nel browser di sistema. Negli scatti lo si sostituisce: non si apre niente.
+    @ObservationIgnored var apriNelBrowser: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Il giro con Discord partito e non ancora tornato: il segreto per scambiare il biglietto.
+    @ObservationIgnored var discordInCorso: DiscordAttempt?
+
+    @ObservationIgnored private var _client: APIClient?
+    @ObservationIgnored private var _reporter: PresenceReporter?
+    @ObservationIgnored private var eventi: Task<Void, Never>?
+    @ObservationIgnored private var giroAmici: Task<Void, Never>?
+    @ObservationIgnored private var entrata: AsyncStream<Ascolto>.Continuation!
+
+    private init() {
+        account = ServerAccount(server: self)
+        sociale = ServerSociale(server: self)
+        libreria = ServerLibreria(server: self)
+        // un compito solo che passa gli ascolti al reporter, uno dopo l'altro e nell'ordine in cui arrivano
+        let (flusso, entrata) = AsyncStream.makeStream(of: Ascolto.self, bufferingPolicy: .bufferingNewest(64))
+        self.entrata = entrata
+        Task { [weak self] in
+            for await ascolto in flusso {
+                guard let reporter = self?._reporter else { continue }
+                await reporter.update(track: ascolto.brano, position: ascolto.posizione, playing: ascolto.suona)
+            }
+        }
+    }
+
+    // MARK: Client
+
+    var client: APIClient {
+        if let _client { return _client }
+        return costruisci()
+    }
+
+    var reporter: PresenceReporter {
+        _ = client
+        return _reporter!
+    }
+
+    @discardableResult
+    private func costruisci() -> APIClient {
+        let nome = Host.current().localizedName ?? "Mac"
+        let identita = ClientIdentity(name: Marchio.nome, version: Marchio.versione, deviceName: nome)
+        // negli scatti la sessione resta in memoria: il Portachiavi di chi lavora non si tocca
+        let deposito: any SessionStore = Self.fuoriSchermo ? InMemorySessionStore() : Portachiavi()
+        let nuovo = APIClient(baseURL: Self.indirizzo, identity: identita, store: deposito)
+        _client = nuovo
+        _reporter = PresenceReporter(client: nuovo)
+        eventi?.cancel()
+        eventi = Task { [weak self] in
+            let flusso = await nuovo.sessionEvents()
+            for await evento in flusso {
+                guard let self, self._client === nuovo else { return }
+                switch evento {
+                case .expired: self.staccato(scaduta: true)
+                case .signedOut: self.staccato(scaduta: false)
+                case .signedIn: break
+                }
+            }
+        }
+        return nuovo
+    }
+
+    // MARK: Avvio
+
+    /// Mette i servizi del server al posto di account, amici e libreria. Catalogo, impostazioni e jam restano
+    /// quelli che l'AppModel ha già scelto.
+    func collega(_ app: AppModel) {
+        self.app = app
+        app.servizi.account = account
+        app.servizi.sociale = sociale
+        app.servizi.libreria = libreria
+        app.servizi.jam = JamVera(client: client, lettore: app.lettore)
+    }
+
+    /// All'avvio: le classifiche del catalogo per la Home e, intanto, il controllo del server e della sessione.
+    func avvia(_ app: AppModel) async {
+        self.app = app
+        Task {
+            guard app.perTe.isEmpty, let classifiche = try? await app.nucleo.catalogo.charts() else { return }
+            app.perTe = classifiche.tracks
+            app.riprendi = Array(classifiche.albums.prefix(6))
+        }
+        await controlla()
+    }
+
+    /// Il server c'è? E la sessione salvata vale ancora? «Try again» passa di qui.
+    func controlla() async {
+        guard inUso else { return }
+        stato = .controllo
+        // l'indirizzo può essere cambiato nelle Impostazioni: senza una sessione aperta si riparte da quello nuovo
+        if let _client, _client.baseURL != Self.indirizzo, account.account == nil { costruisci() }
+        do {
+            guard try await client.health() else { stato = .irraggiungibile; return }
+        } catch {
+            stato = .irraggiungibile
+            return
+        }
+        do {
+            if let user = try await client.restoreSession() { await entrato(user) }
+            stato = .pronto
+        } catch {
+            // la rete è caduta proprio adesso: il token resta dov'è, si riprova
+            stato = .irraggiungibile
+        }
+    }
+
+    /// Solo nelle build di sviluppo: lascia il server e passa ai dati di prova.
+    func usaDatiDiProva() async {
+        guard let app else { return }
+        inUso = false
+        giroAmici?.cancel()
+        app.servizi.account = ProvaAccount()
+        app.servizi.sociale = ProvaSociale()
+        app.servizi.libreria = ProvaLibreria()
+        app.servizi.jam = ProvaJam()
+        invitoJam = nil
+        await Dimostrazione.carica(in: app)
+    }
+
+    // MARK: Sessione
+
+    /// Una sessione appena aperta (o ritrovata): prima si legge quello che serve, poi si apre la finestra.
+    /// I cuori arrivano nel lettore prima che le pagine li possano confrontare.
+    func entrato(_ user: PrivateUser) async {
+        sociale.ricorda(user)
+        await sincronizza()
+        account.account = Account(id: user.id, email: user.email ?? "", handle: user.handle, nome: user.displayName)
+        account.codiceDiProva = nil
+        avvisoAccesso = nil
+        stato = .pronto
+        avviaGiroAmici()
+    }
+
+    /// Profilo, playlist, cuori e amici in ascolto, nei posti dove l'app li cerca.
+    func sincronizza() async {
+        guard let app else { return }
+        async let cuori: Void = libreria.caricaCuori()
+        async let liste = try? libreria.playlist()
+        async let amici = try? sociale.amiciInAscolto()
+        async let profilo = try? sociale.profilo(handle: nil)
+        await cuori
+        if let liste = await liste {
+            app.playlist = liste.map { PlaylistBreve(id: $0.id, nome: $0.titolo, copertina: $0.figura) }
+        }
+        app.amici = await amici ?? []
+        if let profilo = await profilo { app.profilo = profilo }
+        await Scaffale.comune.cambiata(app)
+    }
+
+    /// Uscita, per scelta o perché il server non riconosce più la sessione: si torna all'accesso pulito.
+    func staccato(scaduta: Bool) {
+        let cera = account.account != nil
+        account.account = nil
+        account.codiceDiProva = nil
+        sociale.dimentica()
+        libreria.dimentica()
+        discordInCorso = nil
+        giroAmici?.cancel()
+        giroAmici = nil
+        if let _reporter { Task { await _reporter.reset() } }
+        if let app {
+            app.profilo = nil
+            app.amici = []
+            app.playlist = []
+            app.lettore.preferiti = []
+            app.foglio = nil
+            app.pannello = nil
+        }
+        if scaduta && cera { avvisoAccesso = "You were signed out. Sign in again." }
+    }
+
+    func esci() async {
+        // prima si ferma l'orologio dell'ascolto e si toglie il brano agli amici, poi si chiude la sessione
+        if let _reporter { await _reporter.clear() }
+        await client.logout()
+        staccato(scaduta: false)
+    }
+
+    /// Gli amici in ascolto della Home, riletti ogni minuto finché si è dentro.
+    private func avviaGiroAmici() {
+        giroAmici?.cancel()
+        guard !Self.fuoriSchermo else { return }
+        giroAmici = Task { [weak self] in
+            var giro = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled, let self, let app = self.app, self.account.account != nil else { return }
+                giro += 1
+                // gli inviti alle jam ogni venti secondi, gli amici in ascolto ogni minuto
+                await self.leggiInviti()
+                if giro % 3 == 0, let amici = try? await self.sociale.amiciInAscolto() { app.amici = amici }
+            }
+        }
+    }
+
+    /// Cerca fra le notifiche l'ultimo invito a una jam non ancora visto.
+    func leggiInviti() async {
+        guard let pagina = try? await client.notifications(limit: 20) else { return }
+        for notifica in pagina.items where !notifica.read && !notificheViste.contains(notifica.id) {
+            notificheViste.insert(notifica.id)
+            guard case .jamInvite(let codice) = notifica.payload, let da = notifica.from else { continue }
+            if invitoJam == nil || invitoJam!.quando < notifica.createdAt.date {
+                invitoJam = InvitoJam(codice: codice, da: Converti.persona(da, .amico, client), quando: notifica.createdAt.date)
+            }
+        }
+    }
+
+    // MARK: Ascolto
+
+    /// Dal lettore: cosa suona. Il reporter decide quando chiamare il server (ai cambi e ogni 30 secondi).
+    /// La riservatezza la fa rispettare il server: con la condivisione spenta tiene solo il tempo, mai il brano.
+    func racconta(_ brano: Track?, _ posizione: Double, _ durata: Double, _ suona: Bool) {
+        guard inUso, account.account != nil else { return }
+        entrata.yield(Ascolto(brano: brano, posizione: posizione, suona: suona))
+    }
+
+    // MARK: Ritorni dal browser
+
+    /// `<schema>://accesso?ticket=…` dopo l'accesso con Discord, `<schema>://discord?ticket=…` dopo il collegamento.
+    func apri(_ url: URL) {
+        let ritorno: DiscordCallback
+        do {
+            ritorno = try DiscordCallback.parse(url, scheme: Marchio.schema)
+        } catch DiscordCallback.ParseError.notACallback {
+            return
+        } catch {
+            avvisoAccesso = "Discord didn't send a valid sign-in. Try again."
+            return
+        }
+        guard inUso else { return }
+        switch ritorno {
+        case .signIn(let biglietto):
+            guard let tentativo = discordInCorso, tentativo.kind == .signIn else {
+                avvisoAccesso = "This Discord sign-in has expired. Try again."
+                return
+            }
+            discordInCorso = nil
+            Task {
+                do {
+                    let esito = try await client.exchangeDiscordTicket(biglietto, verifier: tentativo.verifier)
+                    await entrato(esito.user)
+                } catch {
+                    avvisoAccesso = Testi.errore(error)
+                }
+            }
+        case .link(let biglietto):
+            guard let tentativo = discordInCorso, tentativo.kind == .link else { return }
+            discordInCorso = nil
+            Task {
+                do {
+                    _ = try await client.finishDiscordLink(ticket: biglietto, verifier: tentativo.verifier)
+                    if let app, let profilo = try? await sociale.profilo(handle: nil) { app.profilo = profilo }
+                } catch {
+                    avvisoAccesso = Testi.errore(error)
+                }
+            }
+        }
+        if !Self.fuoriSchermo { NSApp.activate() }
+    }
+
+    /// Lo stato di un indirizzo senza seguire i rinvii: l'inizio dell'accesso con Discord risponde 302 se è
+    /// configurato, 404 `not_configured` se no. Così il browser si apre solo quando serve.
+    nonisolated static func sonda(_ url: URL) async throws -> (stato: Int, codice: String?) {
+        let configurazione = URLSessionConfiguration.ephemeral
+        configurazione.httpCookieStorage = nil
+        let sessione = URLSession(configuration: configurazione)
+        defer { sessione.finishTasksAndInvalidate() }
+        var richiesta = URLRequest(url: url)
+        richiesta.timeoutInterval = 15
+        let (dati, risposta) = try await sessione.data(for: richiesta, delegate: SenzaRinvii())
+        let stato = (risposta as? HTTPURLResponse)?.statusCode ?? 0
+        let codice = (try? JSONSerialization.jsonObject(with: dati) as? [String: Any])?["error"] as? String
+        return (stato, codice)
+    }
+}
+
+/// Ferma i rinvii: della risposta interessa il 302, non la pagina di Discord.
+private final class SenzaRinvii: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        nil
+    }
+}
+
+/// Un invito a una jam: il codice della stanza e chi l'ha mandato.
+struct InvitoJam: Hashable {
+    var codice: String
+    var da: Persona
+    var quando: Date
+}

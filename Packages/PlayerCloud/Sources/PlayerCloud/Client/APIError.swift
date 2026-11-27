@@ -88,6 +88,8 @@ public enum APIError: Error, Sendable, Equatable {
     /// Vero per gli errori che passano da soli: rete giù, server in difficoltà, troppe richieste.
     public var isTransient: Bool {
         switch self {
+        // il limite ai cambi di nome dura giorni: riprovare non serve
+        case .rateLimited(_, let f) where f.code == "handle_change_limit": return false
         case .networkDown, .rateLimited: return true
         case .invalidResponse(let status, _): return status >= 500
         default: return (failure?.status ?? 0) >= 500

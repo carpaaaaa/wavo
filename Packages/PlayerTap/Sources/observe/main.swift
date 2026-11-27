@@ -112,15 +112,15 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
 }
 
 Task { @MainActor in
-    facts["own"] = ["pid": ownPID, "responsible": ownResponsible.map { Int($0) as Any } ?? NSNull(),
-                    "responsibleFunctionPresent": SystemProcessLineage.canTellResponsible,
-                    "bundleID": Bundle.main.bundleIdentifier ?? NSNull()]
+    var own: [String: Any] = ["pid": ownPID, "responsibleFunctionPresent": SystemProcessLineage.canTellResponsible]
+    own["responsible"] = ownResponsible.map { Int($0) } ?? NSNull()
+    own["bundleID"] = Bundle.main.bundleIdentifier ?? NSNull()
+    facts["own"] = own
     var snapshots: [[String: Any]] = [audioSnapshot("before deck")]
     let helpersBefore = Set(webKitHelpers().compactMap { $0["pid"] as? Int32 })
 
     let rules = FileManager.default.temporaryDirectory.appendingPathComponent("observe-rules-\(ownPID)")
     try? FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: rules) }
     let deck = WebDeck(name: "observe", dataStore: .nonPersistent(),
                        configuration: WebDeck.Configuration(blockAds: true, silent: true, ruleListDirectory: rules))
 
@@ -153,6 +153,8 @@ Task { @MainActor in
     facts["snapshots"] = snapshots
     facts["webKitHelpersWhilePlaying"] = helpersDuring
     facts["newWebKitHelperPIDs"] = helpersDuring.compactMap { $0["pid"] as? Int32 }.filter { !helpersBefore.contains($0) }
+    // `finish` non torna: la cartella delle regole si toglie prima
+    try? FileManager.default.removeItem(at: rules)
     finish(0)
 }
 

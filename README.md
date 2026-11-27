@@ -1,4 +1,4 @@
-# Solco
+# Wavo
 
 A music player that is light, native and open source. One library for every place your music lives, lyrics that
 follow the song word by word, an equaliser that remembers your headphones, friends, and rooms to listen together.

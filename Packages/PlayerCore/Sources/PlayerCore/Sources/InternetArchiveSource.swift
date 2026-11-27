@@ -18,9 +18,13 @@ public struct InternetArchiveSource: PlaybackSource {
         public var preferFLAC: Bool
         /// Quanti oggetti aprire per una ricerca o per trovare un brano: ognuno costa una richiesta.
         public var maxItems: Int
+        /// Vero (di serie) per cercare solo dove la musica si può ascoltare liberamente: oggetti con una licenza
+        /// aperta dichiarata, concerti dal vivo scambiabili, dischi di pubblico dominio. Sull'archivio c'è anche chi
+        /// carica dischi di altri senza permesso: quelli restano fuori.
+        public var onlyOpenLicence: Bool
 
-        public init(preferFLAC: Bool = false, maxItems: Int = 3) {
-            self.preferFLAC = preferFLAC; self.maxItems = maxItems
+        public init(preferFLAC: Bool = false, maxItems: Int = 3, onlyOpenLicence: Bool = true) {
+            self.preferFLAC = preferFLAC; self.maxItems = maxItems; self.onlyOpenLicence = onlyOpenLicence
         }
     }
 
@@ -78,7 +82,7 @@ public struct InternetArchiveSource: PlaybackSource {
 
     /// I file audio dei primi oggetti che rispondono alla ricerca.
     private func files(matching query: String, items: Int) async throws -> [Found] {
-        guard let url = Self.searchURL(query, rows: max(1, items)) else { throw HTTPError.badURL }
+        guard let url = Self.searchURL(query, rows: max(1, items), onlyOpenLicence: settings.onlyOpenLicence) else { throw HTTPError.badURL }
         let docs = try await http.json(SearchAnswer.self, from: url, identity: identity).response.docs
         let identifiers = docs.compactMap { $0.identifier }.filter(Self.isIdentifier).prefix(max(1, items))
         // gli oggetti si aprono insieme: sono pochi, e ognuno è una richiesta sola
@@ -99,12 +103,19 @@ public struct InternetArchiveSource: PlaybackSource {
         return Self.tracks(identifier: identifier, item: item, preferFLAC: settings.preferFLAC)
     }
 
-    static func searchURL(_ query: String, rows: Int) -> URL? {
+    /// Le raccolte che si possono ascoltare liberamente anche senza una licenza scritta su ogni oggetto.
+    static let openCollections = ["etree", "georgeblood", "78rpm", "oldtimeradio", "netlabels"]
+
+    static func searchURL(_ query: String, rows: Int, onlyOpenLicence: Bool = false) -> URL? {
         // le parole di chi cerca fra parentesi, senza i segni che per l'archivio sono comandi
         let words = query.map { "()[]{}:\"\\^~*?!+-/".contains($0) ? " " : $0 }
         let clean = String(words).split(separator: " ").joined(separator: " ")
         guard !clean.isEmpty else { return nil }
-        return Web.url(host + "/advancedsearch.php", query: [("q", "(\(clean)) AND mediatype:audio"), ("fl[]", "identifier,title,creator"),
+        var domanda = "(\(clean)) AND mediatype:audio"
+        if onlyOpenLicence {
+            domanda += " AND (licenseurl:* OR " + openCollections.map { "collection:\($0)" }.joined(separator: " OR ") + ")"
+        }
+        return Web.url(host + "/advancedsearch.php", query: [("q", domanda), ("fl[]", "identifier,title,creator"),
                                                               ("rows", String(rows)), ("output", "json")])
     }
 

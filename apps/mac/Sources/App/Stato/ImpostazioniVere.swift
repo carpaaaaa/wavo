@@ -5,7 +5,7 @@ import PlayerWeb
 import WebKit
 
 /// Le impostazioni vere delle sorgenti: quali chiedere e in che ordine, la pubblicità del lettore web, l'accesso a
-/// YouTube. L'importazione resta per ora quella di prova (`dentro`).
+/// YouTube, e l'importazione vera (`Importazione.swift`).
 @MainActor
 final class ImpostazioniVere: ServizioImpostazioni {
     private let lettore: Lettore
@@ -62,11 +62,16 @@ final class ImpostazioniVere: ServizioImpostazioni {
         }
     }
 
+    /// L'importazione vera (Importazione.swift). Solo il link finto dei fogli di prova (`PROVA_IMPORTA`) resta a quella di prova.
     func importa(file: [URL], link: String?, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
-        try await dentro.importa(file: file, link: link, avanzamento: avanzamento)
+        if file.isEmpty, link == Importazione.linkDiProva, Prova.valore("PROVA_IMPORTA") != nil {
+            return try await dentro.importa(file: file, link: link, avanzamento: avanzamento)
+        }
+        return try await Importazione.importaNellApp(file: file, link: link, avanzamento: avanzamento)
     }
 
     func risolvi(incerto id: String, con brano: Track?) async {
+        if await Importazione.risolviNellApp(incerto: id, con: brano) { return }
         await dentro.risolvi(incerto: id, con: brano)
     }
 

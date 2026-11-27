@@ -111,6 +111,8 @@ final class Lettore {
     @ObservationIgnored private var orologio: Task<Void, Never>?
 
     var haBrano: Bool { corrente != nil }
+    /// Vero se il suono esce adesso dal lettore web (per l'equalizzatore su quell'audio).
+    var suonaSulWeb: Bool { !perFinta && !inSilenzio && attivo == .web && suona && !inCaricamento && volume > 0 }
     var correntePreferito: Bool { corrente.map { preferiti.contains($0.key) } ?? false }
 
     var suona: Bool {
@@ -199,11 +201,12 @@ final class Lettore {
     }
 
     func alterna() {
-        guard haBrano else { return }
+        // in una jam si può far partire la coda della stanza anche senza un brano qui
         if let stanza {
-            if suona { stanza.pausa() } else { stanza.suona(da: posizioneOra()) }
+            if suona { stanza.pausa() } else { stanza.suona(da: haBrano ? posizioneOra() : 0) }
             return
         }
+        guard haBrano else { return }
         alternaQui()
     }
 
@@ -503,7 +506,8 @@ final class Lettore {
         // per provare il motore dei file: senza il lettore web rispondono solo le sorgenti aperte
         if ProcessInfo.processInfo.environment["SENZA_WEB"] == "1" { sorgenti = sorgentiAperte }
         #endif
-        let creato = SourceResolver(sources: sorgenti, cacheDirectory: cartella)
+        // il lettore web la prima volta deve aprire il sito: ha più tempo delle altre prima che si passi oltre
+        let creato = SourceResolver(sources: sorgenti, cacheDirectory: cartella, timeouts: [YouTubeMusicSource.sourceID: 15])
         // l'ordine e le sorgenti spente scelti nelle impostazioni
         if let dati = UserDefaults.standard.data(forKey: Self.chiaveSorgenti),
            let scelte = try? JSONDecoder().decode(SourceResolver.Settings.self, from: dati) {
@@ -511,7 +515,15 @@ final class Lettore {
         }
         motore = nuovo
         risolutore = creato
+        // il sito si apre subito, così il primo brano non aspetta
+        if !perFinta { Task { await nuovo.warmUp() } }
         return creato
+    }
+
+    /// Accende il lettore web prima che serva (all'avvio dell'app): il primo brano parte prima.
+    func preparaMotore() {
+        guard !perFinta else { return }
+        _ = accendi()
     }
 
     // MARK: Sorgenti, per le impostazioni
@@ -554,6 +566,18 @@ final class Lettore {
         nuovo.onNeedsNext = { [weak self] _ in self?.preparaSuccessivo() }
         nuovo.onTransition = { [weak self] _, nuova in self?.segui(nuova.id) }
         nuovo.onItemEnded = { [weak self] finito in self?.finito(finito.id) }
+        // un brano che non parte o si rompe a metà: si dice perché, la sorgente lo riprova la prossima volta, e la
+        // musica va avanti col brano dopo
+        nuovo.onFailed = { [weak self] voce, _ in
+            guard let self, let voce, let brano = self.corrente, brano.key == voce.id else { return }
+            self.avviso = "Can't play this song"
+            if let risolutore = self.risolutore { Task { await risolutore.forget(brano) } }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self, self.corrente?.key == brano.key, self.stanza == nil else { return }
+                self.finito(brano.key)
+            }
+        }
         motoreFile = nuovo
         return nuovo
     }

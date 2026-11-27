@@ -10,7 +10,10 @@ import PlayerDSP
 @MainActor
 final class Deck {
     let name: String
-    let player = AVPlayer()
+    /// Si rifà dopo un errore: un `AVPlayer` fallito non suona più.
+    private(set) var player = AVPlayer()
+    /// Quante volte il lettore è stato rifatto (per le prove).
+    private(set) var playerRebuilds = 0
 
     private(set) var item: EngineItem?
     private(set) var playerItem: AVPlayerItem?
@@ -31,6 +34,11 @@ final class Deck {
 
     var onEnded: (@MainActor (Deck) -> Void)?
     var onStalled: (@MainActor (Deck) -> Void)?
+    /// Il sistema dice che il brano non arriverà in fondo (rete, file rovinato).
+    var onFailed: (@MainActor (Deck) -> Void)?
+    /// L'ultimo resoconto del tap letto dal thread principale. Chi lo legge passa da `refreshStats`: la casella
+    /// ammette un lettore solo e chi la svuota toglierebbe la novità agli altri.
+    private(set) var lastStats = TapStats()
     /// Il deck sta sfumando per farsi da parte: chi vuole riusarlo aspetta questo.
     var retirement: Task<Void, Never>?
     private(set) var isRetiring = false
@@ -42,6 +50,10 @@ final class Deck {
     private var generation = 0
     private var observers: [NSObjectProtocol] = []
     private var rampTask: Task<Void, Never>?
+    /// L'errore detto dal sistema a brano avviato.
+    private var failureMessage: String?
+    /// Dopo un errore il prossimo brano parte con un lettore nuovo.
+    private var needsFreshPlayer = false
 
     /// Quanto prima bisogna programmare una partenza perché il primo campione non vada perso.
     /// Misurato: con 250 ms ogni tanto il sistema ammutolisce i primi millisecondi, da 300 in su mai
@@ -58,10 +70,38 @@ final class Deck {
         self.name = name
         self.handoffOut = handoffOut
         self.handoffIn = handoffIn
+        Self.configure(player)
+    }
+
+    private static func configure(_ player: AVPlayer) {
         // Le partenze sono sempre a un'ora fissata, e quelle il sistema le accetta solo così.
         player.automaticallyWaitsToMinimizeStalling = false
         player.actionAtItemEnd = .pause
         player.allowsExternalPlayback = false
+    }
+
+    /// Butta il lettore e ne prende uno nuovo con le stesse regolazioni (volume e muto compresi: uno nuovo
+    /// nascerebbe a volume pieno).
+    func rebuildPlayer() {
+        let old = player
+        if old.status == .readyToPlay { old.cancelPendingPrerolls() }
+        old.pause()
+        old.replaceCurrentItem(with: nil)
+        let fresh = AVPlayer()
+        Self.configure(fresh)
+        fresh.isMuted = isMuted
+        fresh.volume = max(0, min(volume * rampFactor, 1))
+        #if os(macOS)
+        fresh.audioOutputDeviceUniqueID = old.audioOutputDeviceUniqueID
+        #endif
+        player = fresh
+        needsFreshPlayer = false
+        playerRebuilds += 1
+    }
+
+    /// Da chiamare quando il brano di questo deck si è rotto: il lettore non verrà riusato.
+    func noteFailure() {
+        needsFreshPlayer = true
     }
 
     // MARK: Caricamento
@@ -69,6 +109,7 @@ final class Deck {
     /// Carica un brano e aspetta che sia pronto a suonare. Lancia `EngineError`.
     func load(_ newItem: EngineItem, eq: EQSettings, control initial: DeckControl, outputDeviceUID: String?) async throws {
         unload()
+        if needsFreshPlayer || player.status == .failed { rebuildPlayer() }
         generation += 1
         let mine = generation
         item = newItem
@@ -93,7 +134,7 @@ final class Deck {
             assetDuration = try await asset.load(.duration)
         } catch {
             guard mine == generation else { throw EngineError.superseded }
-            throw EngineError.loadFailed(error.localizedDescription)
+            throw EngineError.loadFailed(Self.describe(error))
         }
         guard mine == generation else { throw EngineError.superseded }
         guard let track = tracks.first else {
@@ -138,6 +179,17 @@ final class Deck {
                 self.onStalled?(self)
             }
         })
+        observers.append(center.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: newPlayerItem, queue: .main) { [weak self] note in
+            // Il testo si prende qui: la notifica non attraversa l'isolamento.
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            let message = error.map { Deck.describe($0) } ?? "playback failed before the end"
+            MainActor.assumeIsolated {
+                guard let self, self.generation == mine else { return }
+                self.failureMessage = message
+                self.needsFreshPlayer = true
+                self.onFailed?(self)
+            }
+        })
 
         #if os(macOS)
         player.audioOutputDeviceUniqueID = outputDeviceUID
@@ -157,7 +209,8 @@ final class Deck {
         }
         guard mine == generation else { throw EngineError.superseded }
         if newPlayerItem.status == .failed || player.status == .failed {
-            let why = newPlayerItem.error?.localizedDescription ?? player.error?.localizedDescription ?? "unknown error"
+            needsFreshPlayer = true
+            let why = (newPlayerItem.error ?? player.error).map { Self.describe($0) } ?? "unknown error"
             throw EngineError.loadFailed(why)
         }
         if duration <= 0, newPlayerItem.duration.isNumeric { duration = max(newPlayerItem.duration.seconds, 0) }
@@ -182,6 +235,8 @@ final class Deck {
         isStarted = false
         hasEnded = false
         hasStalled = false
+        failureMessage = nil
+        lastStats = TapStats()
     }
 
     /// Sfuma sull'uscita, ferma e svuota. Il brano che c'era smette di sentirsi senza clic.
@@ -231,6 +286,12 @@ final class Deck {
         return host.isNumeric ? host : nil
     }
 
+    /// Vero se l'orologio del brano sta andando: solo allora un tempo del brano ha un'ora della macchina.
+    var isClockRunning: Bool {
+        guard let timebase = playerItem?.timebase else { return false }
+        return CMTimebaseGetRate(timebase) > 0
+    }
+
     static func time(_ seconds: TimeInterval) -> CMTime {
         CMTime(seconds: seconds, preferredTimescale: 1_000_000)
     }
@@ -274,6 +335,13 @@ final class Deck {
         player.volume = max(0, min(volume * rampFactor, 1))
     }
 
+    /// Vero se il tap di questo deck non può fare le dissolvenze (formato che la catena non tratta): le fa il
+    /// volume del lettore. Finché il formato non si sa, si presume che il tap sappia sfumare.
+    var needsVolumeFades: Bool {
+        guard let format = context?.currentFormat else { return false }
+        return !format.usable
+    }
+
     /// Imposta il fattore di rampa senza scivolare.
     func setRamp(_ factor: Float) {
         rampTask?.cancel()
@@ -284,16 +352,25 @@ final class Deck {
 
     /// Porta il fattore di rampa a `target` in `seconds`, a piccoli passi.
     /// Agisce sull'uscita del lettore, quindi su quello che si sta sentendo adesso: il tap lavora in anticipo
-    /// e una rampa fatta lì arriverebbe tardi.
-    func rampVolume(to target: Float, seconds: TimeInterval) async {
+    /// e una rampa fatta lì arriverebbe tardi. Con `.equalPower` sale col seno e scende col coseno, come le
+    /// dissolvenze del tap (serve quando il tap non le può fare).
+    func rampVolume(to target: Float, seconds: TimeInterval, curve: FadeCurve = .linear) async {
         rampTask?.cancel()
         let from = rampFactor
-        let steps = max(Int(seconds / 0.004), 1)
+        // Passi di 4 ms, ma al più 400: una discesa lunga non sveglia il thread principale 250 volte al secondo.
+        // Il punto della curva si prende dal tempo passato davvero: i sonni durano sempre un po' di più e,
+        // contando i passi, una dissolvenza di qualche secondo finirebbe in ritardo.
+        let step = max(seconds / 400, 0.004)
+        let rising = target > from
+        let started = Date()
         let task = Task { @MainActor [weak self] in
-            for i in 1...steps {
-                try? await Task.sleep(nanoseconds: UInt64(seconds / Double(steps) * 1_000_000_000))
+            var x = 0.0
+            while x < 1 {
+                try? await Task.sleep(nanoseconds: UInt64(min(step, seconds) * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
-                self.rampFactor = from + (target - from) * Float(i) / Float(steps)
+                x = seconds > 0 ? min(Date().timeIntervalSince(started) / seconds, 1) : 1
+                let shape = curve == .linear ? Float(x) : (rising ? curve.gainIn(x) : 1 - curve.gainOut(x))
+                self.rampFactor = from + (target - from) * shape
                 self.applyVolume()
             }
         }
@@ -316,9 +393,65 @@ final class Deck {
     /// Se il lettore di sistema ha smesso per un errore, la sua descrizione.
     var failureDescription: String? {
         guard isReady, let playerItem else { return nil }
-        if playerItem.status == .failed { return playerItem.error?.localizedDescription ?? "playback failed" }
-        if player.status == .failed { return player.error?.localizedDescription ?? "playback failed" }
+        if let failureMessage { return failureMessage }
+        if playerItem.status == .failed { return playerItem.error.map { Self.describe($0) } ?? "playback failed" }
+        if player.status == .failed { return player.error.map { Self.describe($0) } ?? "playback failed" }
         return nil
+    }
+
+    /// La descrizione di un errore del sistema, con lo stato HTTP se l'errore lo porta con sé.
+    nonisolated static func describe(_ error: Error) -> String {
+        let text = error.localizedDescription
+        guard let status = httpStatus(in: error as NSError), !text.contains("\(status)") else { return text }
+        return "\(text) (HTTP \(status))"
+    }
+
+    /// Uno stato HTTP d'errore sepolto nella catena dell'errore, se c'è. Il sistema lo scrive solo come testo,
+    /// nella descrizione di un errore interno ("HTTP 404: File Not Found" all'apertura; per un 403 niente).
+    nonisolated static func httpStatus(in error: NSError) -> Int? {
+        var current: NSError? = error
+        var depth = 0
+        while let e = current, depth < 8 {
+            for text in [e.userInfo["NSDescription"] as? String, e.localizedDescription] {
+                if let text, let status = httpStatus(in: text) { return status }
+            }
+            current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return nil
+    }
+
+    /// "HTTP 403" dentro un testo, solo per gli stati d'errore.
+    nonisolated static func httpStatus(in text: String) -> Int? {
+        guard let range = text.range(of: #"HTTP [45][0-9][0-9]"#, options: .regularExpression) else { return nil }
+        return Int(text[range].suffix(3))
+    }
+
+    /// Lo stato HTTP d'errore più recente che il sistema ha annotato per questo brano, se c'è. Per i file
+    /// scaricati a pezzi (non HLS) a metà brano non ne annota nessuno (provato con 403 e connessione chiusa).
+    var lastHTTPStatus: Int? {
+        if let error = playerItem?.error, let status = Self.httpStatus(in: error as NSError) { return status }
+        for event in (playerItem?.errorLog()?.events ?? []).reversed() {
+            if (400..<600).contains(event.errorStatusCode) { return event.errorStatusCode }
+            if let comment = event.errorComment, let status = Self.httpStatus(in: comment) { return status }
+        }
+        return nil
+    }
+
+    /// Aggiorna `lastStats` se il tap ha pubblicato qualcosa di nuovo. Vero se c'era una novità.
+    @discardableResult
+    func refreshStats() -> Bool {
+        guard let context else { return false }
+        return context.stats.take(into: &lastStats)
+    }
+
+    /// Di quanto il tap lavora in anticipo su quello che si sente, in secondi, se lo si sa: un cambio ai
+    /// comandi del tap si sente dopo questo tempo.
+    var tapLead: TimeInterval? {
+        refreshStats()
+        guard lastStats.running, let format = context?.currentFormat, format.usable, format.sampleRate > 0 else { return nil }
+        let lead = Double(lastStats.position) / format.sampleRate - currentTime
+        return (0...1).contains(lead) ? lead : nil
     }
 
     var isLikelyToKeepUp: Bool {

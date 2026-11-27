@@ -8,3 +8,5 @@ xcuserdata/
 .env
 .dev.vars
 design/tavola/c/
+# Le icone disegnate in grande da varco.py: si rifanno quando servono.
+design/icona/uscita/png/

@@ -61,7 +61,7 @@ avvia() {
 
   mkdir -p "${stato}" "${registri}"
   # I file di stato del vecchio posto (anche le copie «pid 2» fatte dalla sincronizzazione) non servono più.
-  rm -f "${registri}"/pid* "${registri}"/dati* "${registri}"/wrangler-nostra*
+  rm -f "${registri}"/pid*(N) "${registri}"/dati*(N) "${registri}"/wrangler-nostra*(N)
   local dati
   dati=$(mktemp -d "${TMPDIR:-/tmp}/playercloud-server.XXXXXX")
   echo "${dati}" > "${stato}/dati"
@@ -116,14 +116,19 @@ spegni() {
     dati=$(cat "${stato}/dati")
     [[ "${dati}" == *playercloud-server.* && -d "${dati}" ]] && rm -rf "${dati}"
   fi
-  # Quello che wrangler ha lasciato in server/.wrangler/tmp in questo giro (di solito lo toglie da solo).
-  if [[ -f "${stato}/tmp-prima" && -d "${tmp_wrangler}" ]]; then
-    for voce in $(ls -A "${tmp_wrangler}"); do
-      grep -qxF "${voce}" "${stato}/tmp-prima" || rm -rf "${tmp_wrangler:?}/${voce}"
-    done
-  fi
-  if [[ -f "${stato}/wrangler-nostra" && "$(cat "${stato}/wrangler-nostra")" == "si" && -d "${server}/.wrangler" ]]; then
-    rm -rf "${server}/.wrangler"
+  # Quello che wrangler ha lasciato in server/.wrangler in questo giro (di solito toglie da solo il suo tmp). Se
+  # dalla stessa cartella gira un altro wrangler (un altro server, non nostro) i suoi file sono lì: non si tocca niente.
+  if [[ -n "$(pgrep -f "${server}/node_modules/.*wrangler" 2>/dev/null)" ]]; then
+    echo "un altro wrangler gira da ${server}: server/.wrangler resta com'è" >&2
+  else
+    if [[ -f "${stato}/tmp-prima" && -d "${tmp_wrangler}" ]]; then
+      for voce in $(ls -A "${tmp_wrangler}"); do
+        grep -qxF "${voce}" "${stato}/tmp-prima" || rm -rf "${tmp_wrangler:?}/${voce}"
+      done
+    fi
+    if [[ -f "${stato}/wrangler-nostra" && "$(cat "${stato}/wrangler-nostra")" == "si" && -d "${server}/.wrangler" ]]; then
+      rm -rf "${server}/.wrangler"
+    fi
   fi
   rm -rf "${stato}"
   if [[ -n "$(in_ascolto)" ]]; then

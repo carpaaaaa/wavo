@@ -1,7 +1,7 @@
 // Il nome del prodotto sta solo qui. Le email e ogni testo che arriva alle persone lo leggono da `appName`:
 // se il nome cambia, si cambia questa riga (o la variabile APP_NAME in wrangler.jsonc) e nient'altro.
 
-const NAME = 'Solco';
+const NAME = 'Wavo';
 
 /** Il nome da mostrare: la variabile APP_NAME se c'è, altrimenti quello di base. */
 export const appName = (env) => String(env?.APP_NAME ?? '').trim() || NAME;

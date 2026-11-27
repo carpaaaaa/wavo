@@ -1,7 +1,10 @@
 import AVFoundation
 import CoreMedia
 import MediaToolbox
+import os
 import PlayerDSP
+
+private let tapLog = Logger(subsystem: "PlayerAudio", category: "tap")
 
 /// I comandi che il thread principale manda al tap di un deck. Solo numeri: attraversano i thread senza lucchetti.
 struct DeckControl: BitwiseCopyable, Sendable, Equatable {
@@ -27,6 +30,11 @@ struct DeckControl: BitwiseCopyable, Sendable, Equatable {
     var handoffInToken: UInt32 = 0
     /// Scrive l'uscita nel nastro per livelli e spettro.
     var metering = false
+    /// Cambia quando l'entrata in corso va chiusa prima del tempo (salto, uscente fermo): il tap la porta al
+    /// pieno in `fadeInReleaseSeconds` partendo dal livello a cui si trova, senza gradino. Lo fa il tap perché
+    /// solo lui sa a che punto del brano sta lavorando.
+    var fadeInReleaseToken: UInt32 = 0
+    var fadeInReleaseSeconds: Double = 0.15
 }
 
 /// La memoria dei filtri di un deck a fine brano, per il deck che continua.
@@ -183,8 +191,9 @@ final class TapCapture: @unchecked Sendable {
 /// Fra due brani attaccati la memoria di equalizzatore e limitatore passa dal tap che finisce a quello che
 /// comincia, ma solo se il primo ha già elaborato il suo ultimo blocco quando il secondo elabora il suo primo:
 /// i due tap girano su thread diversi e l'ordine dipende da come cadono i loro blocchi. Il motore avvia il
-/// secondo deck subito dopo una chiamata del primo per mettere l'ordine dalla parte giusta; nelle prove riesce
-/// circa tre volte su quattro. Quando non riesce il secondo brano parte coi filtri a zero: con la curva piatta
+/// secondo deck subito dopo una chiamata del primo per mettere l'ordine dalla parte giusta; nelle prove a
+/// macchina tranquilla è riuscito 23 volte su 23 (novembre 2026), ma l'ordine non è garantito e a processore
+/// occupato può saltare. Quando non riesce il secondo brano parte coi filtri a zero: con la curva piatta
 /// non cambia niente, con i bassi molto alzati si può sentire un piccolo colpo al cambio.
 final class TapContext: @unchecked Sendable {
     struct Format: Sendable, Equatable {
@@ -192,7 +201,8 @@ final class TapContext: @unchecked Sendable {
         var channels: Int
         var maxFrames: Int
         var interleaved: Bool
-        /// Falso se il formato non è quello atteso: il tap lascia passare l'audio com'è.
+        /// Falso se il formato non è quello atteso: il tap lascia passare l'audio com'è (e lo scrive nel registro);
+        /// le dissolvenze allora le fa il volume del lettore.
         var usable: Bool
     }
 
@@ -229,6 +239,11 @@ final class TapContext: @unchecked Sendable {
     private var usedCleanToken: UInt32
     private var usedHandoffIn: UInt32
     private var givenHandoff: UInt32
+    private var usedReleaseToken: UInt32
+    /// L'entrata accorciata e quella da cui è nata: vale finché il motore non ne arma un'altra.
+    private var releasedFadeIn: FadeSegment?
+    private var releasedFrom = FadeSegment.none
+    private var releasePending = false
     private var snapshot = HandoffSnapshot()
     private var counters = TapStats()
 
@@ -250,6 +265,7 @@ final class TapContext: @unchecked Sendable {
         usedCleanToken = initial.cleanStartToken
         usedHandoffIn = initial.handoffInToken
         givenHandoff = initial.handoffOutToken
+        usedReleaseToken = initial.fadeInReleaseToken
         _ = publicationBarrier.exchange(1)
     }
 
@@ -287,6 +303,10 @@ final class TapContext: @unchecked Sendable {
         let channels = Int(description.mChannelsPerFrame)
         let rate = description.mSampleRate
         let usable = isFloat && (1...2).contains(channels) && rate >= 8000 && rate <= 384_000 && maxFrames > 0
+        if !usable {
+            // Si sente lo stesso, ma senza catena: va detto, non scoperto a orecchio. Il motore lo legge da `currentFormat`.
+            tapLog.error("tap format not handled (\(channels) channels, float32: \(isFloat), \(rate) Hz): audio passes through unprocessed")
+        }
         let newFormat = Format(sampleRate: rate, channels: channels, maxFrames: maxFrames,
                                interleaved: flags & kAudioFormatFlagIsNonInterleaved == 0, usable: usable)
         var newChain: ProcessingChain?
@@ -468,17 +488,57 @@ final class TapContext: @unchecked Sendable {
         }
         chain.isLimiterEnabled = ctl.limiterEnabled
         chain.isMono = ctl.mono
+        if ctl.fadeInReleaseToken != usedReleaseToken {
+            usedReleaseToken = ctl.fadeInReleaseToken
+            releasePending = true
+        }
+        chain.fade = envelope()
+    }
+
+    @inline(__always) private func envelope() -> FadeEnvelope {
         var envelope = FadeEnvelope.unity
         let rate = format.sampleRate
-        if ctl.fadeInLength > 0 {
-            envelope.fadeIn = FadeSegment(start: Int64((ctl.fadeInStart * rate).rounded()),
-                                          length: Int64((ctl.fadeInLength * rate).rounded()), curve: ctl.curve)
-        }
+        if let fadeIn = fadeInSegment() { envelope.fadeIn = fadeIn }
         if ctl.fadeOutLength > 0 {
             envelope.fadeOut = FadeSegment(start: Int64((ctl.fadeOutStart * rate).rounded()),
                                            length: Int64((ctl.fadeOutLength * rate).rounded()), curve: ctl.curve)
         }
-        chain.fade = envelope
+        return envelope
+    }
+
+    /// L'entrata chiesta dal motore, accorciata se è stata chiusa prima del tempo.
+    private func fadeInSegment() -> FadeSegment? {
+        guard ctl.fadeInLength > 0 else {
+            releasedFadeIn = nil
+            releasePending = false
+            return nil
+        }
+        let rate = format.sampleRate
+        let base = FadeSegment(start: Int64((ctl.fadeInStart * rate).rounded()),
+                               length: Int64((ctl.fadeInLength * rate).rounded()), curve: ctl.curve)
+        // Il motore ha armato un'altra entrata: quella accorciata non vale più.
+        if releasedFadeIn != nil, releasedFrom != base { releasedFadeIn = nil }
+        // Da fermo la posizione è vecchia: si accorcia alla ripartenza, in `begin`.
+        if releasePending, running {
+            releasePending = false
+            releasedFrom = base
+            releasedFadeIn = Self.release(base, at: position, frames: Int64((max(ctl.fadeInReleaseSeconds, 0.001) * rate).rounded()))
+        }
+        return releasedFadeIn ?? base
+    }
+
+    /// Un'entrata che da `position` arriva al pieno in `frames` campioni, partendo dal livello che l'entrata
+    /// originale ha lì: stessa curva, solo più stretta. Niente gradino perché le due coincidono in quel punto.
+    static func release(_ segment: FadeSegment, at position: Int64, frames: Int64) -> FadeSegment {
+        guard segment.length > 0 else { return segment }
+        let progress = Double(position - segment.start) / Double(segment.length)
+        if progress >= 1 { return segment }
+        let frames = max(frames, 1)
+        // Non ancora cominciata: comincia dov'era previsto, ma corta.
+        if progress <= 0 { return FadeSegment(start: segment.start, length: frames, curve: segment.curve) }
+        let length = Double(frames) / (1 - progress)
+        let start = Double(position) - progress * length
+        return FadeSegment(start: Int64(start.rounded()), length: max(Int64(length.rounded()), 1), curve: segment.curve)
     }
 
     /// L'audio (ri)comincia da qui: catena pulita, e rampa contro i clic se non è una partenza voluta pulita.
@@ -512,6 +572,8 @@ final class TapContext: @unchecked Sendable {
         ring?.markDiscontinuity(position: start)
         capture?.beginSegment(position: start, clean: clean, tookHandoff: took)
         running = true
+        // Un'entrata chiusa mentre il tap era fermo si accorcia da qui, dove l'audio riparte davvero.
+        if releasePending { chain.fade = envelope() }
     }
 
     private func giveHandoff(_ chain: ProcessingChain) {
@@ -610,14 +672,20 @@ private let tapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFrame
 
 extension TapContext {
     /// Crea il tap del sistema legato a questo stato. Il tap lo tiene in vita finché esiste.
-    func makeTap() -> MTAudioProcessingTap? {
+    /// `flags` si cambia solo nelle prove, per far fallire la creazione.
+    func makeTap(flags: MTAudioProcessingTapCreationFlags = kMTAudioProcessingTapCreationFlag_PostEffects) -> MTAudioProcessingTap? {
+        let retained = Unmanaged.passRetained(self)
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
-            clientInfo: Unmanaged.passRetained(self).toOpaque(),
+            clientInfo: retained.toOpaque(),
             init: tapInit, finalize: tapFinalize, prepare: tapPrepare, unprepare: tapUnprepare, process: tapProcess)
         var tap: MTAudioProcessingTap?
-        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
-        guard status == noErr else { return nil }
+        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, flags, &tap)
+        guard status == noErr, let tap else {
+            // Senza tap nessuno chiamerà la chiusura che rilascia: lo si fa qui, o lo stato resta per sempre.
+            retained.release()
+            return nil
+        }
         return tap
     }
 }

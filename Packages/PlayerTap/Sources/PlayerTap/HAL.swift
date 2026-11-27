@@ -73,9 +73,9 @@ enum HAL {
         return out.takeRetainedValue() as String
     }
 
-    /// Quanti canali ha un dispositivo in uscita, flusso per flusso.
-    static func outputStreamChannels(_ device: AudioObjectID) -> [Int] {
-        var a = address(kAudioDevicePropertyStreamConfiguration, scope: kAudioObjectPropertyScopeOutput)
+    /// Quanti canali ha ogni buffer che l'IOProc riceve, in entrata o in uscita: un buffer per flusso.
+    static func streamChannels(_ device: AudioObjectID, scope: AudioObjectPropertyScope) -> [Int] {
+        var a = address(kAudioDevicePropertyStreamConfiguration, scope: scope)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(device, &a, 0, nil, &size) == noErr, size >= UInt32(MemoryLayout<UInt32>.size) else { return [] }
         let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
@@ -83,6 +83,11 @@ enum HAL {
         guard AudioObjectGetPropertyData(device, &a, 0, nil, &size, raw) == noErr else { return [] }
         let buffers = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
         return buffers.map { Int($0.mNumberChannels) }
+    }
+
+    /// Quanti canali ha un dispositivo in uscita, flusso per flusso.
+    static func outputStreamChannels(_ device: AudioObjectID) -> [Int] {
+        streamChannels(device, scope: kAudioObjectPropertyScopeOutput)
     }
 }
 

@@ -1,0 +1,77 @@
+<title>Icona di Wavo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<style>
+/* Impianto: una riga per variante: l'icona grande in chiaro, poi scuro, trasparente e tinta; a destra il Dock alla misura vera. */
+:root{
+  --bg:#f3f4f1; --card:#ffffff; --fg:#151614; --muted:#6a6d66; --line:rgba(21,22,20,.10); --dock:rgba(255,255,255,.55);
+  --font:'Plus Jakarta Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e0f0e;--card:#181918;--fg:#f1f2ee;--muted:#9da098;--line:rgba(241,242,238,.10);--dock:rgba(40,41,40,.6);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e0f0e;--card:#181918;--fg:#f1f2ee;--muted:#9da098;--line:rgba(241,242,238,.10);--dock:rgba(40,41,40,.6);color-scheme:dark}
+html,body{background:var(--bg)}
+body{color:var(--fg);font:500 15px/1.5 var(--font);padding-block:28px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+h1{font:800 30px/1.1 var(--font);letter-spacing:-.03em;margin:0}
+.lead{color:var(--muted);margin:8px 0 0;max-width:70ch}
+.row{background:var(--card);border-radius:22px;padding:20px;box-shadow:0 0 0 1px var(--line);display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:center}
+.head{grid-column:1/-1;display:flex;flex-direction:column;gap:2px}
+.head h2{font:700 20px/1.2 var(--font);letter-spacing:-.02em;margin:0}
+.head p{margin:0;color:var(--muted);max-width:76ch}
+.styles{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;min-width:0}
+.st{display:flex;flex-direction:column;align-items:center;gap:8px}
+.st img{display:block;border-radius:0}
+.st.big img{width:200px;height:200px}
+.st img{width:116px;height:116px}
+.st span{font:600 12px/1 var(--font);color:var(--muted)}
+.pane{border-radius:16px;padding:16px 12px;display:flex;flex-direction:column;gap:14px;align-items:center}
+.pane.light{background:#e9ebe6}
+.pane.dark{background:#1d1e1d}
+.dock{display:flex;gap:10px;align-items:flex-end;padding:8px 12px;border-radius:18px;background:rgba(255,255,255,.55);box-shadow:0 0 0 1px rgba(0,0,0,.06)}
+.pane.dark .dock{background:rgba(60,61,60,.55);box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+.dock img{width:46px;height:46px;display:block}
+.small{display:flex;gap:10px;align-items:center}
+.small img{display:block}
+.pane small{font:600 11px/1 var(--font);color:#7c7f78}
+.foot{color:var(--muted);font-size:13px;margin:0}
+@media (max-width:820px){.row{grid-template-columns:1fr}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Icona di Wavo</h1>
+    <p class="lead">In cima «Marea» nel rosso fragola che hai scelto (F71735), in tre modi; sotto le sei varianti di prima, nel verde tè. Sono icone vere fatte con Icon Composer: fondo pieno, un segno solo, il vetro di macOS. Per ognuna: chiaro, scuro, trasparente e tinta (gli stili del Mac), e a destra il Dock alla misura vera, accanto ad altre app.</p>
+  </header>
+  <div id="righe" style="display:flex;flex-direction:column;gap:16px"></div>
+  <p class="foot">Le varianti cambiano una cosa alla volta rispetto alla prima: lo spessore dell'onda, dove passa, se tocca i bordi, i due strati, i colori. Si possono anche mescolare, per esempio l'onda di una con i colori di un'altra.</p>
+</div>
+
+<script>
+const VARIANTI = [
+  ["fragola", "«Fragola»", "Marea in rosso fragola: fondo rosso, disco grafite, acqua rosso scuro. In scuro il disco diventa rosso sul grafite."],
+  ["fragola-latte", "«Fragola su latte»", "Fondo bianco latte, disco rosso, acqua rosa chiaro. In scuro come Fragola."],
+  ["fragola-notte", "«Fragola di notte»", "Fondo grafite sempre, disco rosso e acqua rosso scuro, uguale in chiaro e in scuro."],
+  ["originale", "«Varco»", "Quella che hai visto: il disco tagliato da un'onda spessa, da bordo a bordo."],
+  ["sottile", "«Brezza»", "La stessa onda con il taglio più sottile: il disco resta più pieno, il segno più elegante."],
+  ["orizzonte", "«Orizzonte»", "L'onda passa più in basso: sopra c'è più disco, come un sole che tramonta sull'acqua."],
+  ["insenatura", "«Insenatura»", "L'onda non arriva ai bordi e finisce tonda: dentro il disco si legge la w di Wavo."],
+  ["marea", "«Marea»", "Due strati di vetro: sopra il disco pieno, sotto l'acqua più chiara. Il vetro li stacca un poco."],
+  ["notte", "«Notte»", "I colori al contrario: fondo grafite e disco verde tè, uguale in chiaro e in scuro."],
+];
+const STILI = [["Default", "Chiaro", true], ["Dark", "Scuro"], ["ClearLight", "Trasparente"], ["TintedDark", "Tinta"]];
+const box = document.getElementById("righe");
+for (const [id, nome, frase] of VARIANTI) {
+  const r = document.createElement("section");
+  r.className = "row";
+  const stili = STILI.map(([s, t, big]) => `<div class="st${big ? " big" : ""}"><img src="img/${id}-${s}.png" alt="${nome} ${t}"><span>${t}</span></div>`).join("");
+  const dock = (tema) => `<div class="dock">${["safari", "music", "charcal", "charland"].map(a => `<img src="img/dock-${a}.png" alt="">`).join("")}<img src="img/${id}-${tema}.png" alt="${nome} nel Dock"></div>`;
+  r.innerHTML = `
+    <div class="head"><h2>${nome}</h2><p>${frase}</p></div>
+    <div class="styles">${stili}</div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="pane light">${dock("Default")}<div class="small"><img src="img/${id}-Default.png" width="32" height="32" alt=""><img src="img/${id}-Default.png" width="16" height="16" alt=""><small>32 e 16 punti</small></div></div>
+      <div class="pane dark">${dock("Dark")}<div class="small"><img src="img/${id}-Dark.png" width="32" height="32" alt=""><img src="img/${id}-Dark.png" width="16" height="16" alt=""><small>32 e 16 punti</small></div></div>
+    </div>`;
+  box.appendChild(r);
+}
+</script>

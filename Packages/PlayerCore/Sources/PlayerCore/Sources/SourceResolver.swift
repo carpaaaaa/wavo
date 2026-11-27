@@ -78,6 +78,7 @@ public actor SourceResolver {
     private var sources: [any PlaybackSource] = []
     private var disabled: Set<String> = []
     private let timeout: TimeInterval
+    private let timeouts: [String: TimeInterval]
     private let file: URL?
     private let now: @Sendable () -> Date
     private let sleep: Sleeper
@@ -89,10 +90,14 @@ public actor SourceResolver {
     ///   - sources: le sorgenti, nell'ordine in cui chiedere.
     ///   - cacheDirectory: dove ricordare chi ha risposto; senza, si ricorda solo finché l'app è aperta.
     ///   - timeout: il tempo massimo per ogni sorgente.
+    ///   - timeouts: tempi diversi per alcune sorgenti (per identificativo): una che la prima volta deve aprire una
+    ///     pagina, per esempio, ha bisogno di più tempo delle altre.
     public init(sources: [any PlaybackSource] = [], cacheDirectory: URL? = nil, timeout: TimeInterval = 6,
+                timeouts: [String: TimeInterval] = [:],
                 now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping Sleeper = Pause.sleep) {
         self.sources = sources
         self.timeout = timeout
+        self.timeouts = timeouts
         self.now = now
         self.sleep = sleep
         file = cacheDirectory?.appendingPathComponent("sources-memory.json")
@@ -218,7 +223,7 @@ public actor SourceResolver {
     /// Chiede a una sorgente, col suo tempo massimo. Col riferimento ricordato prova prima quello, che non costa ricerche.
     private func ask(_ source: any PlaybackSource, _ track: Track, reference: String?) async -> (Outcome, Playable?) {
         do {
-            let playable = try await Deadline.run(seconds: timeout, sleep: sleep) { () -> Playable? in
+            let playable = try await Deadline.run(seconds: timeouts[source.id] ?? timeout, sleep: sleep) { () -> Playable? in
                 if let reference, let direct = try await source.playable(reference: reference, track: track) { return direct }
                 return try await source.resolve(track)
             }

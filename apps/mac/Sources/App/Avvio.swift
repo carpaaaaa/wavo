@@ -6,6 +6,10 @@ import SwiftUI
 @main
 enum Avvio {
     static func main() {
+        #if DEBUG
+        // prova dell'importazione senza finestre: legge il file, confronta col catalogo, scrive il resoconto
+        if let file = ProcessInfo.processInfo.environment["PROVA_IMPORTA_FILE"] { Importazione.provaSenzaFinestre(file: file) }
+        #endif
         if let percorso = ProcessInfo.processInfo.environment["SCATTO"] {
             Scatto.esegui(percorso: percorso)
         } else {
@@ -24,8 +28,15 @@ struct PlayerApp: App {
                 .environment(app.aspetto)
                 .preferredColorScheme(app.aspetto.schema)
                 .frame(minWidth: 1080, minHeight: 680)
-                .task { await Dimostrazione.carica(in: app) }
+                // col server: le classifiche per la Home, il controllo del server e la sessione salvata; senza,
+                // il mondo di prova
+                .task { if Server.scelto { await Server.comune.avvia(app) } else { await Dimostrazione.carica(in: app) } }
+                // il ritorno dal browser dopo Discord: `<schema>://accesso?ticket=…` o `<schema>://discord?ticket=…`
+                .onOpenURL { Server.comune.apri($0) }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        // gli indirizzi dell'app arrivano alla finestra che c'è, senza aprirne un'altra
+        .handlesExternalEvents(matching: ["*"])
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -98,7 +109,10 @@ enum Scatto {
             let vero = ambiente["SCATTO_MOTORE"] == "1"
             modello.lettore.perFinta = !vero
             modello.lettore.inSilenzio = vero
-            await Dimostrazione.carica(in: modello)
+            // Con `SCATTO_SERVER=1` (e `SERVER` con l'indirizzo) i dati sono quelli veri: la prova del server crea
+            // gli account, fa ogni passo e scrive accanto all'immagine un .json con quello che è tornato.
+            // Senza, il mondo di prova di sempre.
+            if Server.scelto { await ProvaServer.esegui(modello, percorso: percorso, vista: parti[0]) } else { await Dimostrazione.carica(in: modello) }
             // `SCATTO_BRANO` sceglie quale brano delle classifiche far partire (di serie il primo)
             let posto = Int(ambiente["SCATTO_BRANO"] ?? "") ?? 0
             let partenza = Date()
@@ -124,6 +138,8 @@ enum Scatto {
             }
             if !vero { modello.lettore.cerca(a: 4.6) }
             if let ricerca = ambiente["SCATTO_RICERCA"] { modello.ricerca = ricerca }
+            // col server `playlist:prova` e `persona:prova` sono la playlist e l'amico appena creati dalla prova
+            let argomento = Server.scelto ? ProvaServer.creato(argomento) : argomento
             switch parti[0] {
             case "testo": modello.testoAperto = true
             case "suono":

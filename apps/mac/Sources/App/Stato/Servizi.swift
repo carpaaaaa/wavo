@@ -198,6 +198,8 @@ struct EsitoImportazione: Hashable {
         var trovati: Int
         var incerti: Int
         var mancanti: Int
+        /// Falso per gli album salvati e gli artisti seguiti: non sono brani e non si contano nel titolo.
+        var diBrani = true
     }
     /// Un brano trovato senza certezza: chi importa sceglie quello giusto o lo salta.
     struct Incerto: Identifiable, Hashable {

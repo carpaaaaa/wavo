@@ -1,6 +1,6 @@
 # Third party notices
 
-Solco is released under the GPL-3.0. It includes or builds on the following work.
+Wavo is released under the GPL-3.0. It includes or builds on the following work.
 
 ## Plus Jakarta Sans
 
