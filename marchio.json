@@ -1,0 +1,10 @@
+{
+  "nome": "Solco",
+  "nota": "Il nome dell'app sta solo qui. Per cambiarlo: modifica questo file e lancia Scripts/applica-marchio.sh. I moduli del codice hanno nomi neutri (PlayerModels, PlayerCore, PlayerAudio, PlayerCloud) e non vanno rinominati.",
+  "identificativo": "com.carpa.solco",
+  "schema_url": "solco",
+  "sito": "",
+  "server": "http://127.0.0.1:8787",
+  "discord_client_id": "",
+  "nota_discord": "L'identificativo dell'applicazione Discord (developer portal): serve per l'accesso con Discord e per mostrare su Discord cosa si ascolta. Vuoto finché l'applicazione non esiste."
+}

@@ -1,0 +1,556 @@
+import Foundation
+import PlayerModels
+
+// MARK: - Valori scelti da un elenco
+
+public struct NameEffect: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let none = NameEffect(rawValue: "none")
+    public static let glow = NameEffect(rawValue: "glow")
+    public static let gradient = NameEffect(rawValue: "gradient")
+    public static let shimmer = NameEffect(rawValue: "shimmer")
+    public static let typewriter = NameEffect(rawValue: "typewriter")
+}
+
+public struct RingStyle: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let none = RingStyle(rawValue: "none")
+    public static let solid = RingStyle(rawValue: "solid")
+    public static let glow = RingStyle(rawValue: "glow")
+}
+
+public struct ShowcaseKind: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let track = ShowcaseKind(rawValue: "track")
+    public static let album = ShowcaseKind(rawValue: "album")
+    public static let artist = ShowcaseKind(rawValue: "artist")
+    public static let playlist = ShowcaseKind(rawValue: "playlist")
+}
+
+public struct LinkKind: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let website = LinkKind(rawValue: "website")
+    public static let instagram = LinkKind(rawValue: "instagram")
+    public static let tiktok = LinkKind(rawValue: "tiktok")
+    public static let youtube = LinkKind(rawValue: "youtube")
+    public static let x = LinkKind(rawValue: "x")
+    public static let twitch = LinkKind(rawValue: "twitch")
+    public static let discord = LinkKind(rawValue: "discord")
+    public static let github = LinkKind(rawValue: "github")
+    public static let soundcloud = LinkKind(rawValue: "soundcloud")
+    public static let spotify = LinkKind(rawValue: "spotify")
+    public static let other = LinkKind(rawValue: "other")
+}
+
+/// La lingua delle email: `en` o `it`.
+public struct AccountLanguage: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let english = AccountLanguage(rawValue: "en")
+    public static let italian = AccountLanguage(rawValue: "it")
+}
+
+public struct ShareListening: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let friends = ShareListening(rawValue: "friends")
+    public static let off = ShareListening(rawValue: "off")
+}
+
+public struct FriendRequestPolicy: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let everyone = FriendRequestPolicy(rawValue: "everyone")
+    public static let friendsOfFriends = FriendRequestPolicy(rawValue: "friends_of_friends")
+    public static let nobody = FriendRequestPolicy(rawValue: "nobody")
+}
+
+/// Il rapporto fra chi guarda un profilo e chi lo ha.
+public struct Relation: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let me = Relation(rawValue: "self")
+    public static let friend = Relation(rawValue: "friend")
+    public static let requestSent = Relation(rawValue: "request_sent")
+    public static let requestReceived = Relation(rawValue: "request_received")
+    public static let none = Relation(rawValue: "none")
+}
+
+// MARK: - I pezzi del profilo
+
+/// La sfumatura dietro al profilo: da 1 a 3 colori `#RRGGBB` e un angolo in gradi interi da 0 a 360.
+public struct ProfileTheme: Codable, Hashable, Sendable {
+    public var colors: [String]
+    public var angle: Int
+
+    public init(colors: [String], angle: Int = 135) {
+        self.colors = colors; self.angle = angle
+    }
+}
+
+/// Come la scheda del profilo sta sopra lo sfondo: opacità da 0,2 a 1, sfocatura da 0 a 40.
+public struct ProfileCard: Codable, Hashable, Sendable {
+    public var opacity: Double
+    public var blur: Double
+
+    public init(opacity: Double = 1, blur: Double = 0) {
+        self.opacity = opacity; self.blur = blur
+    }
+}
+
+/// L'anello attorno alla foto.
+public struct AvatarRing: Codable, Hashable, Sendable {
+    public var color: String
+    public var style: RingStyle
+
+    public init(color: String, style: RingStyle) {
+        self.color = color; self.style = style
+    }
+}
+
+/// Lo stato scritto dalla persona. Uno scaduto il server non lo mostra più.
+public struct ProfileStatus: Codable, Hashable, Sendable {
+    public var emoji: String?
+    public var text: String
+    public var expiresAt: ServerTime?
+
+    public init(emoji: String? = nil, text: String, expiresAt: ServerTime? = nil) {
+        self.emoji = emoji; self.text = text; self.expiresAt = expiresAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case emoji, text
+        case expiresAt = "expires_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        emoji = try c.decodeIfPresent(String.self, forKey: .emoji)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        expiresAt = try c.decodeIfPresent(ServerTime.self, forKey: .expiresAt)
+    }
+}
+
+/// Una cosa in vetrina sul profilo: il tipo e un'istantanea libera (al massimo 2 kB), che il server conserva com'è.
+public struct ShowcaseEntry: Codable, Hashable, Sendable {
+    public var kind: ShowcaseKind
+    /// Tutti i campi dell'istantanea tranne `kind`.
+    public var fields: [String: JSONValue]
+
+    public init(kind: ShowcaseKind, fields: [String: JSONValue]) {
+        self.kind = kind
+        self.fields = fields
+        self.fields["kind"] = nil
+    }
+
+    /// Un brano in vetrina, con la sua istantanea intera.
+    public init(track: Track) {
+        self.init(kind: .track, fields: ((try? JSONValue(encoding: Snapshot.fitting(track)))?.objectValue) ?? ["key": .string(track.key), "title": .string(track.title)])
+    }
+
+    public init(album: AlbumSnapshot) {
+        self.init(kind: .album, fields: ((try? JSONValue(encoding: album))?.objectValue) ?? ["key": .string(album.key), "title": .string(album.title)])
+    }
+
+    public init(artist: ArtistSnapshot) {
+        self.init(kind: .artist, fields: ((try? JSONValue(encoding: artist))?.objectValue) ?? ["key": .string(artist.key), "name": .string(artist.name)])
+    }
+
+    /// Una playlist in vetrina: l'id e il nome bastano per aprirla.
+    public init(playlistID: String, name: String) {
+        self.init(kind: .playlist, fields: ["id": .string(playlistID), "name": .string(name)])
+    }
+
+    public var key: String? { fields["key"]?.stringValue }
+    public var title: String? { fields["title"]?.stringValue ?? fields["name"]?.stringValue }
+
+    /// Il brano, se questa voce è un brano con un'istantanea leggibile.
+    public var track: Track? { kind == .track ? try? JSONValue.object(fields).decoded(as: Track.self) : nil }
+    public var album: AlbumSnapshot? { kind == .album ? try? JSONValue.object(fields).decoded(as: AlbumSnapshot.self) : nil }
+    public var artist: ArtistSnapshot? { kind == .artist ? try? JSONValue.object(fields).decoded(as: ArtistSnapshot.self) : nil }
+
+    public init(from decoder: Decoder) throws {
+        var object = try [String: JSONValue](from: decoder)
+        kind = ShowcaseKind(rawValue: object["kind"]?.stringValue ?? "")
+        object["kind"] = nil
+        fields = object
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = fields
+        object["kind"] = .string(kind.rawValue)
+        try object.encode(to: encoder)
+    }
+}
+
+/// Un link del profilo: solo https, al massimo 200 caratteri.
+public struct ProfileLink: Codable, Hashable, Sendable {
+    public var kind: LinkKind
+    public var url: String
+    public var label: String?
+
+    public init(kind: LinkKind, url: String, label: String? = nil) {
+        self.kind = kind; self.url = url; self.label = label
+    }
+}
+
+/// L'account Discord collegato.
+public struct DiscordAccount: Codable, Hashable, Sendable {
+    public var username: String
+
+    public init(username: String) {
+        self.username = username
+    }
+}
+
+public struct PrivacySettings: Codable, Hashable, Sendable {
+    public var shareListening: ShareListening
+    /// Fino a quando l'ascolto non si condivide (una sessione privata), o nullo.
+    public var privateUntil: ServerTime?
+    public var friendRequests: FriendRequestPolicy
+    public var discoverable: Bool
+    public var showPlaylists: Bool
+    public var leaderboard: Bool
+    public var showViews: Bool
+    public var showDiscord: Bool
+
+    public init(shareListening: ShareListening = .friends, privateUntil: ServerTime? = nil, friendRequests: FriendRequestPolicy = .everyone,
+                discoverable: Bool = true, showPlaylists: Bool = true, leaderboard: Bool = true, showViews: Bool = true, showDiscord: Bool = false) {
+        self.shareListening = shareListening; self.privateUntil = privateUntil; self.friendRequests = friendRequests
+        self.discoverable = discoverable; self.showPlaylists = showPlaylists; self.leaderboard = leaderboard
+        self.showViews = showViews; self.showDiscord = showDiscord
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case discoverable, leaderboard
+        case shareListening = "share_listening"
+        case privateUntil = "private_until"
+        case friendRequests = "friend_requests"
+        case showPlaylists = "show_playlists"
+        case showViews = "show_views"
+        case showDiscord = "show_discord"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Quello che manca vale come le impostazioni di base del server.
+        shareListening = try c.decodeIfPresent(ShareListening.self, forKey: .shareListening) ?? .friends
+        privateUntil = try c.decodeIfPresent(ServerTime.self, forKey: .privateUntil)
+        friendRequests = try c.decodeIfPresent(FriendRequestPolicy.self, forKey: .friendRequests) ?? .everyone
+        discoverable = try c.decodeIfPresent(Bool.self, forKey: .discoverable) ?? true
+        showPlaylists = try c.decodeIfPresent(Bool.self, forKey: .showPlaylists) ?? true
+        leaderboard = try c.decodeIfPresent(Bool.self, forKey: .leaderboard) ?? true
+        showViews = try c.decodeIfPresent(Bool.self, forKey: .showViews) ?? true
+        showDiscord = try c.decodeIfPresent(Bool.self, forKey: .showDiscord) ?? false
+    }
+}
+
+// MARK: - Il profilo
+
+/// La parte del profilo uguale nelle due viste (quella privata e quella che vedono gli altri).
+public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var handle: String
+    public var displayName: String
+    public var bio: String
+    public var pronouns: String
+    public var location: String
+    public var accent: String?
+    /// Il colore del banner quando non c'è un'immagine.
+    public var bannerColor: String?
+    public var avatar: MediaImage?
+    public var banner: MediaImage?
+    /// L'immagine dietro a tutta la pagina del profilo.
+    public var background: MediaImage?
+    public var theme: ProfileTheme?
+    public var card: ProfileCard?
+    public var nameEffect: NameEffect
+    public var avatarRing: AvatarRing?
+    public var status: ProfileStatus?
+    public var showcase: [ShowcaseEntry]
+    /// La canzone del profilo.
+    public var anthem: Track?
+    public var links: [ProfileLink]
+    /// Nell'ordine del catalogo, poi dal più recente.
+    public var badges: [Badge]
+    public var featuredBadges: [FeaturedBadge]
+    public var createdAt: ServerTime
+
+    enum CodingKeys: String, CodingKey {
+        case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, links, badges
+        case displayName = "display_name"
+        case bannerColor = "banner_color"
+        case nameEffect = "name_effect"
+        case avatarRing = "avatar_ring"
+        case featuredBadges = "featured_badges"
+        case createdAt = "created_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        handle = try c.decode(String.self, forKey: .handle)
+        displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? handle
+        bio = try c.decodeIfPresent(String.self, forKey: .bio) ?? ""
+        pronouns = try c.decodeIfPresent(String.self, forKey: .pronouns) ?? ""
+        location = try c.decodeIfPresent(String.self, forKey: .location) ?? ""
+        accent = try c.decodeIfPresent(String.self, forKey: .accent)
+        bannerColor = try c.decodeIfPresent(String.self, forKey: .bannerColor)
+        avatar = try c.decodeIfPresent(MediaImage.self, forKey: .avatar)
+        banner = try c.decodeIfPresent(MediaImage.self, forKey: .banner)
+        background = try c.decodeIfPresent(MediaImage.self, forKey: .background)
+        theme = try c.decodeIfPresent(ProfileTheme.self, forKey: .theme)
+        card = try c.decodeIfPresent(ProfileCard.self, forKey: .card)
+        nameEffect = try c.decodeIfPresent(NameEffect.self, forKey: .nameEffect) ?? .none
+        avatarRing = try c.decodeIfPresent(AvatarRing.self, forKey: .avatarRing)
+        status = try c.decodeIfPresent(ProfileStatus.self, forKey: .status)
+        showcase = try c.decodeIfPresent([ShowcaseEntry].self, forKey: .showcase) ?? []
+        anthem = try c.trackIfPresent(forKey: .anthem)
+        links = try c.decodeIfPresent([ProfileLink].self, forKey: .links) ?? []
+        badges = try c.decodeIfPresent([Badge].self, forKey: .badges) ?? []
+        featuredBadges = try c.decodeIfPresent([FeaturedBadge].self, forKey: .featuredBadges) ?? []
+        createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
+    }
+
+    /// Lo stesso utente com'è dentro agli elenchi.
+    public var compact: CompactUser {
+        CompactUser(id: id, handle: handle, displayName: displayName, avatar: avatar, accent: accent)
+    }
+}
+
+/// Il profilo come lo vede solo chi lo ha: `GET /v1/me`, verifica, accesso.
+@dynamicMemberLookup
+public struct PrivateUser: Codable, Hashable, Sendable, Identifiable {
+    public var profile: UserProfile
+    public var views: Int
+    public var discord: DiscordAccount?
+    /// Nulla per un account nato da Discord senza un'email verificata.
+    public var email: String?
+    public var emailVerified: Bool
+    public var hasPassword: Bool
+    /// Vero per un account nato da Discord che non ha ancora scelto il suo handle: la prima scelta non conta fra i cambi.
+    public var needsHandleReview: Bool
+    public var language: AccountLanguage
+    public var privacy: PrivacySettings
+
+    public var id: String { profile.id }
+
+    public subscript<T>(dynamicMember keyPath: KeyPath<UserProfile, T>) -> T { profile[keyPath: keyPath] }
+
+    enum CodingKeys: String, CodingKey {
+        case views, discord, email, language, privacy
+        case emailVerified = "email_verified"
+        case hasPassword = "has_password"
+        case needsHandleReview = "needs_handle_review"
+    }
+
+    public init(from decoder: Decoder) throws {
+        // Il profilo e il resto stanno nello stesso oggetto.
+        profile = try UserProfile(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        views = try c.decodeIfPresent(Int.self, forKey: .views) ?? 0
+        discord = try c.decodeIfPresent(DiscordAccount.self, forKey: .discord)
+        email = try c.decodeIfPresent(String.self, forKey: .email)
+        emailVerified = try c.decodeIfPresent(Bool.self, forKey: .emailVerified) ?? false
+        hasPassword = try c.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
+        needsHandleReview = try c.decodeIfPresent(Bool.self, forKey: .needsHandleReview) ?? false
+        language = try c.decodeIfPresent(AccountLanguage.self, forKey: .language) ?? .english
+        privacy = try c.decode(PrivacySettings.self, forKey: .privacy)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try profile.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(views, forKey: .views)
+        try c.encode(discord, forKey: .discord)
+        try c.encode(email, forKey: .email)
+        try c.encode(emailVerified, forKey: .emailVerified)
+        try c.encode(hasPassword, forKey: .hasPassword)
+        try c.encode(needsHandleReview, forKey: .needsHandleReview)
+        try c.encode(language, forKey: .language)
+        try c.encode(privacy, forKey: .privacy)
+    }
+}
+
+/// Il profilo come lo può vedere un altro: `GET /v1/users/:handle`.
+@dynamicMemberLookup
+public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
+    public var profile: UserProfile
+    /// Nullo quando chi ha il profilo nasconde le visite.
+    public var views: Int?
+    /// Nullo se Discord non è collegato o se non vuole mostrarlo.
+    public var discord: DiscordAccount?
+    public var relation: Relation
+    /// L'id della richiesta di amicizia aperta, per `requestSent` e `requestReceived`.
+    public var requestID: String?
+
+    public var id: String { profile.id }
+
+    public subscript<T>(dynamicMember keyPath: KeyPath<UserProfile, T>) -> T { profile[keyPath: keyPath] }
+
+    enum CodingKeys: String, CodingKey {
+        case views, discord, relation
+        case requestID = "request_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        profile = try UserProfile(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        views = try c.decodeIfPresent(Int.self, forKey: .views)
+        discord = try c.decodeIfPresent(DiscordAccount.self, forKey: .discord)
+        relation = try c.decodeIfPresent(Relation.self, forKey: .relation) ?? .none
+        requestID = try c.decodeIfPresent(String.self, forKey: .requestID)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try profile.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(views, forKey: .views)
+        try c.encode(discord, forKey: .discord)
+        try c.encode(relation, forKey: .relation)
+        try c.encode(requestID, forKey: .requestID)
+    }
+}
+
+/// I numeri che accompagnano il proprio profilo.
+public struct MeCounts: Codable, Hashable, Sendable {
+    public var friends: Int
+    public var friendRequests: Int
+    public var playlists: Int
+    public var unreadNotifications: Int
+    /// Quanto pesano tutte le immagini dell'account e quanto possono pesare.
+    public var mediaBytes: Int
+    public var mediaAllowanceBytes: Int
+    public var viewsToday: Int
+
+    enum CodingKeys: String, CodingKey {
+        case friends, playlists
+        case friendRequests = "friend_requests"
+        case unreadNotifications = "unread_notifications"
+        case mediaBytes = "media_bytes"
+        case mediaAllowanceBytes = "media_allowance_bytes"
+        case viewsToday = "views_today"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        friends = try c.decodeIfPresent(Int.self, forKey: .friends) ?? 0
+        friendRequests = try c.decodeIfPresent(Int.self, forKey: .friendRequests) ?? 0
+        playlists = try c.decodeIfPresent(Int.self, forKey: .playlists) ?? 0
+        unreadNotifications = try c.decodeIfPresent(Int.self, forKey: .unreadNotifications) ?? 0
+        mediaBytes = try c.decodeIfPresent(Int.self, forKey: .mediaBytes) ?? 0
+        mediaAllowanceBytes = try c.decodeIfPresent(Int.self, forKey: .mediaAllowanceBytes) ?? 0
+        viewsToday = try c.decodeIfPresent(Int.self, forKey: .viewsToday) ?? 0
+    }
+}
+
+/// `GET /v1/me` e la risposta di `PATCH /v1/me`.
+public struct Me: Codable, Hashable, Sendable {
+    public var user: PrivateUser
+    public var counts: MeCounts
+    /// Quanti cambi di handle restano nella finestra di 14 giorni.
+    public var handleChangesLeft: Int
+
+    enum CodingKeys: String, CodingKey {
+        case user, counts
+        case handleChangesLeft = "handle_changes_left"
+    }
+}
+
+// MARK: - Account
+
+/// La risposta alla registrazione: l'account aspetta il codice arrivato per email.
+public struct PendingSignup: Codable, Hashable, Sendable {
+    public var pending: Bool
+    public var email: String
+    /// Solo su un server di sviluppo (`DEV_RETURN_CODES`): il codice, senza passare dalla posta.
+    public var devCode: String?
+
+    enum CodingKeys: String, CodingKey {
+        case pending, email
+        case devCode = "dev_code"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pending = try c.decodeIfPresent(Bool.self, forKey: .pending) ?? true
+        email = try c.decode(String.self, forKey: .email)
+        devCode = try c.decodeIfPresent(String.self, forKey: .devCode)
+    }
+}
+
+struct DevCode: Decodable, Sendable {
+    var devCode: String?
+
+    enum CodingKeys: String, CodingKey { case devCode = "dev_code" }
+}
+
+/// Una sessione appena aperta. `needsHandleReview` arriva solo dall'accesso dal browser.
+struct OpenedSession: Decodable, Sendable {
+    var sessionToken: String
+    var user: PrivateUser
+
+    enum CodingKeys: String, CodingKey {
+        case user
+        case sessionToken = "session_token"
+    }
+}
+
+/// Una sessione dell'account (un dispositivo entrato).
+public struct DeviceSession: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var device: String?
+    public var createdAt: ServerTime
+    public var lastUsedAt: ServerTime
+    /// Vero per la sessione con cui è stata fatta la richiesta.
+    public var current: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, device, current
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+    }
+}
+
+struct DeviceSessionList: Decodable, Sendable {
+    var sessions: [DeviceSession]
+}
+
+/// Perché un handle non si può avere.
+public struct HandleProblem: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let invalid = HandleProblem(rawValue: "invalid")
+    public static let reserved = HandleProblem(rawValue: "reserved")
+    public static let taken = HandleProblem(rawValue: "taken")
+}
+
+public struct HandleAvailability: Codable, Hashable, Sendable {
+    public var available: Bool
+    public var reason: HandleProblem?
+}
+
+/// Le regole degli handle, uguali a quelle del server: per dire subito «non va» senza una richiesta.
+public enum HandleRules {
+    public static let minLength = 3
+    public static let maxLength = 24
+
+    /// Come lo scrive il server: senza spazi ai bordi, senza `@` davanti, minuscolo.
+    public static func normalize(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("@") { text.removeFirst() }
+        return text.lowercased()
+    }
+
+    /// Da 3 a 24 caratteri fra a-z, 0-9, `_` e punto; niente punto all'inizio, alla fine o due di fila.
+    public static func isWellFormed(_ handle: String) -> Bool {
+        let scalars = Array(handle.unicodeScalars)
+        guard (minLength...maxLength).contains(scalars.count) else { return false }
+        guard scalars.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" || $0 == "." }) else { return false }
+        return !handle.hasPrefix(".") && !handle.hasSuffix(".") && !handle.contains("..")
+    }
+}

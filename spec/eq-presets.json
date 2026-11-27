@@ -1,0 +1,30 @@
+{
+  "versione": 2,
+  "nota": "Le curve dell'equalizzatore, uguali su ogni piattaforma. Dieci bande a un'ottava; guadagni in dB. La prima banda e l'ultima sono a scaffale, le altre a campana con Q 1.414.",
+  "bande_hz": [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+  "limite_db": 12,
+  "preset": [
+    { "id": "flat", "it": "Piatto", "en": "Flat", "db": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { "id": "bass_boost", "it": "Più bassi", "en": "More bass", "db": [4, 4, 3, 1.5, 0, 0, 0, 0, 0, 0] },
+    { "id": "bass_cut", "it": "Meno bassi", "en": "Less bass", "db": [-4, -4, -3, -1.5, 0, 0, 0, 0, 0, 0] },
+    { "id": "treble_boost", "it": "Più alti", "en": "More treble", "db": [0, 0, 0, 0, 0, 0, 1.5, 3, 4, 4] },
+    { "id": "treble_cut", "it": "Meno alti", "en": "Less treble", "db": [0, 0, 0, 0, 0, 0, -1.5, -3, -4, -4] },
+    { "id": "vocal", "it": "Voce", "en": "Vocal", "db": [-3, -2, -1, 0, 1.5, 3, 3.5, 2, 0.5, 0] },
+    { "id": "pop", "it": "Pop", "en": "Pop", "db": [1.5, 2.5, 1.5, 0, -1, 0.5, 2, 2.5, 2, 1.5] },
+    { "id": "rock", "it": "Rock", "en": "Rock", "db": [3.5, 3, 1, -1, -1.5, 0, 2, 3, 3, 2.5] },
+    { "id": "hip_hop", "it": "Hip hop", "en": "Hip hop", "db": [5.5, 5, 2.5, 0, -1.5, -0.5, 1, 1.5, 2.5, 2] },
+    { "id": "rnb", "it": "R&B", "en": "R&B", "db": [3, 4.5, 3, 0.5, -1.5, 0, 1.5, 2, 2.5, 2.5] },
+    { "id": "electronic", "it": "Elettronica", "en": "Electronic", "db": [5, 4, 1.5, -1, -2, 0, 1, 2, 3.5, 4] },
+    { "id": "dance", "it": "Dance", "en": "Dance", "db": [3, 5, 4, 0.5, -1, 0, 2, 3, 3, 1.5] },
+    { "id": "jazz", "it": "Jazz", "en": "Jazz", "db": [2, 2, 1.5, 1, 0, -0.5, 0.5, 1.5, 2, 2.5] },
+    { "id": "classical", "it": "Classica", "en": "Classical", "db": [1, 2, 1.5, 0, 0, 0, 0, 1.5, 2.5, 3] },
+    { "id": "acoustic", "it": "Acustica", "en": "Acoustic", "db": [1, 2, 2.5, 1.5, 0, 0.5, 2, 3, 2, 1] },
+    { "id": "piano", "it": "Pianoforte", "en": "Piano", "db": [1, 1.5, 0.5, 1.5, 2, 1, 2, 2.5, 1.5, 1] },
+    { "id": "latin", "it": "Latina", "en": "Latin", "db": [3, 2.5, 0.5, -0.5, -1, 0, 1, 2, 3, 3] },
+    { "id": "lounge", "it": "Lounge", "en": "Lounge", "db": [-1.5, 0, 1, 2, 2.5, 1.5, 0, -0.5, 1, 0.5] },
+    { "id": "low_volume", "it": "Volume basso", "en": "Low volume", "db": [6, 4.5, 2, 0, -1, -1, 0, 1.5, 3.5, 4] },
+    { "id": "late_evening", "it": "Tarda sera", "en": "Late evening", "db": [-4, -3, -1.5, 0, 0.5, 0.5, 0, -1, -2, -3] },
+    { "id": "spoken", "it": "Parlato", "en": "Spoken word", "db": [-5, -4, -2, 0.5, 2, 3.5, 3.5, 2, 0, -2.5] },
+    { "id": "built_in", "it": "Casse del portatile", "en": "Built-in speakers", "db": [-10, -5, 1.5, 3.5, 2, 0.5, 0, 1, 2, 1] }
+  ]
+}

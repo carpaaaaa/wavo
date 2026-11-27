@@ -1,0 +1,676 @@
+import Foundation
+import PlayerModels
+
+// Amici, profili, classifica, account, jam e impostazioni di prova: un piccolo mondo inventato che vive in memoria,
+// abbastanza vero da disegnarci sopra e da provare ogni gesto. Da sostituire, un servizio alla volta, con quelli veri.
+
+/// Interruttori per mettere le pagine in uno stato preciso quando le si prova da sole (solo nelle build di sviluppo):
+/// `PROVA_JAM` (`mia`, `ospite`), `PROVA_ACCESSO` (`crea`, `codice`), `PROVA_IMPORTA` (`avanzamento`, `esito`),
+/// `PROVA_SCHEDA` (la scheda del foglio del profilo), `PROVA_STAGIONE` (`amici` o una stagione passata),
+/// `PROVA_GIF` (un file animato da usare come foto, banner e sfondo del mio profilo), `PROVA_OPACO` (lastre col fondo pieno).
+enum Prova {
+    static func valore(_ chiave: String) -> String? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment[chiave]
+        #else
+        nil
+        #endif
+    }
+}
+
+/// Il mondo di prova, uno solo: persone, amicizie, il mio profilo. I servizi di prova leggono e scrivono qui.
+@MainActor
+final class MondoProva {
+    static let comune = MondoProva()
+
+    struct Materiale: Sendable { var brani: [Track]; var album: [Album] }
+
+    let persone: [Persona]
+    var amici: [String]
+    var ricevute: [String]
+    var inviate: [String]
+    var riservatezza = Riservatezza()
+    weak var conto: ProvaAccount?
+
+    private var mio: Profilo?
+    private var scarico: Task<Materiale, Never>?
+    private var pronto: Materiale?
+
+    private static let tinte: [UInt32] = [0xFFB199, 0xB6D7A8, 0xA7C7FF, 0xE8C1FF, 0xF2C66D, 0xB7E0D2, 0xF4A9C0, 0xCDB8F0, 0xE6B58F, 0xBFD7EA]
+
+    private init() {
+        let nomi: [(String, String)] = [
+            ("Giulia", "giuli"), ("Tommi", "tommi.wav"), ("Sara", "sarabanda"), ("Leo", "leo_nardo"), ("Marta", "martaviola"),
+            ("Nico", "nico.fm"), ("Elena", "elenoir"), ("Pietro", "pietro_b"), ("Chiara", "chiaroscuro"), ("Dario", "dario.exe"),
+            ("Bea", "beatape"), ("Luca", "lucabasso"), ("Irene", "irene.mp3"), ("Fede", "fedeloop"), ("Anna", "annalog"),
+            ("Samu", "samu_808"), ("Viola", "violavinile"), ("Ale", "ale.side_b"), ("Greta", "gretagroove"), ("Mattia", "mattiamono"),
+            ("Noemi", "noemi.flac"), ("Davide", "davidub"), ("Alice", "alice_in_fm"), ("Simo", "simosynth"), ("Carlo", "carlotape"),
+            ("Emma", "emmaecho"), ("Jacopo", "jacopolo"), ("Sofia", "sofiastereo"), ("Ricky", "ricky.rec"), ("Linda", "lindalento"),
+            ("Teo", "teotempo"), ("Gaia", "gaiagain"), ("Fra", "fra_delay"), ("Michi", "michimix"), ("Olga", "olga.ogg"),
+            ("Enea", "eneanalog"), ("Bianca", "biancanoise"), ("Pablo", "pablopad"), ("Zoe", "zoezero"), ("Ivan", "ivanvibe"),
+        ]
+        persone = nomi.enumerated().map { posto, nome in
+            Persona(id: nome.1, handle: nome.1, nome: nome.0, foto: nil, colore: Self.tinte[posto % Self.tinte.count])
+        }
+        amici = persone.prefix(11).map(\.handle)
+        ricevute = [persone[12].handle, persone[13].handle]
+        inviate = [persone[14].handle, persone[15].handle]
+    }
+
+    // MARK: Copertine e titoli
+
+    /// Chi ha già copertine e titoli (le classifiche del catalogo) li passa qui e si evita di scaricarli due volte.
+    func usa(brani: [Track], album: [Album]) {
+        guard !brani.isEmpty, !album.isEmpty else { return }
+        pronto = Materiale(brani: brani, album: album)
+    }
+
+    func materiale() async -> Materiale {
+        if let pronto { return pronto }
+        if scarico == nil { scarico = Task { await Self.scarica() } }
+        let preso = await scarico!.value
+        if pronto == nil { pronto = preso }
+        return pronto ?? preso
+    }
+
+    private nonisolated static func scarica() async -> Materiale {
+        async let brani = elenco("https://api.deezer.com/chart/0/tracks?limit=24")
+        async let dischi = elenco("https://api.deezer.com/chart/0/albums?limit=16")
+        var tracce = await brani.compactMap(brano)
+        var album = await dischi.compactMap(disco)
+        // senza rete: titoli inventati e niente copertine, le pagine si disegnano lo stesso
+        if tracce.isEmpty {
+            let titoli = ["Viale d'inverno", "Luce bassa", "Tangenziale est", "Nastro due", "Mare fermo", "Quasi casa", "Nove e un quarto",
+                          "Finestre", "Controluce", "Passo lento", "Radio accesa", "Lato B"]
+            tracce = titoli.enumerated().map { posto, titolo in
+                Track(key: TrackKey.provider("prova", String(posto)), title: titolo, artists: [ArtistRef(name: "Orchestra di prova")],
+                      album: AlbumRef(title: "Prove"), durationMs: 180_000 + posto * 7_000)
+            }
+        }
+        if album.isEmpty {
+            album = ["Prove", "Stanze", "Notturni", "Piano terra", "Domeniche", "Corsie", "Sale d'attesa", "Vetri", "Binari", "Cortili"]
+                .enumerated().map { Album(id: "prova\($0.offset)", title: $0.element, artists: [ArtistRef(name: "Orchestra di prova")]) }
+        }
+        return Materiale(brani: tracce, album: album)
+    }
+
+    private nonisolated static func elenco(_ indirizzo: String) async -> [[String: String]] {
+        guard let url = URL(string: indirizzo), let (dati, _) = try? await URLSession.shared.data(from: url),
+              let json = try? JSONSerialization.jsonObject(with: dati) as? [String: Any],
+              let voci = json["data"] as? [[String: Any]] else { return [] }
+        // solo i campi che servono, in una forma che può passare da un compito all'altro
+        return voci.map { voce in
+            var riga: [String: String] = [:]
+            if let id = voce["id"] as? Int { riga["id"] = String(id) }
+            riga["titolo"] = voce["title"] as? String
+            riga["artista"] = (voce["artist"] as? [String: Any])?["name"] as? String
+            if let durata = voce["duration"] as? Int { riga["durata"] = String(durata) }
+            let album = voce["album"] as? [String: Any]
+            riga["album"] = album?["title"] as? String
+            riga["copertina"] = album?["cover_xl"] as? String ?? album?["cover_big"] as? String
+                ?? voce["cover_xl"] as? String ?? voce["cover_big"] as? String
+            return riga
+        }
+    }
+
+    private nonisolated static func brano(_ o: [String: String]) -> Track? {
+        guard let id = o["id"], let titolo = o["titolo"] else { return nil }
+        return Track(key: TrackKey.provider("dz", id), title: titolo, artists: [ArtistRef(name: o["artista"] ?? "")],
+                     album: o["album"].map { AlbumRef(title: $0) }, durationMs: o["durata"].flatMap(Int.init).map { $0 * 1000 },
+                     artwork: o["copertina"].flatMap(URL.init(string:)), refs: ["deezer": id])
+    }
+
+    private nonisolated static func disco(_ o: [String: String]) -> Album? {
+        guard let id = o["id"], let titolo = o["titolo"] else { return nil }
+        return Album(id: id, title: titolo, artists: [ArtistRef(name: o["artista"] ?? "")], artwork: o["copertina"].flatMap(URL.init(string:)))
+    }
+
+    // MARK: Persone
+
+    var io: Persona {
+        Persona(id: "io", handle: conto?.account?.handle ?? mio?.handle ?? "carpa", nome: mio?.nome ?? conto?.account?.nome ?? "carpa",
+                foto: mio?.foto, colore: mio?.sfumatura.first ?? Tema.accentoBase, amicizia: .io)
+    }
+
+    func amicizia(_ handle: String) -> StatoAmicizia {
+        if amici.contains(handle) { return .amico }
+        if ricevute.contains(handle) { return .richiestaRicevuta }
+        if inviate.contains(handle) { return .richiestaInviata }
+        return .nessuno
+    }
+
+    func persona(_ handle: String) -> Persona? {
+        guard var persona = persone.first(where: { $0.handle == handle }) else { return nil }
+        persona.amicizia = amicizia(handle)
+        return persona
+    }
+
+    // MARK: Stagioni
+
+    /// `2026-11` per il mese di oggi, spostato di qualche mese.
+    static func stagione(mesiFa: Int = 0) -> String {
+        let calendario = Calendar(identifier: .gregorian)
+        let giorno = calendario.date(byAdding: .month, value: -mesiFa, to: Date()) ?? Date()
+        let parti = calendario.dateComponents([.year, .month], from: giorno)
+        return String(format: "%04d-%02d", parti.year ?? 2026, parti.month ?? 1)
+    }
+
+    /// Il primo istante del mese dopo quello della stagione.
+    static func fine(_ stagione: String) -> Date {
+        let parti = stagione.split(separator: "-").compactMap { Int($0) }
+        var calendario = Calendar(identifier: .gregorian)
+        calendario.timeZone = .current
+        let inizio = calendario.date(from: DateComponents(year: parti.first ?? 2026, month: parti.last ?? 1, day: 1)) ?? Date()
+        return calendario.date(byAdding: .month, value: 1, to: inizio) ?? inizio
+    }
+
+    func classifica(stagione richiesta: String?, soloAmici: Bool) -> Stagione {
+        let corrente = Self.stagione()
+        let id = richiesta ?? corrente
+        let passate = [Self.stagione(mesiFa: 1), Self.stagione(mesiFa: 2)]
+        // ogni mese un ordine diverso, sempre lo stesso a ogni apertura
+        let passo = id == corrente ? 7 : (id == passate[0] ? 11 : 13)
+        let ordine = persone.indices.map { persone[($0 * passo + 3) % persone.count] }
+        // dove sto io: terzo questo mese, primo il mese scorso, lontano due mesi fa
+        let mioPosto = id == corrente ? 3 : (id == passate[0] ? 1 : 143)
+
+        var voci: [VoceClassifica] = []
+        var posto = 1
+        for persona in ordine {
+            if posto == mioPosto {
+                voci.append(VoceClassifica(posto: posto, persona: io, secondi: Self.secondi(posto, passo)))
+                posto += 1
+            }
+            var conAmicizia = persona
+            conAmicizia.amicizia = amicizia(persona.handle)
+            voci.append(VoceClassifica(posto: posto, persona: conAmicizia, secondi: Self.secondi(posto, passo)))
+            posto += 1
+        }
+        var mia = voci.first { $0.persona.amicizia == .io }
+        if mia == nil { mia = VoceClassifica(posto: mioPosto, persona: io, secondi: 4 * 3600 + 38 * 60) }
+
+        if soloAmici {
+            let cerchia = voci.filter { $0.persona.amicizia == .amico || $0.persona.amicizia == .io }
+            voci = cerchia.enumerated().map { VoceClassifica(posto: $0.offset + 1, persona: $0.element.persona, secondi: $0.element.secondi) }
+            if mioPosto > 100 {
+                // fuori dalla lista generale ma ultimo fra gli amici
+                voci.append(VoceClassifica(posto: voci.count + 1, persona: io, secondi: mia?.secondi ?? 0))
+            }
+            mia = voci.first { $0.persona.amicizia == .io }
+        }
+        return Stagione(id: id, fine: Self.fine(id), definitiva: id != corrente, voci: voci, io: riservatezza.inClassifica ? mia : nil)
+    }
+
+    /// I secondi di ascolto di chi sta a un certo posto: scendono piano, con qualche minuto di scarto.
+    private static func secondi(_ posto: Int, _ seme: Int) -> Int {
+        switch posto {
+        case 1: 71 * 3600 + 40 * 60
+        case 2: 68 * 3600 + 5 * 60
+        case 3: 64 * 3600 + 12 * 60
+        default: Int(221_000 * pow(0.945, Double(posto - 4))) - (posto * seme * 131) % 900
+        }
+    }
+
+    // MARK: Profili
+
+    func mioProfilo() async -> Profilo {
+        if let mio { return mio }
+        let m = await materiale()
+        if let mio { return mio }
+        let album = m.album, brani = m.brani
+        let calendario = Calendar(identifier: .gregorian)
+        func giorno(_ anno: Int, _ mese: Int, _ g: Int) -> Date? { calendario.date(from: DateComponents(year: anno, month: mese, day: g)) }
+        let scorsa = Self.stagione(mesiFa: 1)
+        let ottenuti = [
+            Badge(id: "founder", ottenuto: giorno(2026, 3, 2)), Badge(id: "early_supporter", ottenuto: giorno(2026, 3, 2)),
+            Badge(id: "season_champion", stagione: scorsa, posto: 1, ottenuto: Self.fine(scorsa)),
+            Badge(id: "streak_30", ottenuto: giorno(2026, 10, 16)), Badge(id: "host", ottenuto: giorno(2026, 9, 21)),
+            Badge(id: "member", livello: 2, ottenuto: giorno(2026, 6, 1)), Badge(id: "minutes_10k", ottenuto: giorno(2026, 8, 4)),
+            Badge(id: "curator", ottenuto: giorno(2026, 7, 19)), Badge(id: "mover", ottenuto: giorno(2026, 3, 5)),
+        ]
+        let mia = classifica(stagione: nil, soloAmici: false).io
+        var profilo = Profilo(nome: "carpa", handle: conto?.account?.handle ?? "carpa",
+                              bio: "Warm synths, round bass, records to play all the way through.",
+                              foto: album.dropFirst(8).first?.artwork, banner: album.dropFirst(7).first?.artwork,
+                              sfumatura: [0xC9E4CA, 0x9FC2F5], badge: Array(ottenuti.prefix(6)),
+                              vetrina: Array(album.dropFirst(2).prefix(4)), amici: amici.count,
+                              oreStagione: (mia?.secondi ?? 0) / 3600, postoStagione: mia?.posto, giorniDiFila: 41)
+        profilo.id = "io"
+        profilo.amicizia = .io
+        profilo.badgeOttenuti = ottenuti
+        profilo.sfondo = album.dropFirst(4).first?.artwork
+        profilo.schedaOpacita = 0.82
+        profilo.schedaSfocatura = 18
+        profilo.effettoNome = .sfumato
+        profilo.anello = Profilo.Anello(colore: 0xC9E4CA, alone: true)
+        profilo.inno = brani.dropFirst(2).first
+        profilo.luogo = "Milano"
+        profilo.pronomi = "he/him"
+        profilo.legami = [
+            Profilo.Legame(tipo: "sito", url: URL(string: "https://carpa.example.com")!, etichetta: nil),
+            Profilo.Legame(tipo: "social", url: URL(string: "https://social.example.com/@carpa")!, etichetta: nil),
+            Profilo.Legame(tipo: "codice", url: URL(string: "https://code.example.com/carpa")!, etichetta: nil),
+        ]
+        profilo.visite = 2418
+        profilo.discord = "carpa"
+        profilo.playlist = zip(["notti in tangenziale", "buonumore", "da corsa"], album.dropFirst(2))
+            .map { Profilo.Lista(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }
+        if let animata = Prova.valore("PROVA_GIF") {
+            let file = URL(fileURLWithPath: animata)
+            profilo.foto = file
+            profilo.banner = file
+            profilo.sfondo = file
+        }
+        mio = profilo
+        return profilo
+    }
+
+    func imposta(mio profilo: Profilo) { mio = profilo }
+
+    /// Il profilo di un'altra persona: inventato a partire dal suo posto nell'elenco, sempre uguale.
+    func profilo(di handle: String) async throws -> Profilo {
+        guard let posto = persone.firstIndex(where: { $0.handle == handle }) else { throw Avviso("Can't find anyone with this name.") }
+        let persona = persone[posto]
+        let m = await materiale()
+        let album = m.album, brani = m.brani
+        let frasi = ["Whole records, closed headphones, no skipping.", "Four on the floor at night, pianos in the morning.",
+                     "I collect B-sides and train rides.", "Here for the Friday jams.", "More bass, please.",
+                     "I listen to everything, remember little, save it all.", "Crooked guitars and close voices.", "I make a playlist for every season."]
+        let citta = ["Bologna", "Torino", "Roma", "Napoli", "Bari", "Genova", "Firenze", "Padova"]
+        let nomiListe = ["domenica lenta", "in treno", "per cucinare", "solo bassi", "cassa dritta", "da leggere", "pioggia sui vetri", "prima di uscire"]
+        let voce = classifica(stagione: nil, soloAmici: false).voci.first { $0.persona.handle == handle }
+        let scorsa = Self.stagione(mesiFa: 1)
+
+        var badge: [Badge] = []
+        if posto < 20 { badge.append(Badge(id: "early_supporter")) }
+        if posto % 4 == 0 { badge.append(Badge(id: "season_podium", stagione: scorsa, posto: 2 + posto % 2, ottenuto: Self.fine(scorsa))) }
+        if posto % 3 == 0 { badge.append(Badge(id: "streak_30")) } else { badge.append(Badge(id: "streak_7")) }
+        if posto % 2 == 0 { badge.append(Badge(id: "minutes_10k")) }
+        if posto % 5 == 0 { badge.append(Badge(id: "curator")) }
+        if posto % 6 == 1 { badge.append(Badge(id: "member", livello: 1 + posto % 3)) }
+
+        func giro<T>(_ elenco: [T], da inizio: Int, _ quanti: Int) -> [T] {
+            guard !elenco.isEmpty else { return [] }
+            return (0..<min(quanti, elenco.count)).map { elenco[(inizio + $0) % elenco.count] }
+        }
+        var profilo = Profilo(nome: persona.nome, handle: persona.handle, bio: frasi[posto % frasi.count], foto: nil,
+                              banner: posto % 3 == 1 ? album[(posto + 5) % album.count].artwork : nil,
+                              sfumatura: [persona.colore, Self.tinte[(posto + 3) % Self.tinte.count]], verso: Double(100 + posto * 23 % 120),
+                              badge: badge, vetrina: giro(album, da: posto * 3, 3 + posto % 4), amici: 12 + posto * 3,
+                              oreStagione: (voce?.secondi ?? 0) / 3600, postoStagione: voce?.posto, giorniDiFila: 3 + posto * 5 % 60)
+        profilo.id = persona.id
+        profilo.amicizia = amicizia(handle)
+        profilo.badgeOttenuti = badge
+        profilo.accento = persona.colore
+        if posto % 2 == 0 { profilo.luogo = citta[posto / 2 % citta.count] }
+        if posto % 3 == 0 { profilo.pronomi = posto % 2 == 0 ? "she/her" : "he/him" }
+        profilo.playlist = giro(Array(nomiListe.indices), da: posto, 2 + posto % 3).map {
+            Profilo.Lista(id: "\(handle)-\($0)", nome: nomiListe[$0], copertina: album[($0 + posto) % album.count].artwork)
+        }
+        if amici.contains(handle) {
+            profilo.inComune = amici.enumerated().filter { $0.element != handle && ($0.offset + posto) % 3 == 0 }
+                .compactMap { self.persona($0.element) }
+            if let ascolto = amici.firstIndex(of: handle), ascolto < 6 {
+                profilo.ascolta = brani.dropFirst(4 + ascolto).first
+                profilo.suona = ascolto < 4
+            }
+        }
+        // qualcuno si è sbizzarrito, per vedere ogni personalizzazione
+        switch posto {
+        case 0:
+            profilo.banner = album[6 % album.count].artwork
+            profilo.sfondo = album[9 % album.count].artwork
+            profilo.schedaOpacita = 0.78
+            profilo.schedaSfocatura = 22
+            profilo.effettoNome = .alone
+            profilo.anello = Profilo.Anello(colore: persona.colore, alone: true)
+            profilo.inno = brani.dropFirst(7).first
+            profilo.visite = 1206
+            profilo.legami = [Profilo.Legame(tipo: "sito", url: URL(string: "https://giulia.example.com")!, etichetta: nil),
+                              Profilo.Legame(tipo: "video", url: URL(string: "https://video.example.com/giuli")!, etichetta: nil)]
+        case 1:
+            profilo.effettoNome = .luccichio
+            profilo.anello = Profilo.Anello(colore: persona.colore, alone: false)
+            profilo.inno = brani.dropFirst(9).first
+            profilo.visite = 418
+        case 2:
+            profilo.effettoNome = .sfumato
+            profilo.visite = 96
+        case 3:
+            profilo.effettoNome = .macchina
+            profilo.inno = brani.dropFirst(11).first
+        default: break
+        }
+        return profilo
+    }
+}
+
+// MARK: - Amici, profili, classifica
+
+@MainActor final class ProvaSociale: ServizioSociale {
+    private var mondo: MondoProva { .comune }
+
+    init() {
+        // le copertine arrivano dalla rete: meglio partire subito
+        Task { _ = await MondoProva.comune.materiale() }
+    }
+
+    func amiciInAscolto() async throws -> [AmicoInAscolto] {
+        let brani = await mondo.materiale().brani
+        return mondo.amici.prefix(6).enumerated().compactMap { posto, handle in
+            guard let persona = mondo.persona(handle) else { return nil }
+            return AmicoInAscolto(id: persona.id, nome: persona.nome, handle: persona.handle, foto: persona.foto, colore: persona.colore,
+                                  brano: brani.dropFirst(4 + posto).first, suona: posto < 4)
+        }
+    }
+
+    func amici() async throws -> [Persona] { mondo.amici.compactMap(mondo.persona) }
+
+    func richieste() async throws -> [RichiestaAmicizia] {
+        mondo.ricevute.compactMap(mondo.persona).map { RichiestaAmicizia(id: $0.id, persona: $0, ricevuta: true) }
+            + mondo.inviate.compactMap(mondo.persona).map { RichiestaAmicizia(id: $0.id, persona: $0, ricevuta: false) }
+    }
+
+    func chiediAmicizia(handle scritto: String) async throws {
+        let handle = scritto.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "@")).lowercased()
+        guard !handle.isEmpty else { throw Avviso("Enter the name of the person you want to add.") }
+        if handle == mondo.io.handle { throw Avviso("That's you.") }
+        guard mondo.persone.contains(where: { $0.handle == handle }) else { throw Avviso("Can't find anyone called @\(handle).") }
+        switch mondo.amicizia(handle) {
+        case .amico: throw Avviso("You're already friends.")
+        case .richiestaInviata: throw Avviso("You already asked. Wait for the reply.")
+        case .richiestaRicevuta:
+            // chi chiede a chi aveva già chiesto: amici subito
+            mondo.ricevute.removeAll { $0 == handle }
+            mondo.amici.append(handle)
+        case .nessuno, .io:
+            mondo.inviate.append(handle)
+        }
+    }
+
+    func rispondi(richiesta id: String, accetta: Bool) async throws {
+        guard mondo.ricevute.contains(id) else { return }
+        mondo.ricevute.removeAll { $0 == id }
+        if accetta { mondo.amici.append(id) }
+    }
+
+    func annulla(richiesta id: String) async throws { mondo.inviate.removeAll { $0 == id } }
+
+    func rimuoviAmico(_ id: String) async throws { mondo.amici.removeAll { $0 == id } }
+
+    func cercaPersone(_ testo: String) async throws -> [Persona] {
+        let cercato = testo.trimmingCharacters(in: CharacterSet(charactersIn: "@ ")).lowercased()
+        guard !cercato.isEmpty else { return [] }
+        return mondo.persone.filter { $0.handle.contains(cercato) || $0.nome.lowercased().hasPrefix(cercato) }
+            .compactMap { mondo.persona($0.handle) }
+    }
+
+    func profilo(handle: String?) async throws -> Profilo {
+        guard let handle, handle != mondo.io.handle else { return await mondo.mioProfilo() }
+        return try await mondo.profilo(di: handle)
+    }
+
+    func salva(_ modifica: ModificaProfilo) async throws -> Profilo {
+        var profilo = await mondo.mioProfilo()
+        let nome = modifica.nome.trimmingCharacters(in: .whitespaces)
+        guard (1...32).contains(nome.count) else { throw Avviso("The name must be 1 to 32 characters.") }
+        guard modifica.bio.count <= 190 else { throw Avviso("The bio can be up to 190 characters.") }
+        if modifica.handle != profilo.handle {
+            if let difetto = RegoleHandle.difetto(modifica.handle) { throw Avviso(difetto + ".") }
+            guard await ProvaAccount.esito(modifica.handle, mio: profilo.handle) == .libero else { throw Avviso("@\(modifica.handle) is already taken.") }
+        }
+        guard modifica.legami.count <= 6, modifica.legami.allSatisfy({ $0.url.scheme == "https" }) else {
+            throw Avviso("Up to six links, each starting with https.")
+        }
+        profilo.nome = nome
+        profilo.handle = modifica.handle
+        profilo.bio = modifica.bio
+        profilo.pronomi = modifica.pronomi
+        profilo.luogo = modifica.luogo
+        profilo.accento = modifica.accento
+        profilo.sfumatura = modifica.sfumatura
+        profilo.verso = modifica.verso
+        // in memoria il file scelto fa da immagine: il server vero lo riceve e rimanda il suo indirizzo
+        if modifica.togliFoto { profilo.foto = nil } else if let file = modifica.nuovaFoto { profilo.foto = file }
+        if modifica.togliBanner { profilo.banner = nil } else if let file = modifica.nuovoBanner { profilo.banner = file }
+        if modifica.togliSfondo { profilo.sfondo = nil } else if let file = modifica.nuovoSfondo { profilo.sfondo = file }
+        profilo.schedaOpacita = min(1, max(0.2, modifica.schedaOpacita))
+        profilo.schedaSfocatura = min(30, max(0, modifica.schedaSfocatura))
+        profilo.effettoNome = modifica.effettoNome
+        profilo.anello = modifica.anello
+        profilo.inno = modifica.inno
+        profilo.vetrina = Array(modifica.vetrina.prefix(6))
+        profilo.legami = modifica.legami
+        let discord = modifica.discord.trimmingCharacters(in: .whitespaces)
+        profilo.discord = discord.isEmpty ? nil : discord
+        profilo.badge = Array(modifica.badgeInVista.prefix(6))
+        mondo.imposta(mio: profilo)
+        if var conto = mondo.conto?.account {
+            conto.handle = profilo.handle
+            conto.nome = profilo.nome
+            mondo.conto?.account = conto
+        }
+        return profilo
+    }
+
+    func riservatezza() async throws -> Riservatezza { mondo.riservatezza }
+
+    func salva(_ riservatezza: Riservatezza) async throws { mondo.riservatezza = riservatezza }
+
+    func classifica(stagione: String?, soloAmici: Bool) async throws -> Stagione {
+        mondo.classifica(stagione: stagione, soloAmici: soloAmici)
+    }
+
+    func stagioniPassate() async throws -> [String] { [MondoProva.stagione(mesiFa: 1), MondoProva.stagione(mesiFa: 2)] }
+}
+
+// MARK: - Account
+
+@MainActor @Observable final class ProvaAccount: ServizioAccount {
+    var account: Account? = Account(id: "io", email: "carpa@example.com", handle: "carpa", nome: "carpa")
+
+    @ObservationIgnored private var inAttesa: Account?
+    private static let riservati: Set<String> = ["admin", "support", "official", "staff", "system", "aiuto", "profilo", "classifica",
+                                                 "amici", "impostazioni", Marchio.nome.lowercased()]
+
+    init() { MondoProva.comune.conto = self }
+
+    func registra(email: String, password: String, handle: String, nome: String) async throws {
+        try await Task.sleep(for: .milliseconds(350))
+        guard Self.sembraEmail(email) else { throw Avviso("This email doesn't look right.") }
+        guard password.count >= 8 else { throw Avviso("The password needs at least 8 characters.") }
+        if email.lowercased() == "carpa@example.com" { throw Avviso("There's already an account with this email. Try signing in.") }
+        switch await handleLibero(handle) {
+        case .libero: break
+        case .occupato: throw Avviso("@\(handle) is already taken.")
+        case .riservato: throw Avviso("@\(handle) can't be used.")
+        case .nonValido(let difetto): throw Avviso(difetto + ".")
+        }
+        let mostrato = nome.trimmingCharacters(in: .whitespaces)
+        inAttesa = Account(id: "nuovo", email: email, handle: handle, nome: mostrato.isEmpty ? handle : mostrato)
+    }
+
+    func verifica(email: String, codice: String) async throws {
+        try await Task.sleep(for: .milliseconds(350))
+        guard codice == "123456" else { throw Avviso("That code isn't right. Check the email and try again.") }
+        account = inAttesa ?? Account(id: "nuovo", email: email, handle: "new", nome: "New")
+        inAttesa = nil
+    }
+
+    func rimandaCodice(email: String) async throws { try await Task.sleep(for: .milliseconds(350)) }
+
+    func entra(login: String, password: String) async throws {
+        try await Task.sleep(for: .milliseconds(350))
+        let chi = login.trimmingCharacters(in: CharacterSet(charactersIn: "@ ")).lowercased()
+        guard !chi.isEmpty, !password.isEmpty else { throw Avviso("Enter your email and password.") }
+        guard chi == "carpa" || chi == "carpa@example.com", password.count >= 8 else { throw Avviso("Wrong email or password.") }
+        account = Account(id: "io", email: "carpa@example.com", handle: "carpa", nome: "carpa")
+    }
+
+    func entraConDiscord() async throws {
+        try await Task.sleep(for: .milliseconds(600))
+        account = Account(id: "io", email: "carpa@example.com", handle: "carpa", nome: "carpa")
+    }
+
+    func esci() async { account = nil }
+
+    func elimina() async throws {
+        try await Task.sleep(for: .milliseconds(350))
+        account = nil
+    }
+
+    func handleLibero(_ handle: String) async -> EsitoHandle { await Self.esito(handle, mio: account?.handle) }
+
+    /// La stessa risposta del controllo del server: regole, parole riservate, nomi già presi.
+    static func esito(_ handle: String, mio: String?) async -> EsitoHandle {
+        try? await Task.sleep(for: .milliseconds(250))
+        if let difetto = RegoleHandle.difetto(handle) { return .nonValido(difetto) }
+        if handle == mio { return .libero }
+        if riservati.contains(handle) { return .riservato }
+        if handle == "carpa" || MondoProva.comune.persone.contains(where: { $0.handle == handle }) { return .occupato }
+        return .libero
+    }
+
+    static func sembraEmail(_ testo: String) -> Bool {
+        let parti = testo.split(separator: "@", omittingEmptySubsequences: false)
+        return parti.count == 2 && !parti[0].isEmpty && parti[1].contains(".") && !parti[1].hasSuffix(".") && !testo.contains(" ")
+    }
+}
+
+// MARK: - Jam
+
+@MainActor @Observable final class ProvaJam: ServizioJam {
+    var stato: StatoJam?
+
+    /// Sei caratteri senza quelli che si confondono (0 e O, 1 e I).
+    static let alfabeto = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    private var mondo: MondoProva { .comune }
+
+    init() {
+        if let modo = Prova.valore("PROVA_JAM") {
+            Task { await self.riempi(mia: modo != "ospite") }
+        }
+    }
+
+    func apri() async throws {
+        try await Task.sleep(for: .milliseconds(250))
+        let codice = String((0..<6).map { _ in Self.alfabeto.randomElement()! })
+        stato = StatoJam(codice: codice, padrone: mondo.io, persone: [mondo.io], coda: [], corrente: nil, sonoIlPadrone: true)
+    }
+
+    func entra(codice scritto: String) async throws {
+        let codice = scritto.uppercased().filter { !$0.isWhitespace }
+        guard codice.count == 6 else { throw Avviso("The code has six characters.") }
+        try await Task.sleep(for: .milliseconds(250))
+        guard codice.allSatisfy({ Self.alfabeto.contains($0) }), Set(codice).count > 1 else {
+            throw Avviso("Can't find a jam with this code.")
+        }
+        await riempi(mia: false, codice: codice)
+    }
+
+    func esci() async { stato = nil }
+
+    func aggiungi(_ brani: [Track]) async throws {
+        guard var jam = stato else { return }
+        guard jam.sonoIlPadrone || jam.ospitiAggiungono else { throw Avviso("In this jam, only the host picks the songs.") }
+        jam.coda += brani.map { VoceRaccolta(id: UUID().uuidString, brano: $0, aggiuntoDa: mondo.io, aggiuntoIl: Date()) }
+        if jam.corrente == nil { jam.corrente = jam.coda.first?.brano }
+        stato = jam
+    }
+
+    func togli(voce: String) async throws { stato?.coda.removeAll { $0.id == voce } }
+
+    func imposta(ospitiAggiungono: Bool, ospitiControllano: Bool) async throws {
+        guard stato?.sonoIlPadrone == true else { return }
+        stato?.ospitiAggiungono = ospitiAggiungono
+        stato?.ospitiControllano = ospitiControllano
+    }
+
+    func invita(_ persone: [String]) async throws {
+        guard stato != nil else { throw Avviso("Start a jam first.") }
+        stato?.invitati.formUnion(persone)
+        // nel mondo di prova chi è invitato arriva dopo un attimo
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            for id in persone {
+                guard let persona = mondo.persona(id), let jam = stato, !jam.persone.contains(where: { $0.id == id }) else { continue }
+                stato?.persone.append(persona)
+            }
+        }
+    }
+
+    /// Una jam già avviata, con gente e coda: mia o di un'amica.
+    private func riempi(mia: Bool, codice: String = "K7RM2X") async {
+        let brani = await mondo.materiale().brani
+        let ospiti = mondo.amici.prefix(3).compactMap(mondo.persona)
+        guard let amica = ospiti.first else { return }
+        let gente = mia ? [mondo.io] + ospiti : [amica, mondo.io] + ospiti.dropFirst()
+        let coda = brani.dropFirst(5).prefix(5).enumerated().map { posto, brano in
+            VoceRaccolta(id: "jam\(posto)", brano: brano, aggiuntoDa: gente[posto % gente.count], aggiuntoIl: Date())
+        }
+        stato = StatoJam(codice: codice, padrone: mia ? mondo.io : amica, persone: gente, coda: coda, corrente: coda.first?.brano,
+                         ospitiAggiungono: true, ospitiControllano: false, sonoIlPadrone: mia)
+    }
+}
+
+// MARK: - Impostazioni e importazione
+
+@MainActor final class ProvaImpostazioni: ServizioImpostazioni {
+    private var voci: [VoceSorgente] = [
+        VoceSorgente(id: "local", nome: "Files on this Mac", spiegazione: "The music already on your computer.", accesa: true),
+        VoceSorgente(id: "subsonic", nome: "Personal server", spiegazione: "Your own OpenSubsonic-compatible server, like Navidrome.",
+                     accesa: false, chiedeAccesso: true),
+        VoceSorgente(id: "audius", nome: "Audius", spiegazione: "An open catalog of independent artists.", accesa: true),
+        VoceSorgente(id: "archive", nome: "Internet Archive", spiegazione: "Recorded concerts and public domain records.", accesa: true),
+        VoceSorgente(id: "web", nome: "Web player", spiegazione: "The official YouTube Music web player, controlled by the app.",
+                     accesa: true, chiedeAccesso: true, accessoFatto: false, bloccaPubblicita: true),
+        VoceSorgente(id: "preview", nome: "Previews", spiegazione: "Thirty seconds from the catalog, when nothing else has the song.", accesa: true),
+    ]
+    private var incerti: [EsitoImportazione.Incerto] = []
+
+    func sorgenti() async -> [VoceSorgente] { voci }
+
+    func imposta(sorgente id: String, accesa: Bool) async { cambia(id) { $0.accesa = accesa } }
+
+    func ordina(sorgenti ids: [String]) async {
+        voci.sort { (ids.firstIndex(of: $0.id) ?? .max) < (ids.firstIndex(of: $1.id) ?? .max) }
+    }
+
+    func imposta(sorgente id: String, bloccaPubblicita: Bool) async { cambia(id) { if $0.bloccaPubblicita != nil { $0.bloccaPubblicita = bloccaPubblicita } } }
+
+    func imposta(sorgente id: String, accessoFatto: Bool) async { cambia(id) { $0.accessoFatto = accessoFatto } }
+
+    private func cambia(_ id: String, _ modifica: (inout VoceSorgente) -> Void) {
+        guard let posto = voci.firstIndex(where: { $0.id == id }) else { return }
+        modifica(&voci[posto])
+    }
+
+    func importa(file: [URL], link: String?, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        let indirizzo = (link ?? "").trimmingCharacters(in: .whitespaces)
+        guard !file.isEmpty || !indirizzo.isEmpty else { throw Avviso("Choose a file or paste a link.") }
+        if file.isEmpty, URL(string: indirizzo)?.scheme != "https" { throw Avviso("The link must start with https://") }
+        let brani = await MondoProva.comune.materiale().brani
+        avanzamento(0, file.isEmpty ? "Opening the playlist page" : "Reading the files")
+        try await Task.sleep(for: .milliseconds(500))
+        let passi = 22
+        for passo in 1...passi {
+            try Task.checkCancellation()
+            let brano = brani[passo % max(1, brani.count)]
+            avanzamento(Double(passo) / Double(passi), "\(brano.title), \(brano.artistLine)")
+            try await Task.sleep(for: .milliseconds(110))
+        }
+        let liste: [EsitoImportazione.Lista] = file.isEmpty
+            ? [.init(id: "link", nome: "Playlist from the link", trovati: 46, incerti: 2, mancanti: 1)]
+            : [.init(id: "preferiti", nome: "Liked songs", trovati: 412, incerti: 2, mancanti: 6),
+               .init(id: "notti", nome: "notti in tangenziale", trovati: 58, incerti: 1, mancanti: 0),
+               .init(id: "corsa", nome: "da corsa", trovati: 33, incerti: 0, mancanti: 2)]
+        func candidati(_ da: Int) -> [Track] { Array(brani.dropFirst(da).prefix(3)) }
+        incerti = [
+            .init(id: "i1", lista: liste[0].nome, cercato: "Luce bassa (versione 2019), Orchestra di prova", candidati: candidati(3)),
+            .init(id: "i2", lista: liste[0].nome, cercato: "Tangenziale est, dal vivo", candidati: candidati(8)),
+        ] + (liste.count > 1 ? [.init(id: "i3", lista: liste[1].nome, cercato: "Nastro due, lato B", candidati: candidati(12))] : [])
+        return EsitoImportazione(liste: liste, avvisi: [], incerti: incerti)
+    }
+
+    func risolvi(incerto id: String, con brano: Track?) async { incerti.removeAll { $0.id == id } }
+}

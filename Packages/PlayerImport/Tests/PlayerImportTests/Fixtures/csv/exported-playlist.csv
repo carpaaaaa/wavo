@@ -1,0 +1,10 @@
+﻿Track URI,Track Name,Album Name,Artist Name(s),Release Date,Duration (ms),Popularity,Explicit,Added By,Added At,Genres,Record Label,ISRC
+spotify:track:69kOkLUCkxIZYexIgSG8rq,Get Lucky (feat. Pharrell Williams & Nile Rodgers),Random Access Memories,"Daft Punk;Pharrell Williams;Nile Rodgers",2013-05-20,369626,82,false,spotify:user:someone,2021-03-04T18:22:11Z,"electro,filter house",Columbia,USQX91300108
+spotify:track:5W3cjX2J3tjhG8zb6u0qHn,"Harder, Better, Faster, Stronger",Discovery,Daft Punk,2001-03-12,224693,78,false,spotify:user:someone,2021-03-05T09:00:00Z,,Daft Life,GBDUW0000059
+spotify:track:7tFiyTwD0nx5a1eklYtX2J,"Bohemian Rhapsody - Remastered 2011","A Night At The Opera (Deluxe Remastered Version)",Queen,1975-11-21,354320,80,false,spotify:user:someone,2021-03-06T10:00:00Z,"classic rock,glam rock",EMI,gb-um7-10-29604
+spotify:track:2Foc5Q5nqNiosCNqttzHof,"She Said ""Yeah""","12"" Singles, Vol. 1","Tyler, The Creator",2019-01-01,180000,10,true,,2021-03-07T10:00:00Z,,,
+spotify:track:3n3Ppam7vgaVa1iaRUc9Lp,"Two
+Lines","Album with
+newline","First One,Second One",2020-01-01,200000,5,false,,2021-03-08T10:00:00Z,,,
+,,No Title Album,Nobody,,,,,,,,,
+spotify:local:Old+Band:Garage+Tapes:Demo:187,Demo,Garage Tapes,Old Band,,187000,0,false,,,,,

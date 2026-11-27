@@ -1,0 +1,198 @@
+import SwiftUI
+
+/// Una copertina (o una foto) presa dalla rete, ritagliata con gli angoli del disegno.
+struct Copertina: View {
+    let url: URL?
+    var raggio: CGFloat = Tema.raggioCopertina
+
+    var body: some View {
+        // Color.clear + overlay: l'immagine non impone la sua misura al contenitore.
+        Color.clear
+            .overlay {
+                AsyncImage(url: url, transaction: Transaction(animation: Tema.breve)) { fase in
+                    if let immagine = fase.image {
+                        immagine.resizable().scaledToFill()
+                    } else {
+                        Tema.piano
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: raggio, style: .continuous))
+    }
+}
+
+/// Un'icona di sistema nella misura e nel peso dell'app: piccola, a tratto, mai piena e pesante.
+struct Icona: View {
+    let nome: String
+    var misura: CGFloat = 14
+    var peso: Font.Weight = .medium
+
+    init(_ nome: String, misura: CGFloat = 14, peso: Font.Weight = .medium) {
+        self.nome = nome; self.misura = misura; self.peso = peso
+    }
+
+    var body: some View {
+        Image(systemName: nome).font(.system(size: misura, weight: peso))
+    }
+}
+
+/// Un pulsante fatto di sola icona, con un'area comoda da premere e un'etichetta per chi non vede.
+struct PulsanteIcona: View {
+    let nome: String
+    let etichetta: String
+    var misura: CGFloat = 14
+    var lato: CGFloat = 28
+    var colore: Color = Tema.inchiostro2
+    let azione: () -> Void
+
+    @State private var sopra = false
+
+    var body: some View {
+        Button(action: azione) {
+            Icona(nome, misura: misura)
+                .foregroundStyle(colore)
+                .frame(width: lato, height: lato)
+                .contentShape(.rect)
+                .opacity(sopra ? 1 : 0.86)
+        }
+        .buttonStyle(.plain)
+        .onHover { sopra = $0 }
+        .accessibilityLabel(etichetta)
+        .help(etichetta)
+    }
+}
+
+/// Il pulsante pieno, a pillola: accento con testo scuro, oppure quieto sul piano rialzato.
+struct Pillola: View {
+    let titolo: String
+    var quieta = false
+    let azione: () -> Void
+
+    @Environment(Aspetto.self) private var aspetto
+
+    var body: some View {
+        Button(action: azione) {
+            Text(titolo)
+                .carattere(12.5, .grassetto)
+                .foregroundStyle(quieta ? Tema.inchiostro : Tema.sopraAccento)
+                .padding(.horizontal, 16)
+                .frame(height: 32)
+                .background(quieta ? Tema.piano : aspetto.accento, in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(Premuto())
+    }
+}
+
+/// Un pulsante che cede appena sotto il dito.
+struct Premuto: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Tema.breve, value: configuration.isPressed)
+    }
+}
+
+/// Le tre barrette di «sta suonando». Ferme se il movimento è ridotto o se la musica è in pausa.
+struct Barre: View {
+    var attive = true
+    var colore: Color
+
+    @Environment(\.accessibilityReduceMotion) private var fermo
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !attive || fermo)) { tempo in
+            let t = tempo.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<3, id: \.self) { i in
+                    let fase = attive && !fermo ? 0.675 + 0.325 * sin(t * 5.7 + Double(i) * 2.2) : [0.5, 0.9, 0.65][i]
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(colore)
+                        .frame(width: 2.5, height: 11 * fase)
+                }
+            }
+            .frame(height: 11, alignment: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// La foto di una persona: tonda, con l'iniziale su un colore piatto quando la foto non c'è.
+struct Avatar: View {
+    let url: URL?
+    let nome: String
+    var lato: CGFloat = 34
+    var colore: Color = Tema.piano
+
+    var body: some View {
+        ZStack {
+            Circle().fill(colore)
+            if let url {
+                Copertina(url: url, raggio: lato / 2)
+            } else {
+                Text(nome.prefix(1).uppercased())
+                    .carattere(lato * 0.38, .grassetto)
+                    .foregroundStyle(Tema.sopraAccento)
+            }
+        }
+        .frame(width: lato, height: lato)
+        .clipShape(.circle)
+    }
+}
+
+/// Un titolo di sezione.
+struct TitoloSezione: View {
+    let testo: String
+
+    init(_ testo: String) { self.testo = testo }
+
+    var body: some View {
+        Text(testo)
+            .carattere(21, .grassetto, stretto: -0.02)
+            .foregroundStyle(Tema.inchiostro)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Due righe: titolo e sotto chi suona. Usate ovunque compaia un brano.
+struct DueRighe: View {
+    let sopra: String
+    let sotto: String
+    var misura: CGFloat = 13
+    var centrato = false
+
+    var body: some View {
+        VStack(alignment: centrato ? .center : .leading, spacing: 1) {
+            Text(sopra).carattere(misura, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
+            Text(sotto).carattere(misura - 1, .medio).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+        }
+    }
+}
+
+/// Una lastra di vetro per quello che galleggia sopra i contenuti. Dentro non si mette altro vetro.
+struct Lastra<Contenuto: View>: View {
+    var raggio: CGFloat = 22
+    @ViewBuilder var contenuto: Contenuto
+
+    @Environment(\.accessibilityReduceTransparency) private var opaco
+
+    var body: some View {
+        if opaco {
+            contenuto
+                .background(Tema.piano, in: .rect(cornerRadius: raggio, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: raggio, style: .continuous).strokeBorder(Tema.filo) }
+        } else {
+            contenuto
+                .glassEffect(.regular, in: .rect(cornerRadius: raggio, style: .continuous))
+        }
+    }
+}
+
+extension Double {
+    /// Minuti e secondi: `3:07`.
+    var comeTempo: String {
+        guard isFinite, self >= 0 else { return "0:00" }
+        let secondi = Int(self.rounded(.down))
+        return "\(secondi / 60):" + String(format: "%02d", secondi % 60)
+    }
+}

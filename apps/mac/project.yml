@@ -1,0 +1,93 @@
+name: Player
+options:
+  deploymentTarget:
+    macOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  xcodeVersion: "27.0"
+  groupSortPosition: top
+
+# L'identità (nome, identificativo, versione, firma) sta in un punto solo: marchio.json, portato qui da
+# Scripts/applica-marchio.sh. Il bersaglio si chiama «Player» apposta: cambiare nome all'app non tocca il progetto.
+configFiles:
+  Debug: Config/Identita.xcconfig
+  Release: Config/Identita.xcconfig
+
+packages:
+  PlayerModels:
+    path: ../../Packages/PlayerModels
+  PlayerCore:
+    path: ../../Packages/PlayerCore
+  PlayerWeb:
+    path: ../../Packages/PlayerWeb
+  PlayerAudio:
+    path: ../../Packages/PlayerAudio
+  PlayerImport:
+    path: ../../Packages/PlayerImport
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    # Firma manuale con l'identità di sviluppo del Portachiavi: i permessi restano fra una build e l'altra.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: $(APP_FIRMA)
+    PROVISIONING_PROFILE_SPECIFIER: ""
+    DEAD_CODE_STRIPPING: YES
+  configs:
+    Debug:
+      SWIFT_OPTIMIZATION_LEVEL: -Onone
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: -O
+      SWIFT_COMPILATION_MODE: wholemodule
+
+targets:
+  Player:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/App
+      - path: Resources/Assets.xcassets
+      # Le curve dell'equalizzatore, le stesse per ogni piattaforma.
+      - path: ../../spec/eq-presets.json
+        buildPhase: resources
+      # I caratteri: una cartella copiata così com'è, registrata da ATSApplicationFontsPath.
+      - path: Resources/Fonts
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: PlayerModels
+      - package: PlayerCore
+      - package: PlayerWeb
+      - package: PlayerAudio
+        product: PlayerAudio
+      - package: PlayerAudio
+        product: PlayerDSP
+      - package: PlayerImport
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: NO
+        COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NOME)
+        CFBundleName: $(APP_NOME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en]
+        LSMinimumSystemVersion: "26.0"
+        LSApplicationCategoryType: public.app-category.music
+        ATSApplicationFontsPath: Fonts
+        # Per l'equalizzatore sull'audio del lettore web: l'app ascolta solo il proprio audio, mai quello delle altre app.
+        NSAudioCaptureUsageDescription: The app listens to its own audio so the equalizer can shape songs from the web player. It never records other apps.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(APP_ID)
+            CFBundleURLSchemes: [$(APP_SCHEMA)]
+        # Il server in locale, durante lo sviluppo, risponde in http su questa macchina.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true

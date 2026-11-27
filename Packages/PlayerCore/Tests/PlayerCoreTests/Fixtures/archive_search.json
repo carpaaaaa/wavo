@@ -1,0 +1,27 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 12,
+  "params": {
+   "wt": "json",
+   "rows": 3,
+   "start": 0
+  }
+ },
+ "response": {
+  "numFound": 2,
+  "start": 0,
+  "docs": [
+   {
+    "creator": "DJ Robb",
+    "identifier": "freihoch2_2017-05-21_PodcastSpezial",
+    "title": "frei² 2017-05-21: Podcast Spezial"
+   },
+   {
+    "creator": "Deef",
+    "identifier": "FuselabPodcast23Deef",
+    "title": "Fuselab Podcast 23 - Deef"
+   }
+  ]
+ }
+}

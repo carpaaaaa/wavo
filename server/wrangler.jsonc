@@ -1,0 +1,87 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Il nome del Worker è neutro apposta: il nome del prodotto sta solo in src/brand.js (o nella variabile APP_NAME).
+  "name": "player-server",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  // Il dominio non è ancora deciso. Quando lo sarà: togliere il commento alle rotte qui sotto, metterci il nome
+  // vero e scrivere lo stesso indirizzo in PUBLIC_URL. workers.dev resta spento: il server risponde solo sul suo dominio.
+  "workers_dev": false,
+  "preview_urls": false,
+  // "routes": [
+  //   { "pattern": "api.example.com/v1/*", "zone_name": "example.com" }
+  // ],
+  "observability": { "enabled": true },
+  // Niente cron (l'account è al limite dei trigger): le pulizie di ogni ora e la chiusura delle stagioni partono
+  // dalla prima richiesta che passa quando è ora (src/maintenance.js). Le stanze usano la sveglia del loro
+  // Durable Object, che non è un cron.
+  // Account, profili, amicizie, libreria, playlist, notifiche, tempo di ascolto e classifiche. Lo schema è in
+  // schema.sql. database_id: quello vero, dopo aver creato il database (qui un segnaposto; in locale basta così).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "player",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  // Le immagini (foto, banner, sfondi, copertine). bucket_name: quello vero, dopo aver creato il bucket (qui un
+  // segnaposto; in locale basta così).
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "player-media-placeholder" }
+  ],
+  // Le stanze dove si ascolta insieme: un Durable Object per stanza, con archivio SQLite e WebSocket che ibernano.
+  "durable_objects": {
+    "bindings": [{ "name": "JAM", "class_name": "JamRoom" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["JamRoom"] }
+  ],
+  // Limitatori dei Worker (Rate Limiting): richieste al minuto per chiave. RL_AUTH per rete sulle rotte di accesso,
+  // RL_USER per account su tutte le rotte con token, RL_IP per rete su tutto. Molto sopra l'uso vero: un client fa
+  // poche richieste al minuto (una ogni 30 secondi mentre suona), un primo caricamento qualche decina.
+  // namespace_id è un numero scelto qui, uno per limitatore: 6001, 6002 e 6003 sono riservati a questo progetto.
+  // Senza questi binding il Worker non limita.
+  "ratelimits": [
+    { "name": "RL_AUTH", "namespace_id": "6001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_USER", "namespace_id": "6002", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_IP", "namespace_id": "6003", "simple": { "limit": 1200, "period": 60 } }
+  ],
+  // Email dei codici (verifica dell'indirizzo, password nuova), da src/mail.js. Due strade:
+  // - Cloudflare Email Service: togliere il commento alla riga qui sotto (serve il dominio attivato per l'invio);
+  // - Resend: il secret RESEND_API_KEY. Se ci sono tutti e due, Resend è la riserva.
+  // In tutti e due i casi serve MAIL_FROM. Senza posta, registrazione e recupero rispondono 503 email_unavailable.
+  // "send_email": [{ "name": "EMAIL" }],
+  // Secret (npx wrangler secret put ...), mai scritti qui:
+  //   RESEND_API_KEY         posta, se non si usa il binding EMAIL
+  //   DISCORD_CLIENT_SECRET  accesso con Discord
+  //   STATE_SECRET           firma dello state dell'accesso con Discord (se manca vale DISCORD_CLIENT_SECRET)
+  //   BMC_WEBHOOK_SECRET     firma del webhook dei pagamenti (POST /v1/hooks/bmc); senza, il webhook risponde 404
+  "vars": {
+    // Il nome nelle email e nelle pagine: di base quello di src/brand.js. Togliere il commento per cambiarlo.
+    // "APP_NAME": "",
+    // Lo schema degli indirizzi che riaprono l'app dopo l'accesso dal browser: di base il nome in minuscolo.
+    // "APP_SCHEME": "",
+    // Mittente delle email, per esempio "Nome <noreply@example.com>". Vuoto: non si mandano email.
+    "MAIL_FROM": "",
+    // A chi vanno le risposte alle email (facoltativo).
+    "MAIL_REPLY_TO": "",
+    // L'indirizzo https di questo server, senza percorso: da qui nasce l'indirizzo di ritorno di Discord.
+    "PUBLIC_URL": "",
+    // Client id dell'applicazione Discord. Senza questo, il secret e PUBLIC_URL le rotte di Discord rispondono 404.
+    "DISCORD_CLIENT_ID": "",
+    // Iterazioni PBKDF2 delle password nuove (mai meno di 20000, mai più di 100000: è il tetto dei Worker);
+    // alzandole, gli hash vecchi si rifanno al primo accesso.
+    "PBKDF2_ITERATIONS": "20000",
+    // Chi può dare e togliere i badge manuali (POST e DELETE /v1/admin/badges): id o email, separati da virgola.
+    "ADMIN_ACCOUNTS": "",
+    // Quanti account, i primi a confermare l'email, ricevono il badge early_supporter.
+    "EARLY_SUPPORTERS": "100",
+    // Ore al giorno che contano per la classifica: oltre, il tempo si somma al totale ma non alla stagione.
+    "LEADERBOARD_DAILY_CAP_HOURS": "12",
+    // Livelli degli abbonamenti: nome o id del livello sul servizio dei pagamenti → 1, 2 o 3, in JSON.
+    // Per esempio "{\"Gold\": 3, \"12345\": 2}". Un livello che non c'è vale 1.
+    "BMC_TIERS": "{}"
+    // Solo in locale, mai qui: DEV_RETURN_CODES = "1" fa tornare i codici nelle risposte (lo mette `npm run dev`);
+    // TEST_CLOCK = "1" lascia spostare l'ora di una richiesta con X-Test-Now (lo mettono i test).
+  }
+}

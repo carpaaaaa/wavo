@@ -1,0 +1,129 @@
+// Come un utente esce in JSON: la vista privata (solo per lui), quella pubblica (il profilo visto da un altro)
+// e quella compatta (dentro agli elenchi: amici, proprietario di una playlist, persone in una stanza).
+
+/** Un'immagine salvata (colonna JSON { key, type, animated }) com'è nelle risposte, o null. */
+export function mediaJson(raw) {
+  if (!raw) return null;
+  const m = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  return { url: `/v1/media/${m.key}`, type: m.type, animated: Boolean(m.animated) };
+}
+
+/** La chiave R2 di un'immagine salvata, o null. */
+export function mediaKey(raw) {
+  if (!raw) return null;
+  return (typeof raw === 'string' ? JSON.parse(raw) : raw).key ?? null;
+}
+
+const parse = (text, fallback) => {
+  try {
+    return text ? JSON.parse(text) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+// Lo stato scaduto non si mostra più, anche se la riga non è ancora stata ripulita.
+function statusOf(u, now) {
+  const status = parse(u.status, null);
+  if (!status || (status.expires_at != null && status.expires_at <= now)) return null;
+  return { emoji: status.emoji ?? null, text: status.text ?? '', expires_at: status.expires_at ?? null };
+}
+
+export function compactUser(u) {
+  return { id: u.id, handle: u.handle, display_name: u.display_name, avatar: mediaJson(u.avatar), accent: u.accent ?? null };
+}
+
+// Le stesse colonne lette da una join, col prefisso u_ (per esempio "JOIN users u" in un elenco di amici).
+export const U_COLUMNS = 'u.id AS u_id, u.handle AS u_handle, u.display_name AS u_display_name, u.avatar AS u_avatar, u.accent AS u_accent';
+
+export function compactFrom(row) {
+  if (!row.u_id) return null;
+  return { id: row.u_id, handle: row.u_handle, display_name: row.u_display_name, avatar: mediaJson(row.u_avatar), accent: row.u_accent ?? null };
+}
+
+// La parte del profilo uguale nelle due viste. `extras`: { badges, featured } da src/badges.js.
+function profileOf(u, now, extras) {
+  return {
+    id: u.id,
+    handle: u.handle,
+    display_name: u.display_name,
+    bio: u.bio ?? '',
+    pronouns: u.pronouns ?? '',
+    location: u.location ?? '',
+    accent: u.accent ?? null,
+    banner_color: u.banner_color ?? null,
+    avatar: mediaJson(u.avatar),
+    banner: mediaJson(u.banner),
+    background: mediaJson(u.background),
+    theme: parse(u.theme, null),
+    card: parse(u.card, null),
+    name_effect: u.name_effect || 'none',
+    avatar_ring: parse(u.avatar_ring, null),
+    status: statusOf(u, now),
+    showcase: parse(u.showcase, []),
+    anthem: parse(u.anthem, null),
+    links: parse(u.links, []),
+    badges: extras?.badges ?? [],
+    featured_badges: extras?.featured ?? [],
+    created_at: u.created_at,
+  };
+}
+
+const discordOf = (u) => (u.discord_id ? { username: u.discord_username ?? '' } : null);
+
+// La sessione privata finita vale come nessuna.
+export const privateUntil = (u, now) => (u.private_until != null && u.private_until > now ? u.private_until : null);
+
+/** Vero se in questo momento l'utente condivide quello che ascolta con gli amici. */
+export const sharesListening = (u, now) => u.share_listening === 'friends' && privateUntil(u, now) === null;
+
+export function privateUser(u, now, extras = null) {
+  return {
+    ...profileOf(u, now, extras),
+    views: u.views ?? 0,
+    discord: discordOf(u),
+    email: u.email ?? null,
+    email_verified: Boolean(u.email && u.email_verified),
+    has_password: Boolean(u.password_hash),
+    needs_handle_review: Boolean(u.needs_handle_review),
+    language: u.language ?? 'en',
+    privacy: {
+      share_listening: u.share_listening ?? 'friends',
+      private_until: privateUntil(u, now),
+      friend_requests: u.friend_requests ?? 'everyone',
+      discoverable: Boolean(u.discoverable ?? 1),
+      show_playlists: Boolean(u.show_playlists ?? 1),
+      leaderboard: Boolean(u.leaderboard ?? 1),
+      show_views: Boolean(u.show_views ?? 1),
+      show_discord: Boolean(u.show_discord ?? 0),
+    },
+  };
+}
+
+// relation: self, friend, request_sent, request_received o none. request_id solo quando c'è una richiesta aperta.
+// Le visite e il nome Discord si vedono solo se chi ha il profilo lo vuole.
+export function publicUser(u, now, relation, requestId = null, extras = null) {
+  return {
+    ...profileOf(u, now, extras),
+    views: u.show_views ? (u.views ?? 0) : null,
+    discord: u.show_discord ? discordOf(u) : null,
+    relation,
+    request_id: requestId,
+  };
+}
+
+// Condizione SQL: fra `a` e `b` (due espressioni che valgono un id utente) c'è un blocco, in un verso o nell'altro.
+export const blockedSql = (a, b) =>
+  `EXISTS (SELECT 1 FROM blocks bl WHERE (bl.user_id = ${a} AND bl.blocked_id = ${b}) OR (bl.user_id = ${b} AND bl.blocked_id = ${a}))`;
+
+export async function blockedBetween(db, a, b) {
+  const row = await db
+    .prepare('SELECT 1 AS x FROM blocks WHERE (user_id = ?1 AND blocked_id = ?2) OR (user_id = ?2 AND blocked_id = ?1) LIMIT 1')
+    .bind(a, b)
+    .first();
+  return Boolean(row);
+}
+
+export async function areFriends(db, a, b) {
+  return Boolean(await db.prepare('SELECT 1 AS x FROM friends WHERE user_id = ?1 AND friend_id = ?2').bind(a, b).first());
+}

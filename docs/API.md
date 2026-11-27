@@ -1,0 +1,694 @@
+# Server API (v1)
+
+One small server shared by every client (Mac today; Windows, iPhone and Linux later). It never touches audio: it
+stores accounts, profiles, friendships, what friends are listening to, playlists, the library, listening time and
+leaderboards, and it hosts the live rooms where people listen together.
+
+- Runtime: Cloudflare Workers. Storage: D1 (SQLite), R2 (images), one Durable Object class for live rooms.
+- JSON in, JSON out. Times are milliseconds since the Unix epoch. Days and seasons are UTC.
+- Auth: `Authorization: Bearer <session token>`. Tokens look like `ses_` plus 40 characters and are stored hashed
+  (SHA-256). Everything needs a session except the auth routes, `GET /v1/handles/check`, `GET /v1/media/:key`,
+  `GET /v1/health`, the room socket (it uses a ticket) and the payment webhook (it uses a signature).
+- Errors: `{ "error": "<code>", "message": "<human text>" }` with a matching HTTP status. Codes are stable, text is
+  not (it is English and may change). A few errors carry one extra field, noted where they appear.
+- Every list that can grow is paginated with `?cursor=` and `?limit=` and returns `{ items, next_cursor }`.
+  `next_cursor` is null on the last page. Cursors are opaque.
+- CORS: every response allows any origin. Credentials are never cookies, only the bearer token.
+- There is no scheduled job. Hourly cleanup and the closing of finished seasons happen on the first request that
+  arrives when they are due.
+
+## Accounts
+
+Email and password, or Discord (see below). An account is usable only after the email is verified with a 6-digit
+code.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/v1/auth/signup` | `email, password, handle, display_name?, language?` | `202 { pending: true, email }` and a code by email |
+| POST | `/v1/auth/verify` | `email, code, device?` | `200 { session_token, user }` |
+| POST | `/v1/auth/resend` | `email` | `202 {}` (always, so it does not reveal who has an account) |
+| POST | `/v1/auth/login` | `login` (email or handle), `password, device?` | `200 { session_token, user }`, or `403 email_not_verified` |
+| POST | `/v1/auth/logout` | | `204` |
+| POST | `/v1/auth/password/forgot` | `email` | `202 {}` (always) and a code by email |
+| POST | `/v1/auth/password/reset` | `email, code, password` | `204`, every session is closed |
+| GET | `/v1/auth/sessions` | | `{ sessions: [{ id, device, created_at, last_used_at, current }] }` |
+| DELETE | `/v1/auth/sessions/:id` | | `204` |
+| DELETE | `/v1/me` | `password` | `204`, account and all its data are deleted |
+
+Rules
+
+- Password: 8 to 256 characters. Stored as PBKDF2-SHA256 with a per-user salt.
+- `display_name` defaults to the handle. `language` is `en` (default) or `it` and decides the language of emails.
+- Code: 6 digits, valid 15 minutes, 5 wrong tries and it is burned, one new code per 60 s, 8 per day per address.
+  Malformed codes do not use up a try. The email subject starts with the code.
+- Until the email is verified the account cannot sign in. Signing in with the right password answers
+  `403 email_not_verified`, with the account `email` in the body, and sends a new code if the last one is older
+  than 60 s. A wrong password never reveals that the account is pending.
+- An unverified account keeps its email and handle for 24 hours. After that it is removed when someone else asks
+  for the same email or handle. Unverified accounts older than 7 days are removed by cleanup.
+- Resetting the password also verifies the email (the code proves the mailbox).
+- Sessions last 90 days from their last use. An account keeps at most 50 sessions.
+- Failed sign-ins are counted per account and network (5), per account (20) and per network (30), with a
+  15-minute lockout (`429 too_many_attempts`).
+- `DELETE /v1/me`: 5 wrong passwords lock it for 15 minutes. An account with no password (created through Discord)
+  sends `{ handle }` with its own handle instead. Deletion removes everything: rows, sessions, images, owned
+  playlists, collaborations, follows, friendships, listening time, leaderboard entries (also in closed seasons),
+  badges, and the person's place in live rooms. Tracks they added to other people's playlists stay, with
+  `added_by: null`. The handle and email are free again at once.
+- Without a mail service the server answers `503 email_unavailable` on signup, resend and forgot. If the email
+  cannot be sent, signup answers `502 email_failed` and creates nothing.
+
+Local development: when the variable `DEV_RETURN_CODES` is `"1"`, the answers of signup, resend and forgot also
+carry `dev_code`, and no mail service is needed. Never in any other case.
+
+### Sign in with Discord
+
+The round trip goes through the browser and ends with a one-use ticket that only the app that started it can
+exchange.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/auth/discord/start?challenge=&device=` | `302` to Discord. `challenge` is the base64url SHA-256 of a verifier the app keeps |
+| GET | `/v1/auth/discord/callback?code=&state=` | where Discord sends the browser back. Answers a small HTML page |
+| POST | `/v1/auth/exchange` | `{ ticket, verifier, device? }` → `200 { session_token, user, needs_handle_review }` |
+| POST | `/v1/me/discord/link/start` | signed in. `{ challenge }` → `200 { url }`: open it in the browser to connect Discord to this account |
+| POST | `/v1/me/discord/link/finish` | signed in. `{ ticket, verifier }` → `200 { discord: { username } }` |
+| DELETE | `/v1/me/discord` | `204`. Refused (`409 last_sign_in_method`) when the account has no password |
+
+- Without the Discord configuration these routes answer `404 not_configured`.
+- The `state` sent to Discord is signed and lasts 10 minutes. A wrong or expired state ends on an error page.
+- On the way back: an account already connected to that Discord id signs in. Otherwise, if Discord says the email
+  is verified and a verified account has that email, Discord is connected to it and it signs in. Otherwise a new
+  account is created: display name from Discord, a free handle derived from the Discord username, the email only
+  if Discord verified it, no password. An unverified Discord email never opens an existing account and is not
+  stored. A pending account that never verified that email is removed and gives way.
+- A new account has `needs_handle_review: true`: its first handle choice in `PATCH /v1/me` (also keeping the
+  proposed one) does not count against the change limit and frees the proposed handle at once.
+- The callback page opens `<scheme>://accesso?ticket=<ticket>` (the scheme is the lowercase product name unless
+  configured) and shows a button to do it by hand. The page is English or Italian by `Accept-Language` and loads
+  nothing external.
+- The ticket is valid 60 s and works once. Any attempt spends it, a wrong verifier too. Any failure of the
+  exchange is `401 invalid_ticket`.
+- Linking follows the same pattern. `link/start` takes its own `challenge`, and the signed state carries the
+  account and the challenge. The callback of a link links nothing: it only creates a one-use ticket (60 s) bound
+  to the account that started, the Discord identity just read and the challenge, and its page opens
+  `<scheme>://discord?ticket=<ticket>`. `link/finish` links only when the session belongs to the account in the
+  ticket and the verifier matches the challenge. So the person who authorised in the browser and the app that
+  started the flow must be the same. Any failure is `400 invalid_ticket`, and any attempt spends the ticket.
+- A sign-in ticket does not work on `link/finish`, and a link ticket does not work on `exchange`.
+- Linking refuses a Discord account that belongs to another account: an error page (`409`) at the callback, or
+  `409 discord_taken` at `link/finish`. Linking a second Discord account replaces the first.
+- An account with no password can get one through `POST /v1/auth/password/forgot` if it has an email.
+
+## Handles
+
+Everyone has one `@handle`, unique in the whole service, separate from the free-form display name.
+
+- 3 to 24 characters: `a-z`, `0-9`, `_` and `.`; stored lowercase, compared case-insensitively. A leading `@` is
+  ignored.
+- No period at the start or end, no two periods in a row.
+- A list of reserved words (admin, support, official, the product name, route names and similar) cannot be taken.
+- A handle can be changed twice every 14 days (`429 handle_change_limit`). The window starts at the first change.
+  The old one stays reserved for its former owner for 14 days, and they can take it back.
+- The permanent identity is the user id, so friends, playlists and links survive a rename. An old handle does not
+  redirect.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/v1/handles/check?handle=` | `{ available, reason? }` where reason is `invalid`, `reserved` or `taken` |
+
+## Profile
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/me` | `{ user, counts, handle_changes_left }` |
+| PATCH | `/v1/me` | any of the fields below. Answers like `GET /v1/me`. All or nothing |
+| PUT | `/v1/me/avatar` | raw image body, 4 MB → `{ avatar }` |
+| DELETE | `/v1/me/avatar` | `204` |
+| PUT | `/v1/me/banner` | raw image body, 8 MB → `{ banner }` |
+| DELETE | `/v1/me/banner` | `204` |
+| PUT | `/v1/me/background` | raw image body, 8 MB → `{ background }`. Shown behind the whole profile page |
+| DELETE | `/v1/me/background` | `204` |
+| GET | `/v1/users/:handle` | `{ user }`: public profile as the viewer may see it |
+| GET | `/v1/users/:handle/playlists` | public playlists, paginated |
+| GET | `/v1/users/:handle/stats` | public listening numbers (see Listening time) |
+| GET | `/v1/users/search?q=` | `{ items: [compact user] }`, at most 20 |
+| GET | `/v1/media/:key` | the image itself, cached for a year |
+
+Profile fields (each one optional in `PATCH`; `null` clears the ones that can be empty)
+
+- `display_name` (1 to 32), `bio` (0 to 190, line breaks allowed), `pronouns` (0 to 40), `location` (0 to 40)
+- `accent` (`#RRGGBB`), `banner_color` (`#RRGGBB`) used when there is no banner image
+- `theme`: `{ colors: ["#RRGGBB", ...], angle }`, 1 to 3 colours, `angle` a whole number from 0 to 360 (default
+  135). The gradient behind the profile
+- `card`: `{ opacity, blur }`, opacity 0.2 to 1 (default 1), blur 0 to 40 (default 0). How the profile card sits
+  over the background
+- `name_effect`: `none` (default), `glow`, `gradient`, `shimmer` or `typewriter`
+- `avatar_ring`: `{ color: "#RRGGBB", style }` with style `none`, `solid` or `glow`
+- `status`: `{ emoji?, text (0 to 60), expires_at? }`. An expired status is not shown
+- `showcase`: up to 6 pinned things, each an object with `kind` (`track`, `album`, `artist` or `playlist`) and at
+  most 2 KB
+- `anthem`: a track snapshot, the profile song
+- `links`: up to 6 `{ kind, url, label? }`. `kind` is one of `website`, `instagram`, `tiktok`, `youtube`, `x`,
+  `twitch`, `discord`, `github`, `soundcloud`, `spotify`, `other`. `url` is https only, at most 200 characters.
+  `label` is 0 to 40
+- `featured_badges`: up to 6 `{ id, season? }` among the badges the person owns, shown first by clients
+- `handle` (see the rules above), `language` (`en` or `it`)
+
+`theme`, `card` and `avatar_ring` reject unknown keys. Unknown top-level fields are ignored.
+
+Privacy settings (all in `PATCH /v1/me` under `privacy`)
+
+- `share_listening`: `friends` (default) or `off`. With `off` nothing is stored about what plays.
+- `private_until`: a time until which listening is not shared (a private session), or null.
+- `friend_requests`: `everyone` (default), `friends_of_friends` or `nobody`.
+- `discoverable` (default true): whether the account shows up in search.
+- `show_playlists` (default true): whether public playlists are listed on the profile.
+- `leaderboard` (default true): when false the account never appears in leaderboards, gets no season badge and
+  shows no public listening numbers. Its own stats still work.
+- `show_views` (default true): when false the view counter is hidden from others.
+- `show_discord` (default false): when true the public profile shows the Discord username.
+
+Images
+
+- PNG, JPEG, WebP or GIF, checked by their first bytes, not by the declared type (`400 invalid_image`). Over the
+  size: `413 too_large`.
+- Each answer gives `{ url, type, animated }`. `animated` is true for a GIF with more than one frame and for an
+  animated WebP. `url` is a path on this server.
+- An image gets a new random key every time it changes, and the old object is deleted.
+- Each account has 64 MB for all its images together (`403 media_full`). `GET /v1/me` reports the use in
+  `counts`.
+- `GET /v1/media/:key` needs no session: whoever has the key sees the image.
+
+Views
+
+- `GET /v1/users/:handle` by a signed-in viewer other than the owner counts one view per viewer per UTC day.
+  Blocked viewers get `404` and do not count.
+- The public profile has `views` (null when `show_views` is false). The owner always sees `views` in the user and
+  `views_today` in `counts`. The server does not record who viewed whom.
+
+Other rules
+
+- `GET /v1/users/:handle` answers `404` for unknown handles, accounts not yet verified and blocked pairs.
+- Search matches the start of the handle or of the display name, ignores case, needs at least 2 characters (fewer
+  gives an empty list), and returns only discoverable, verified accounts, never the caller or blocked pairs.
+
+## Friends
+
+Friendship is mutual: one asks, the other accepts.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/friends` | `{ friends, incoming, outgoing }` |
+| POST | `/v1/friends/requests` | `{ handle }` → `201 { status: "pending", request }`. Asking someone who already asked you accepts at once: `200 { status: "friends", friend }`. Asking twice returns the same request |
+| POST | `/v1/friends/requests/:id/accept` | `200 { friend }` |
+| POST | `/v1/friends/requests/:id/decline` | `204` |
+| DELETE | `/v1/friends/requests/:id` | `204`, withdraw your own request |
+| DELETE | `/v1/friends/:user_id` | `204` |
+| GET | `/v1/blocks` | `{ items: [{ user, created_at }] }` |
+| POST | `/v1/blocks` | `{ user_id }` → `204` |
+| DELETE | `/v1/blocks/:user_id` | `204` |
+
+- The target's `friend_requests` setting is enforced: `nobody`, or `friends_of_friends` without a friend in
+  common, answers `403 requests_closed`. A request that was already received can still be accepted.
+- A declined or withdrawn request disappears with its notification. Nobody is told.
+- Removing a friend also ends playlist collaborations between the two.
+- A block removes the friendship, pending requests, notifications between the two, collaborations and playlist
+  follows, and hides both ways: profile, search, playlists, friend requests, leaderboards and rooms answer as if
+  the other did not exist. Removing the block does not bring the friendship back.
+- Limits: 1,000 friends, 200 pending requests sent, 1,000 blocks.
+
+## Listening activity
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/v1/me/presence` | `{ track, position_ms?, playing?, context? }` → `{ shared }` |
+| DELETE | `/v1/me/presence` | `204`, stop sharing now |
+| GET | `/v1/friends/activity` | `{ items: [activity entry] }` |
+
+- Clients call `PUT` about every 30 seconds while something plays. `playing` defaults to true.
+- When `share_listening` is `off` or a private session is on, nothing about the track is stored, what was stored
+  is deleted, and the answer is `{ shared: false }`. Turning sharing off deletes the stored entry at once.
+- `/v1/friends/activity` returns only friends who share right now. An entry older than 2 minutes has
+  `playing: false` ("last played"). Entries older than 7 days are not returned and are deleted.
+- `track` is a snapshot (see Tracks). `context` is `{ kind: playlist | album | artist | jam | library, id?, name? }`.
+
+## Listening time, leaderboard, seasons
+
+Listening time is credited by the server, never claimed by the client. On each `PUT /v1/me/presence`, if the
+previous call for that account said `playing: true`, the time since that call is credited, at most 90 seconds.
+`DELETE /v1/me/presence` credits up to that moment and stops the clock. There is one clock per account, so several
+devices do not add up. Time is credited even when sharing is off or a private session is on (then only the time is
+kept, never the track).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/me/stats` | `{ total_seconds, season: { id, seconds, counted_seconds, rank }, streak_days, best_streak_days, days }` |
+| GET | `/v1/users/:handle/stats` | `{ total_hours, season: { id, rank } }` |
+| GET | `/v1/leaderboard?season=&scope=&limit=` | `{ season, entries, me }` |
+| GET | `/v1/seasons` | `{ items: [season with champion and top], next_cursor }`, closed seasons, newest first |
+
+- A season is a UTC calendar month, with id `YYYY-MM`.
+- `seconds` is the real total. `counted_seconds` is what counts for the leaderboard: at most 12 hours per UTC day.
+- `days` is the last 30 UTC days, oldest first, `{ day, seconds }`, zeros included.
+- Streaks are consecutive UTC days with at least 10 minutes. `streak_days` is 0 once a whole day was missed.
+- `rank` is null for an account that is out of the leaderboard or has no counted time.
+- `/v1/users/:handle/stats` gives whole hours. With `leaderboard` off both numbers are null. Blocked pairs get `404`.
+- Leaderboard: `season` is `current` (default) or a past `YYYY-MM`; `scope` is `global` (default) or `friends`
+  (the caller and their friends, ranked among themselves); `limit` is 1 to 100 (default 50). Order: counted
+  seconds, then who reached that total first. Entries are `{ rank, user, seconds }` with a compact user. Blocked
+  users are hidden from each other and keep their real rank. `me` is `{ rank, seconds }` or null.
+- `season` in the answer is `{ id, starts_at, ends_at, final }`. A past season returns the frozen result of its
+  close (top 100).
+- Season close: on the first request after a month ends that touches profile, presence, stats, leaderboard or
+  seasons, every unclosed past season is closed exactly once. The close freezes the top 100 among accounts with
+  `leaderboard` on at that moment and awards season badges to ranks 1 to 10 that have at least 60 counted minutes.
+- `/v1/seasons` items are `{ id, starts_at, ends_at, final, closed_at, champion, top }`. `top` is the first 10
+  entries, `champion` the entry with rank 1 or null.
+
+## Badges
+
+The server knows only badge ids. Names and descriptions are the client's job. Profiles (private and public) carry
+`badges`, ordered by catalogue order, then newest first, and `featured_badges`.
+
+| Id | How it is earned |
+|---|---|
+| `founder`, `founder_friend`, `contributor` | given and removed by admins only |
+| `member` | active membership, with `tier` 1, 2 or 3. Removed when the membership ends |
+| `supporter` | supported the project at least once. Permanent |
+| `early_supporter` | one of the first 100 accounts to verify their email |
+| `season_champion`, `season_podium`, `season_top10` | rank 1, ranks 2 and 3, ranks 4 to 10 of a closed season. Carry `season` and `rank`; one per season, kept forever |
+| `minutes_100k`, `minutes_10k`, `minutes_1k` | total listening time passed that many minutes |
+| `streak_100`, `streak_30`, `streak_7` | that many days in a row |
+| `curator` | a public playlist of theirs reached 10 followers |
+| `host` | hosted 10 rooms that had at least 3 people |
+| `mover` | imported a library with `/v1/library/import` |
+
+- The table is in catalogue order. A badge is never removed automatically, except `member`.
+- Every badge awarded creates a `badge` notification with `{ badge_id, season?, rank?, tier? }`.
+- Season badges are awarded only by the season close.
+
+Admin routes (accounts listed in the `ADMIN_ACCOUNTS` configuration; everyone else gets `403 forbidden`)
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/v1/admin/badges` | `{ handle, badge, tier? }` | `201 { badges }` (`200` if nothing new) |
+| DELETE | `/v1/admin/badges` | `{ handle, badge }` | `204` |
+
+Only `founder`, `founder_friend`, `contributor`, `supporter` and `member` can be given this way
+(`400 invalid_badge`). `member` needs `tier` 1, 2 or 3; giving it again changes the tier.
+
+### Supporters
+
+`POST /v1/hooks/bmc` receives the webhook of the Buy Me a Coffee service. The request must carry
+`x-signature-sha256`, the hex HMAC-SHA256 of the raw body with the webhook secret. Without a configured secret the
+route answers `404 not_configured`; with a wrong or missing signature `401 invalid_signature`. Accepted events
+always answer `200 { ok: true }`, with `ignored` when nothing was done.
+
+- `donation.created` and `recurring_donation.started` give `supporter`.
+- `membership.started` and `membership.updated` with an active status give `member` with its tier, and
+  `supporter`.
+- `membership.cancelled`, a cancelled status or `membership.paused` remove `member`. When the cancellation takes
+  effect at the end of a paid period that is still running, `member` stays until then.
+- The payer is matched to an account by verified email, ignoring case. If no account has that email yet, the
+  entitlement waits and is applied when an account verifies that email.
+- Membership levels map to tiers through configuration (level name or id to 1, 2 or 3). Unknown levels are tier 1.
+- Repeated or late deliveries do not change the result: a membership event older than the last one applied for
+  that payer is ignored.
+- Test events from the service dashboard, refunds and other event types are ignored.
+- The server keeps only who, which badge and the tier. Of an email with no account it keeps only a hash.
+
+## Tracks
+
+The server has no catalogue. A track is a small snapshot the client sends and gets back unchanged:
+
+```json
+{
+  "key": "isrc:GBUM71029604",
+  "title": "…", "artists": [{ "name": "…" }], "album": { "title": "…" },
+  "duration_ms": 215000, "isrc": "GBUM71029604", "artwork": "https://…",
+  "refs": { "deezer": "…", "musicbrainz": "…" }
+}
+```
+
+`key` identifies the recording, not where the audio comes from: `isrc:<code>` when known, otherwise a provider id
+(`dz:<id>`, `mb:<id>`, `au:<id>`…) or `h:<hash of normalised title, artist and duration>`. A snapshot is at most 2 KB.
+
+The server checks only what it needs: `key` (1 to 200 characters), `title` for a track, `duration_ms` (a number,
+when present) and the size (`400 snapshot_too_large`). Album and artist snapshots need only `key`.
+
+## Library
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/library?kind=&since=` | liked tracks, saved albums, followed artists. `kind` is `track`, `album` or `artist` |
+| PUT | `/v1/library/:kind/:key` | body is the snapshot. Its `key` must be the key in the path |
+| DELETE | `/v1/library/:kind/:key` | `204` |
+| POST | `/v1/library/import` | `{ tracks?, albums?, artists? }`, up to 500 snapshots in all → `{ added }` |
+
+- Entries are `{ kind, key, snapshot, added_at, updated_at }`, in order of change.
+- Without `since` the list has everything that is in the library. With `since` it has what changed after that
+  time, including removals as `{ kind, key, removed: true, updated_at }`. The last `updated_at` received is the
+  next `since`. Removals are remembered for 90 days.
+- Putting something that is already there updates the snapshot and keeps `added_at`.
+- Import keeps the order given (the last snapshot is the most recent) and leaves existing entries as they are.
+- Limit: 50,000 entries per account (`403 library_full`).
+
+## Playlists
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/playlists` | mine, the ones I collaborate on, the ones I follow. Paginated, most recently updated first |
+| POST | `/v1/playlists` | `name, description?, visibility?, collaborative?, accent?` → `201 { playlist }` |
+| GET | `/v1/playlists/:id` | `{ playlist, items, next_cursor }`, items paginated (500 per page by default) |
+| PATCH | `/v1/playlists/:id` | name, description, visibility, collaborative, accent, pinned → `{ playlist }` |
+| DELETE | `/v1/playlists/:id` | `204` |
+| PUT | `/v1/playlists/:id/cover` | raw image, 4 MB → `{ cover }` |
+| DELETE | `/v1/playlists/:id/cover` | `204` |
+| POST | `/v1/playlists/:id/items` | `{ tracks: [snapshot], after_item? }`, up to 500 at once → `201 { items }` |
+| DELETE | `/v1/playlists/:id/items` | `{ item_ids }` → `204` |
+| POST | `/v1/playlists/:id/items/move` | `{ item_id, after_item? }` → `204` |
+| PUT · DELETE | `/v1/playlists/:id/collaborators/:user_id` | `204` |
+| PUT · DELETE | `/v1/playlists/:id/follow` | `204`, public playlists only |
+| POST | `/v1/playlists/:id/copy` | `{ name? }` → `201 { playlist }`, a private copy of a playlist I can see |
+
+- `visibility`: `private` (default), `link` (anyone signed in who has the id), `public` (listed on the profile).
+- A private playlist answers `404` to anyone who is not the owner or a collaborator, on every route. A `link`
+  playlist is readable by id and never listed. A playlist of a blocked pair answers `404`.
+- `name` is 1 to 100 characters, `description` 0 to 300.
+- Only the owner renames, deletes, changes the cover and manages collaborators. Others who can see the playlist
+  get `403 forbidden`.
+- Collaborators must be friends of the owner (`403 not_friends`), at most 50. They see the playlist even when it
+  is private, and they add, remove and move items while `collaborative` is true. A collaborator can remove
+  themselves. Adding one sends a `playlist_invite` notification.
+- Adding items: `after_item` is an item id (insert after it), `null` (insert at the start) or absent (append).
+  Moving: `after_item` is an item id, or `null` or absent for the start.
+- Every item records who added it and when: `{ id, track, added_by, added_at }`.
+- `pinned` belongs to the owner; everyone else sees `false`. `role` is `owner`, `collaborator`, `follower` or
+  `viewer`. `collaborators` is present only in `GET`, `PATCH`, `POST` and copy answers, not in lists.
+- Following needs a public playlist that is not already yours (`403 not_public`, `409 own_playlist`). When a
+  playlist stops being public its followers are removed.
+- A copy has the same items in the same order, added by the copier now. The cover is not copied.
+- Limits: 10,000 items per playlist (`403 playlist_full`), 2,000 playlists per account (`403 playlists_full`),
+  2,000 followed playlists.
+- There is no playlist search route yet.
+
+## Listening together
+
+A room where a group hears the same thing at the same moment and shares one queue.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1/jams` | `{ guests_can_add?, guests_can_control? }` → `201 { code, host, settings }` |
+| GET | `/v1/jams/:code` | `{ code, host, settings, people, track, playing }` |
+| POST | `/v1/jams/:code/invite` | `{ user_ids }` → `{ invited: [user_id] }` |
+| POST | `/v1/jams/:code/ticket` | `{ ticket, expires_at }`, a one-use ticket, valid 30 s, to open the socket |
+| GET | `/v1/jams/:code/ws?ticket=` | WebSocket. No bearer token: the ticket is the credential |
+
+- The code is 6 characters from an alphabet without look-alikes (no 0, O, 1, I, L); lowercase is accepted. Up to
+  32 people. One person with several devices counts once.
+- An account hosts one room at a time. Creating another answers `409 already_hosting` with the `code` of the
+  open one.
+- If the host leaves, the room passes at once to whoever has been there longest. An empty room pauses and closes
+  after 5 minutes.
+- Guests can suggest tracks unless the host turns that off (`guests_can_add`, default true); controlling playback
+  is the host's choice (`guests_can_control`, default false). The host can always do everything. A guest can
+  always remove a track they added, unless it is the one playing.
+- Invites reach friends only, as a `jam_invite` notification with `{ code }`. The inviter must be in the room or
+  host it (`403 not_in_room`). Non-friends are skipped silently. An unread invite to the same room is not repeated.
+- A used, expired or foreign ticket answers `401 invalid_ticket`. Without the `Upgrade` header: `426`. A full room:
+  `409 room_full`. A kicked person: `403 kicked`. Someone blocked by the host gets `404`.
+- The queue holds up to 200 tracks, 50 per `queue.add`.
+
+Socket messages are JSON with a `t` field.
+
+Client to server: `ping { c }`, `queue.add { tracks, next? }`, `queue.remove { id }`, `queue.move { id, after? }`,
+`play { position_ms? }`, `pause`, `seek { position_ms }`, `skip { to }` (`next`, `prev` or an item id),
+`settings { guests_can_add?, guests_can_control? }`, `kick { user_id }`, `host { user_id }`, `react { emoji }`, `end`.
+
+Server to client: `pong { c, s }`, `state { rev, server_time, host_id, settings, people, queue, current }`,
+`reaction { user_id, emoji }`, `error { code }`, `ended`.
+
+- Every change sends the whole `state` to everyone, with a higher `rev`.
+- `pong` carries `s`, the server time, and the `c` the client sent.
+- `queue.add` appends, or with `next: true` inserts right after the current item. It never starts playback.
+- `queue.move` without `after` moves to the front.
+- `play` with nothing current starts the first item. `play` on a track that reached its end restarts it.
+- `skip` starts the target at 0, playing. `skip next` on the last item answers `error end_of_queue`.
+- Removing the current item moves to the next one, at 0.
+- `kick` closes that person's sockets (close code 4003) and they cannot rejoin this room. `end` sends `ended` to
+  everyone and closes the room (close code 4000).
+- `react` reaches everyone, the sender included. More than one every 250 ms per socket is dropped.
+- Error codes: `forbidden`, `not_found`, `bad_message`, `unknown_type`, `invalid_tracks`, `invalid_track`,
+  `snapshot_too_large`, `queue_full`, `empty_queue`, `nothing_playing`, `end_of_queue`, `invalid_position`,
+  `invalid_settings`, `invalid_emoji`, `kicked`, `account_deleted`.
+
+`current` is `{ item_id, position_ms, at, playing }`: the position was `position_ms` at server time `at`. A client
+estimates its clock offset from a few `ping`/`pong` round trips, computes where playback should be right now, seeks
+when it is off by more than 1.5 s and nudges otherwise. The server is the only source of truth for the timeline.
+
+When the current track should have ended (its position is past the `duration_ms` of the snapshot) the room moves
+to the next item by itself. The next item starts exactly when the previous one ended. After the last item the room
+stops at its end. A track without `duration_ms` never advances by itself.
+
+## Notifications
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/notifications?since=` | `{ items, next_cursor, unread }`, newest first. `since` keeps only the ones created after that time |
+| POST | `/v1/notifications/read` | `{ up_to? }` → `204`. Marks as read everything up to that time (default: now) |
+
+Kinds and their `data`: `friend_request` `{ request_id }`, `friend_accepted` `{}`, `jam_invite` `{ code }`,
+`playlist_invite` `{ playlist_id, name }`, `badge` `{ badge_id, season?, rank?, tier? }`. A notification tied to
+something (a request, a room, a playlist) disappears with it. Notifications are kept 90 days.
+
+## Limits
+
+Requests are rate limited per network on the sign-in routes, per account everywhere else, and per network overall
+(`429 rate_limited` with `Retry-After`). Bodies are capped at 256 KB, except image uploads and the two bulk routes
+(`/v1/library/import` and `POST /v1/playlists/:id/items`), which accept 1.5 MB.
+
+## Shapes
+
+Compact user (inside lists: friends, playlist owner, leaderboard entries, notifications)
+
+```json
+{ "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada",
+  "avatar": { "url": "/v1/media/pntw5k5qczr45bzcnt7cag5rohhp6ldd", "type": "image/gif", "animated": true },
+  "accent": "#FF8800" }
+```
+
+Image: `{ "url": "/v1/media/<key>", "type": "image/png", "animated": false }`, or null.
+
+Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badge adds `season` and `rank`.
+`member` adds `tier`.
+
+`user`, private view (`GET /v1/me`, verify, login, exchange)
+
+```json
+{
+  "id": "98aabc53-e2db-4236-b032-22842fd7556d",
+  "handle": "ada",
+  "display_name": "Ada",
+  "bio": "Night listener.",
+  "pronouns": "she/her",
+  "location": "Lugano",
+  "accent": "#FF8800",
+  "banner_color": "#102030",
+  "avatar": { "url": "/v1/media/pntw5k5qczr45bzcnt7cag5rohhp6ldd", "type": "image/gif", "animated": true },
+  "banner": null,
+  "background": null,
+  "theme": { "colors": ["#FF0066", "#3300FF"], "angle": 135 },
+  "card": { "opacity": 0.8, "blur": 12 },
+  "name_effect": "glow",
+  "avatar_ring": { "color": "#FF8800", "style": "solid" },
+  "status": { "emoji": "🎧", "text": "headphones on", "expires_at": null },
+  "showcase": [{ "kind": "album", "key": "h:album1", "title": "An album" }],
+  "anthem": { "key": "isrc:TEST00000001", "title": "A track", "duration_ms": 180000 },
+  "links": [{ "kind": "website", "url": "https://example.com/ada", "label": "Site" }],
+  "badges": [
+    { "id": "member", "tier": 2, "awarded_at": 1795769010413 },
+    { "id": "early_supporter", "awarded_at": 1795769010382 },
+    { "id": "season_podium", "season": "2026-10", "rank": 2, "awarded_at": 1793491200000 }
+  ],
+  "featured_badges": [{ "id": "season_podium", "season": "2026-10" }, { "id": "member" }],
+  "created_at": 1795769010369,
+  "views": 0,
+  "discord": null,
+  "email": "ada@example.com",
+  "email_verified": true,
+  "has_password": true,
+  "needs_handle_review": false,
+  "language": "en",
+  "privacy": {
+    "share_listening": "friends",
+    "private_until": null,
+    "friend_requests": "everyone",
+    "discoverable": true,
+    "show_playlists": true,
+    "leaderboard": true,
+    "show_views": true,
+    "show_discord": false
+  }
+}
+```
+
+`discord` is `{ "username": "..." }` when Discord is connected. `email` is null for an account created through
+Discord without a verified email.
+
+`GET /v1/me` wraps it:
+
+```json
+{
+  "user": { },
+  "counts": { "friends": 1, "friend_requests": 0, "playlists": 0, "unread_notifications": 3,
+              "media_bytes": 66, "media_allowance_bytes": 67108864, "views_today": 0 },
+  "handle_changes_left": 2
+}
+```
+
+`user`, public view (`GET /v1/users/:handle`): the same fields from `id` to `created_at`, then
+
+```json
+{
+  "views": 1,
+  "discord": null,
+  "relation": "friend",
+  "request_id": null
+}
+```
+
+`relation` is `self`, `friend`, `request_sent`, `request_received` or `none`. `request_id` is set for the two
+request relations. `views` is null when hidden, `discord` is null unless `show_discord` is on. The public view has
+no `email`, `language`, `privacy`, `has_password` or `needs_handle_review`.
+
+`friend` (in `friends`): a compact user plus `since`
+
+```json
+{ "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null,
+  "accent": "#FF8800", "since": 1795769010425 }
+```
+
+Friend request (in `incoming` and `outgoing`; `user` is the other person)
+
+```json
+{ "id": "440381ff-e37e-4e93-9cdf-cf711d68d62a",
+  "user": { "id": "da2c75f2-89bf-4d35-a506-18aa493b97f0", "handle": "cara", "display_name": "Cara", "avatar": null, "accent": null },
+  "created_at": 1795769010438 }
+```
+
+`playlist`
+
+```json
+{
+  "id": "d49e2ae7-05d2-49c0-80c1-7bbbeee0b7e2",
+  "name": "Morning",
+  "description": "To wake up",
+  "visibility": "public",
+  "collaborative": true,
+  "accent": null,
+  "cover": null,
+  "owner": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": "#FF8800" },
+  "item_count": 1,
+  "followers": 0,
+  "role": "owner",
+  "pinned": false,
+  "created_at": 1795769010442,
+  "updated_at": 1795769010445,
+  "collaborators": [
+    { "id": "b5fbc7c6-5ef9-4f43-b168-0076a1ea86f8", "handle": "ben", "display_name": "Ben", "avatar": null, "accent": null }
+  ]
+}
+```
+
+`playlist item` (also the shape of a room queue item)
+
+```json
+{
+  "id": "3djfryoc2ixsiuxcojmi",
+  "track": { "key": "isrc:TEST00000001", "title": "A track", "duration_ms": 180000 },
+  "added_by": "b5fbc7c6-5ef9-4f43-b168-0076a1ea86f8",
+  "added_at": 1795769010445
+}
+```
+
+`added_by` is a user id, or null when that account no longer exists.
+
+`activity entry`
+
+```json
+{
+  "user": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": "#FF8800" },
+  "track": { "key": "isrc:TEST00000002", "title": "Another track", "duration_ms": 180000 },
+  "playing": true,
+  "position_ms": 42000,
+  "context": { "kind": "playlist", "id": "d49e2ae7-05d2-49c0-80c1-7bbbeee0b7e2", "name": "Morning" },
+  "updated_at": 1795769010448
+}
+```
+
+`notification`
+
+```json
+{
+  "id": "dd78fe49-5836-4538-af2a-cac9ab0c05ba",
+  "kind": "playlist_invite",
+  "from": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": "#FF8800" },
+  "data": { "playlist_id": "d49e2ae7-05d2-49c0-80c1-7bbbeee0b7e2", "name": "Morning" },
+  "created_at": 1795769010444,
+  "read": false
+}
+```
+
+`from` is null for `badge` notifications.
+
+Leaderboard (`GET /v1/leaderboard`)
+
+```json
+{
+  "season": { "id": "2031-03", "starts_at": 1930089600000, "ends_at": 1932768000000, "final": false },
+  "entries": [
+    { "rank": 1, "user": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": null }, "seconds": 18000 }
+  ],
+  "me": { "rank": 4, "seconds": 3600 }
+}
+```
+
+Stats (`GET /v1/me/stats`)
+
+```json
+{
+  "total_seconds": 95,
+  "season": { "id": "2031-03", "seconds": 95, "counted_seconds": 95, "rank": 1 },
+  "streak_days": 0,
+  "best_streak_days": 0,
+  "days": [{ "day": "2031-02-09", "seconds": 0 }, { "day": "2031-03-10", "seconds": 95 }]
+}
+```
+
+Room `state` message
+
+```json
+{
+  "t": "state",
+  "rev": 4,
+  "server_time": 1795769017347,
+  "host_id": "e83c5244-86ab-4c78-a098-b662af946972",
+  "settings": { "guests_can_add": true, "guests_can_control": false },
+  "people": [
+    { "user_id": "e83c5244-86ab-4c78-a098-b662af946972", "handle": "ada", "display_name": "Ada",
+      "avatar": null, "accent": "#FF8800", "joined_at": 1795769017338 },
+    { "user_id": "0a0cc902-5967-410e-9849-9e04670bc030", "handle": "ben", "display_name": "Ben",
+      "avatar": null, "accent": null, "joined_at": 1795769017344 }
+  ],
+  "queue": [
+    { "id": "zznzslfa2oe6vskshedc",
+      "track": { "key": "isrc:TEST00000001", "title": "A track", "duration_ms": 180000 },
+      "added_by": "e83c5244-86ab-4c78-a098-b662af946972",
+      "added_at": 1795769017347 }
+  ],
+  "current": { "item_id": "zznzslfa2oe6vskshedc", "position_ms": 0, "at": 1795769017347, "playing": true }
+}
+```
+
+`people` is ordered from who has been there longest. `current` is null when nothing was started.

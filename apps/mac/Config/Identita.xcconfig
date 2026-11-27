@@ -1,0 +1,17 @@
+// Generato da Scripts/applica-marchio.sh a partire da marchio.json. Non modificare a mano.
+APP_NOME = Solco
+APP_ID = com.carpa.solco
+APP_SCHEMA = solco
+APP_VERSIONE = 0.1.0
+APP_BUILD = 1
+
+PRODUCT_NAME = $(APP_NOME)
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_ID)
+MARKETING_VERSION = $(APP_VERSIONE)
+CURRENT_PROJECT_VERSION = $(APP_BUILD)
+
+// Firma: di serie quella di sviluppo. Chi compila con un altro certificato (o senza) crea Config/Local.xcconfig.
+APP_FIRMA = Apple Development
+APP_TEAM = 2RLZS256X6
+DEVELOPMENT_TEAM = $(APP_TEAM)
+#include? "Local.xcconfig"

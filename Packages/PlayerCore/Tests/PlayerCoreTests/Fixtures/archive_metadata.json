@@ -1,0 +1,101 @@
+{
+ "created": 1795766372,
+ "d1": "ia000000.us.archive.org",
+ "dir": "/0/items/freihoch2_2017-05-21_PodcastSpezial",
+ "files": [
+  {
+   "name": "__ia_thumb.jpg",
+   "source": "original",
+   "mtime": "1537393606",
+   "size": "18614",
+   "format": "Item Tile",
+   "rotation": "0"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial.flac",
+   "source": "original",
+   "mtime": "1495401342",
+   "size": "384105637",
+   "format": "Flac",
+   "length": "3719.51",
+   "title": "freihoch2 Podcast Spezial",
+   "artist": "DJ Robb",
+   "album": "freihoch2 - Das Magazin fuer freie Musik in 2 freien Radios",
+   "genre": "Electronic",
+   "year": "2017",
+   "external-identifier": "urn:acoustid:367cb373-b31d-473f-bdb5-51ae84a3d361",
+   "creator": "DJ Robb",
+   "track": "01",
+   "height": "0",
+   "width": "0"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial.mp3",
+   "source": "derivative",
+   "creator": "DJ Robb",
+   "title": "freihoch2 Podcast Spezial",
+   "album": "freihoch2 - Das Magazin fuer freie Musik in 2 freien Radios",
+   "genre": "Electronic",
+   "bitrate": "200",
+   "length": "61:59",
+   "format": "VBR MP3",
+   "original": "freihoch2_2017-05-21_PodcastSpezial.flac",
+   "mtime": "1495402380",
+   "size": "93049856",
+   "height": "0",
+   "width": "0"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial.ogg",
+   "source": "derivative",
+   "format": "Ogg Vorbis",
+   "original": "freihoch2_2017-05-21_PodcastSpezial.flac",
+   "mtime": "1495402546",
+   "size": "44429322",
+   "length": "3719.51",
+   "height": "0",
+   "width": "0"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial.png",
+   "source": "derivative",
+   "format": "PNG",
+   "original": "freihoch2_2017-05-21_PodcastSpezial.flac",
+   "mtime": "1495402648",
+   "size": "6523"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial_files.xml",
+   "source": "metadata",
+   "format": "Metadata",
+   "summation": "md5"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial_meta.sqlite",
+   "source": "original",
+   "mtime": "1495401364",
+   "size": "11264",
+   "format": "Metadata"
+  },
+  {
+   "name": "freihoch2_2017-05-21_PodcastSpezial_meta.xml",
+   "source": "metadata",
+   "mtime": "1788715104",
+   "size": "3746",
+   "format": "Metadata"
+  }
+ ],
+ "files_count": 25,
+ "metadata": {
+  "identifier": "freihoch2_2017-05-21_PodcastSpezial",
+  "mediatype": "audio",
+  "collection": [
+   "freihoch2",
+   "netlabels"
+  ],
+  "creator": "DJ Robb",
+  "date": "2017-05-21",
+  "title": "frei² 2017-05-21: Podcast Spezial"
+ },
+ "server": "ia000000.us.archive.org"
+}

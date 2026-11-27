@@ -1,0 +1,40 @@
+{
+ "id": 3135556,
+ "readable": true,
+ "title": "Harder, Better, Faster, Stronger",
+ "title_short": "Harder, Better, Faster, Stronger",
+ "title_version": "",
+ "isrc": "GBDUW0000059",
+ "link": "https://www.deezer.com/track/3135556",
+ "duration": 226,
+ "track_position": 4,
+ "disk_number": 1,
+ "rank": 810329,
+ "release_date": "2001-03-12",
+ "explicit_lyrics": false,
+ "bpm": 0,
+ "gain": -12.4,
+ "contributors": [
+  {
+   "id": 27,
+   "name": "Daft Punk",
+   "link": "https://www.deezer.com/artist/27",
+   "type": "artist",
+   "role": "Main"
+  }
+ ],
+ "artist": {
+  "id": 27,
+  "name": "Daft Punk",
+  "link": "https://www.deezer.com/artist/27",
+  "type": "artist"
+ },
+ "album": {
+  "id": 302127,
+  "title": "Discovery",
+  "link": "https://www.deezer.com/album/302127",
+  "release_date": "2001-03-07",
+  "type": "album"
+ },
+ "type": "track"
+}

@@ -1,0 +1,14 @@
+#EXTM3U
+#PLAYLIST:Late Night
+#EXTINF:369,Daft Punk - Get Lucky
+/Users/someone/Music/Daft Punk/Get Lucky.mp3
+#EXTINF:-1 tvg-id="x" group-title="a,b",Massive Attack - Teardrop
+https://example.com/stream.mp3
+#EXTALB:Dummy
+#EXTART:Portishead
+#EXTINF:305,Glory Box
+C:\Music\Portishead\Glory Box.flac
+/Users/someone/Music/03 Radiohead - Nude.mp3
+https://example.com/radio
+#EXTINF:240.5,Björk - Jóga
+jóga.mp3

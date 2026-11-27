@@ -1,0 +1,49 @@
+import Foundation
+import PlayerModels
+
+/// Dati di prova per vedere l'interfaccia piena finché account e amici veri non sono collegati:
+/// le classifiche del catalogo per copertine e titoli, persone inventate per il resto.
+/// Da togliere quando ogni pagina legge dai servizi veri.
+@MainActor
+enum Dimostrazione {
+    static func carica(in app: AppModel) async {
+        // Copertine e titoli vengono dalle classifiche del catalogo vero.
+        let classifiche = try? await app.nucleo.catalogo.charts()
+        let tracce = classifiche?.tracks ?? []
+        let album = classifiche?.albums ?? []
+
+        app.perTe = tracce
+        app.riprendi = Array(album.prefix(6))
+        app.playlist = zip(["notti in tangenziale", "buonumore", "da corsa", "rap ita", "chitarre", "piano piano", "compiti", "estate 26"], album.dropFirst(2))
+            .map { PlaylistBreve(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }
+        // Persone, profilo e amici vengono dal mondo di prova, che riusa le stesse classifiche.
+        MondoProva.comune.usa(brani: tracce, album: album)
+        app.amici = (try? await app.servizi.sociale.amiciInAscolto()) ?? []
+        app.profilo = try? await app.servizi.sociale.profilo(handle: nil)
+    }
+
+    /// Versi inventati, con il tempo di ogni parola stimato dalle sillabe: solo per provare il movimento.
+    static func versi() -> [RigaATempo] {
+        let testo = ["Scendo piano lungo il viale", "le finestre accese a metà", "ogni passo tiene il tempo", "di una radio che non sa",
+                     "Resta ancora un altro giro", "finché il disco non si ferma", "c'è una luce sopra il mare", "che somiglia a casa mia",
+                     "Scendo piano, non mi volto", "la città respira piano"]
+        var orologio = 1.2
+        var righe: [RigaATempo] = []
+        for (posto, verso) in testo.enumerated() {
+            let parole = verso.split(separator: " ").map(String.init)
+            let pesi = parole.map { parola in max(1, Double(parola.lowercased().filter { "aeiouàèéìòù".contains($0) }.count)) }
+            let totale = pesi.reduce(0, +)
+            let durata = min(3.4, totale * 0.27 + 0.3)
+            var t = orologio
+            var a: [ParolaATempo] = []
+            for (parola, peso) in zip(parole, pesi) {
+                let d = durata * peso / totale
+                a.append(ParolaATempo(testo: parola, inizio: t, fine: t + d))
+                t += d
+            }
+            righe.append(RigaATempo(id: posto, inizio: orologio, fine: t, parole: a))
+            orologio = t + (posto % 4 == 3 ? 1.5 : 0.5)
+        }
+        return righe
+    }
+}

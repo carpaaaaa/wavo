@@ -1,0 +1,100 @@
+{
+ "data": [
+  {
+   "id": "95wro",
+   "track_id": 370899,
+   "title": "Stars In The Sky - Lofi Beats",
+   "duration": 71,
+   "genre": "Hip-Hop/Rap",
+   "isrc": null,
+   "artwork": {
+    "150x150": "https://v.monophonic.digital/content/QmVqupGHZuhjxAgePsiZYyRFkvPUMrzsHMkDVaaGrGUzDK/150x150.jpg",
+    "480x480": "https://v.monophonic.digital/content/QmVqupGHZuhjxAgePsiZYyRFkvPUMrzsHMkDVaaGrGUzDK/480x480.jpg",
+    "1000x1000": "https://v.monophonic.digital/content/QmVqupGHZuhjxAgePsiZYyRFkvPUMrzsHMkDVaaGrGUzDK/1000x1000.jpg",
+    "mirrors": [
+     "https://creatornode.audius.co",
+     "https://audius-creator-11.theblueprint.xyz",
+     "https://audius-content-11.figment.io"
+    ]
+   },
+   "is_streamable": false,
+   "is_available": true,
+   "is_delete": false,
+   "is_stream_gated": false,
+   "release_date": "2021-04-20T08:00:10Z",
+   "permalink": "/Lofibeat/stars-in-the-sky-lofi-beats-370899",
+   "play_count": 53132,
+   "user": {
+    "id": "qEBZP",
+    "name": "Lofi Beats",
+    "handle": "Lofibeat",
+    "is_verified": false,
+    "is_deactivated": true
+   }
+  },
+  {
+   "id": "YmJWK",
+   "track_id": 1031544,
+   "title": "kirbytape mix vol. 13 - lofi house edition",
+   "duration": 1690,
+   "genre": "Electronic",
+   "isrc": null,
+   "artwork": {
+    "150x150": "https://val006.open-audio-validator.com/content/QmPHYjy9G8XDH6izXRJeBU7zD3NEeyuh6vap2cATvkisfu/150x150.jpg",
+    "480x480": "https://val006.open-audio-validator.com/content/QmPHYjy9G8XDH6izXRJeBU7zD3NEeyuh6vap2cATvkisfu/480x480.jpg",
+    "1000x1000": "https://val006.open-audio-validator.com/content/QmPHYjy9G8XDH6izXRJeBU7zD3NEeyuh6vap2cATvkisfu/1000x1000.jpg",
+    "mirrors": [
+     "https://audius-creator-5.theblueprint.xyz",
+     "https://v.monophonic.digital",
+     "https://audius-03.staked.cloud"
+    ]
+   },
+   "is_streamable": true,
+   "is_available": true,
+   "is_delete": false,
+   "is_stream_gated": false,
+   "release_date": "2022-06-06T12:00:00Z",
+   "permalink": "/omgkirbyDAO/kirbytape-mix-vol-13-lofi-house-edition",
+   "play_count": 23127,
+   "user": {
+    "id": "QN9QR",
+    "name": "omgkirby",
+    "handle": "omgkirbyDAO",
+    "is_verified": false,
+    "is_deactivated": false
+   }
+  },
+  {
+   "id": "ng9rl",
+   "track_id": 14815,
+   "title": "lofi type beat",
+   "duration": 334,
+   "genre": "Hip-Hop/Rap",
+   "isrc": null,
+   "artwork": {
+    "150x150": "https://v.monophonic.digital/content/QmVFPdCt5kmR5yhauPAWQdT71FNdYcYJbrvpmqFLLhhRnS/150x150.jpg",
+    "480x480": "https://v.monophonic.digital/content/QmVFPdCt5kmR5yhauPAWQdT71FNdYcYJbrvpmqFLLhhRnS/480x480.jpg",
+    "1000x1000": "https://v.monophonic.digital/content/QmVFPdCt5kmR5yhauPAWQdT71FNdYcYJbrvpmqFLLhhRnS/1000x1000.jpg",
+    "mirrors": [
+     "https://val019.open-audio-validator.com",
+     "https://audius-nodes.com",
+     "https://audius-03.staked.cloud"
+    ]
+   },
+   "is_streamable": true,
+   "is_available": true,
+   "is_delete": false,
+   "is_stream_gated": false,
+   "release_date": "2019-10-07T05:03:00Z",
+   "permalink": "/bsdu/lofi-type-beat-14815",
+   "play_count": 69387,
+   "user": {
+    "id": "nd96J",
+    "name": "[bsdu]",
+    "handle": "bsdu",
+    "is_verified": false,
+    "is_deactivated": false
+   }
+  }
+ ]
+}

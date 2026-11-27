@@ -1,0 +1,6 @@
+[
+  {"title": "Get Lucky", "artist": "Daft Punk", "album": "Random Access Memories", "duration_ms": 369626, "isrc": "USQX91300108"},
+  {"title": "Teardrop", "artist": "Massive Attack"},
+  {"artist": "Nobody"},
+  {"title": "Nude", "artists": ["Radiohead"], "duration": 255, "added_at": "2024-02-03T10:00:00Z"}
+]

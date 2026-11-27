@@ -1,0 +1,14 @@
+{
+  "name": "player-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'test/*.test.mjs'",
+    "setup": "wrangler d1 execute DB --local --persist-to .wrangler/state --file schema.sql",
+    "dev": "wrangler dev --local --port 8787 --ip 127.0.0.1 --persist-to .wrangler/state --var DEV_RETURN_CODES:1"
+  },
+  "devDependencies": {
+    "miniflare": "^5.20261019.1-beta",
+    "wrangler": "^4.151.1"
+  }
+}
