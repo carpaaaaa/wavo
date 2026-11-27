@@ -235,9 +235,11 @@ internal sealed class ProgressiveDownload : IDisposable
         cancel.Cancel();
     }
 
-    private sealed class Reader(ProgressiveDownload owner) : Stream
+    private sealed class Reader(ProgressiveDownload owner) : Stream, IFlussoCheCresce
     {
         private long position;
+
+        public bool Completo => owner.Completed && owner.Error is null;
 
         public override bool CanRead => true;
         public override bool CanSeek => true;

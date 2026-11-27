@@ -62,7 +62,11 @@ public static class Normalize
         foreach (var c in scomposto)
         {
             var cat = CharUnicodeInfo.GetUnicodeCategory(c);
-            if (cat is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark) continue;
+            // i segni del kana sonoro («が») non sono accenti per Foundation: restano
+            var segnoKana = c is '゙' or '゚';
+            if (!segnoKana && cat is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark) continue;
+            // come il confronto senza maiuscole di Foundation: la «ß» vale «ss»
+            if (c is 'ß' or 'ẞ') { sb.Append("ss"); continue; }
             sb.Append(c);
         }
         return sb.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();

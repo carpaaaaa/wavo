@@ -96,6 +96,13 @@ public static class Tema
             ["Segnaposto"] = new SolidColorBrush(scuro ? Colore(0xD3D3D3) : Colore(0x3A3A39)),
             // la pista dell'interruttore spento e del cursore, come i controlli piccoli del Mac
             ["Interruttore"] = new SolidColorBrush(scuro ? Colore(0xFFFFFF, 0.12) : Colore(0x000000, 0.11)),
+            // i veli d'inchiostro (`Tema.inchiostro.opacity(…)` del Mac): sul fondo e sulle schede colorate dei profili
+            ["Velo4"] = new SolidColorBrush(Colore(Scegli(Inchiostro), 0.04)),
+            ["Velo8"] = new SolidColorBrush(Colore(Scegli(Inchiostro), 0.08)),
+            ["Velo10"] = new SolidColorBrush(Colore(Scegli(Inchiostro), 0.10)),
+            // il piano velato della colonna della finestra dei badge, il fondo velato sopra le immagini
+            ["PianoVelato"] = new SolidColorBrush(Colore(Scegli(Piano), 0.45)),
+            ["FondoVelato"] = new SolidColorBrush(Colore(Scegli(Fondo), 0.6)),
             // l'accento per testi e linee: lo riscrive `Aspetto` quando cambia
             ["AccentoTesto"] = new SolidColorBrush(Colore(AccentoBase)),
         };

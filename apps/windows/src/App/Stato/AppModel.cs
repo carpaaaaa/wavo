@@ -1,4 +1,6 @@
-// Traduzione di apps/mac/Sources/App/Stato/AppModel.swift (senza i motori, che arrivano col porto dei pacchetti).
+// Traduzione di apps/mac/Sources/App/Stato/AppModel.swift.
+using PlayerAudio;
+using PlayerDSP;
 using PlayerModels;
 
 namespace App.Stato;
@@ -74,25 +76,186 @@ public sealed class AppModel : Osservabile
     public Pannello? Pannello { get => pannello; set => Imposta(ref pannello, value); }
     public Domanda? Domanda { get => domanda; set => Imposta(ref domanda, value); }
 
-    public Servizi Servizi { get; set; }
+    Servizi servizi;
+    /// <summary>
+    /// I servizi in uso. Cambiano tutti insieme (i dati di prova al posto del server, per esempio) e lo si dice: chi li
+    /// ascolta riprende quelli nuovi. L'app vera li mette prima di aprire la finestra (<see cref="Accendi"/>).
+    /// </summary>
+    public Servizi Servizi { get => servizi; set { if (Imposta(ref servizi, value)) Avvisa(nameof(ServerInUso)); } }
     public Rete Rete { get; }
     public Lettore Lettore { get; } = new();
     public Aspetto Aspetto { get; } = new();
     public Suono Suono { get; } = new();
+    /// <summary>
+    /// Cosa si è ascoltato su questo computer, per i consigli e per non rimettere le stesse canzoni. Nelle prove sta
+    /// solo in memoria; <see cref="Accendi"/> gli dà la cartella dei dati.
+    /// </summary>
     public Cronologia Cronologia { get; } = new();
     /// <summary>Le sezioni della Home.</summary>
     public Scoperta Scoperta { get; } = new();
     public Scaffale Scaffale { get; }
+    /// <summary>Catalogo, testi e sorgenti veri: ci sono solo dopo <see cref="Accendi"/>.</summary>
+    public Nucleo? Nucleo { get; private set; }
+    /// <summary>Quello che il sistema sa di cosa suona (controlli multimediali, barra delle applicazioni).</summary>
+    public RiproduzioneDiSistema? Sistema { get; private set; }
+    /// <summary>Chi altro vuole sapere cosa suona, oltre a Discord: il server (amici e tempo d'ascolto per la classifica).</summary>
+    public Action<Track?, double, double, bool>? RaccontaAlServer { get; set; }
+    /// <summary>Vero dopo <see cref="Accendi"/>: motori, catalogo e testi veri.</summary>
+    public bool Acceso { get; private set; }
+    /// <summary>La finestra principale (HWND su Windows), quando c'è: serve all'accesso al sito, sopra di lei.</summary>
+    IntPtr maniglia;
 
+    /// <summary>
+    /// Il server, quando l'app lo usa (nullo col mondo di prova, anche dopo «Use demo data»). Per la pagina d'accesso:
+    /// <c>Stato</c> (la riga «Can't reach the server»), <c>Controlla()</c> («Try again»), <c>UsaDatiDiProva()</c>,
+    /// <c>AvvisoAccesso</c>, e il codice del server locale in <c>Account.CodiceDiProva</c> («Use the local code»).
+    /// Si ascoltano <see cref="Server"/> e il suo <c>Account</c>; quando cambia, cambia anche questo valore.
+    /// </summary>
+    public Server? ServerInUso => Acceso && Server.Scelto && Server.Comune.InUso ? Server.Comune : null;
+
+    /// <summary>
+    /// Il mondo di prova, col tempo per finta e senza motori: è quello che vedono le prove e gli scatti. L'app vera
+    /// chiama poi <see cref="Accendi"/>.
+    /// </summary>
     public AppModel(Rete? rete = null, Servizi? servizi = null)
     {
         Rete = rete ?? new Rete();
-        Servizi = servizi ?? ServiziProva.DiProva(Rete);
+        this.servizi = servizi ?? ServiziProva.DiProva(Rete);
         Scaffale = new Scaffale(this);
-        // finché non c'è il testo vero (PlayerCore): versi inventati con i tempi delle parole, per vedere il movimento
-        Lettore.CaricaTesto = brano => Task.FromResult<(IReadOnlyList<RigaATempo>, string?)>((Dimostrazione.Versi(), null));
-        // il lettore web (PlayerWeb) non c'è ancora: le versioni sono quelle di prova del Mac
+        // versi inventati con i tempi delle parole, per vedere il movimento; le versioni sono quelle di prova del Mac
+        Lettore.CaricaTesto = (_, _) => Task.FromResult(new TestoCaricato(Dimostrazione.Versi(), null, true));
         Lettore.TrovaVersioni = _ => Task.FromResult<IReadOnlyList<VersioneWeb>?>(Dimostrazione.Versioni);
+        Lettore.HaSuonato = brano =>
+        {
+            // di chi è la cronologia lo decide l'account di adesso, non l'ultima volta che si è aperta la Home
+            Cronologia.Usa(Servizi.Account.Account?.Id);
+            Cronologia.Registra(brano);
+        };
+        Lettore.GiaAscoltate = () => Cronologia.Recenti();
+    }
+
+    /// <summary>
+    /// Mette i pezzi veri al posto di quelli di prova: catalogo, scoperta, testi, sorgenti e motori, la cronologia e le
+    /// preferenze su disco, Discord e, salvo <c>DATI_PROVA=1</c>, il server. Lo chiama solo l'app che parte davvero (mai
+    /// le prove), dal filo dell'interfaccia, prima di aprire la finestra: le pagine trovano già i servizi veri. Dopo,
+    /// con la finestra aperta, <see cref="CollegaFinestra"/>.
+    /// </summary>
+    public void Accendi()
+    {
+        if (Acceso) return;
+        Acceso = true;
+        var cartella = global::App.Stato.Nucleo.Cartella();
+        Preferenze.Usa(Path.Combine(cartella, "impostazioni.json"));
+        // le scelte che restano: tema, accento, effetti dei profili (l'indirizzo del server lo legge il Server)
+        Aspetto.Ricorda();
+        Design.Movimenti.Riduci = Preferenze.Vero("riduciEffettiProfili") ?? false;
+        Cronologia.UsaCartella(cartella);
+        var nucleo = Nucleo = new Nucleo(cartella: cartella);
+
+        Lettore.CaricaTesto = (brano, durata) => nucleo.Righe(brano, durata);
+        // il tempo del testo: la correzione fatta a mano per ogni brano e il ritardo dell'uscita audio
+        Lettore.LeggiScarto = brano => nucleo.Scarti.UserOffsetMs(brano.Key);
+        Lettore.SalvaScarto = (brano, ms) => nucleo.Scarti.SetUserOffsetMs(ms, brano.Key);
+        var latenze = new LatenzeUscita(cartella);
+        Lettore.RitardoUscita = () => Lettore.RitardoMotore + latenze.Secondi();
+        // il catalogo è quello vero; le persone si cercano dove stanno gli account
+        Servizi.Catalogo = new CatalogoVero(nucleo.Catalogo) { CercaPersone = testo => Servizi.Sociale.CercaPersone(testo) };
+        Servizi.Scoperta = new ScopertaVera(nucleo.Catalogo, nucleo.Consigli);
+        // la riproduzione automatica: quando la coda sta finendo il lettore chiede altri brani, scelti sui gusti e su
+        // quello che suona, mai una canzone già sentita. La cronologia resta qui.
+        Cronologia.TrovaGeneri = id => nucleo.Consigli.GenresOfAlbumAsync(id);
+        Lettore.TrovaAltri = (dopo, evitando, recenti, quanti) =>
+        {
+            var gusti = Taste.TopArtists(Cronologia.Ascolti, limit: 6).Select(w => w.Artist).ToList();
+            return nucleo.Consigli.MoreAsync(dopo, evitando, quanti, gusti, recenti);
+        };
+        // le sorgenti vere stanno nel lettore; l'importazione resta quella di prova finché PlayerImport non c'è
+        Servizi.Impostazioni = new ImpostazioniVere(Lettore, Servizi.Impostazioni);
+        Lettore.Cartella = Path.Combine(cartella, "Sorgenti");
+        Directory.CreateDirectory(Lettore.Cartella);
+        Lettore.SorgentiAperte = nucleo.SorgentiAperte;
+        // dissolvenza, album senza pause, volume uniforme ed equalizzatore passano dal pannello Suono ai motori
+        Lettore.Regolazioni = () => new RegolazioniWeb(Suono.Dissolvenza, Suono.AlbumSenzaPause, Bersaglio(Suono.Volume),
+            ImpostazioniVere.BloccaPubblicita, Suono.Equalizzatore, Suono.Guadagni);
+        var curveSalvate = CurveSalvate();
+        Lettore.RegolazioniFile = () => new AudioSettings(
+            eq: new EQSettings(Suono.Equalizzatore, Suono.Guadagni.Select(g => (float)g)),
+            normalization: Suono.Volume switch
+            {
+                VolumeUniforme.No => NormalizationTarget.Off, VolumeUniforme.Basso => NormalizationTarget.Quiet,
+                VolumeUniforme.Alto => NormalizationTarget.Loud, _ => NormalizationTarget.Normal,
+            },
+            crossfadeSeconds: Suono.Dissolvenza, smartCrossfade: Suono.AlbumSenzaPause, rememberEQPerDevice: Suono.RicordaPerUscita,
+            // le curve ricordate per ogni uscita restano anche quando il pannello cambia (sul Mac si perdevano)
+            deviceEQ: Lettore.CurvePerUscita ?? curveSalvate);
+#if WINDOWS
+        if (OperatingSystem.IsWindows())
+            Lettore.CreaMotoreWeb = regolazioni => new MotoreWebVero(Lettore.Cartella!, Path.Combine(cartella, "WebView2"), regolazioni, Lettore.InSilenzio, () => maniglia);
+#endif
+        Lettore.TrovaVersioni = null;
+        Lettore.PerFinta = false;
+        Lettore.Continua = Preferenze.Vero("continuaConSimili") ?? true;
+        Suono.PropertyChanged += (_, _) => AggiornaSuono();
+
+        PresenzaDiscord.Comune.Avvia();
+        Lettore.Racconta = (brano, posizione, durata, suona) =>
+        {
+            Sistema?.Racconta(brano, posizione, durata, suona);
+            PresenzaDiscord.Comune.Aggiorna(brano, posizione, durata, suona);
+            RaccontaAlServer?.Invoke(brano, posizione, durata, suona);
+        };
+        // account, amici, libreria e jam dal server, salvo con DATI_PROVA=1: lì restano i dati di prova
+        if (Server.Scelto)
+        {
+            Server.Comune.Collega(this);
+            Server.Comune.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Server.InUso)) Avvisa(nameof(ServerInUso)); };
+        }
+        RaccontaAlServer = Server.Comune.Racconta;
+        Avvisa(nameof(Servizi));
+        Avvisa(nameof(ServerInUso));
+    }
+
+    /// <summary>
+    /// La finestra principale è aperta: i controlli di sistema (controlli multimediali, tasti nella barra delle
+    /// applicazioni) si legano a lei, e poco dopo si scalda il lettore web.
+    /// </summary>
+    /// <param name="finestra">La finestra principale (HWND su Windows).</param>
+    public void CollegaFinestra(IntPtr finestra)
+    {
+        if (!Acceso || Sistema is not null) return;
+        maniglia = finestra;
+        Sistema = new RiproduzioneDiSistema(Lettore, finestra);
+        // il lettore web si scalda poco dopo l'avvio, quando la finestra c'è già
+        _ = Scalda();
+    }
+
+    async Task Scalda()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Lettore.PreparaMotore();
+    }
+
+    static double? Bersaglio(VolumeUniforme volume) => volume switch
+    {
+        VolumeUniforme.No => null, VolumeUniforme.Basso => -19, VolumeUniforme.Alto => -11, _ => -14,
+    };
+
+    /// <summary>Porta le regolazioni del pannello Suono ai due motori, e ricorda le curve per ogni uscita.</summary>
+    public void AggiornaSuono()
+    {
+        Lettore.AggiornaRegolazioni();
+        if (Lettore.CurvePerUscita is { Count: > 0 } curve)
+        {
+            try { Preferenze.Imposta("eqPerUscita", System.Text.Json.JsonSerializer.Serialize(curve, PlayerModels.Json.Options)); }
+            catch (Exception) { }
+        }
+    }
+
+    static IReadOnlyDictionary<string, EQSettings>? CurveSalvate()
+    {
+        if (Preferenze.Testo("eqPerUscita") is not { } testo) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, EQSettings>>(testo, PlayerModels.Json.Options); }
+        catch (Exception) { return null; }
     }
 
     public void Vai(Pagina nuova)

@@ -20,5 +20,6 @@
     <Project Path="tests/PlayerWeb.Tests/PlayerWeb.Tests.csproj" />
     <Project Path="tests/PlayerWindows.Tests/PlayerWindows.Tests.csproj" />
     <Project Path="tests/App.Tests/App.Tests.csproj" />
+    <Project Path="tests/Spec.Tests/Spec.Tests.csproj" />
   </Folder>
 </Solution>

@@ -18,8 +18,27 @@ public sealed class Aspetto : Osservabile
     uint accentoHex = Tema.AccentoBase;
     Modo modo = Modo.Sistema;
 
-    public uint AccentoHex { get => accentoHex; set { if (Imposta(ref accentoHex, value)) Applica(); } }
-    public Modo ModoTema { get => modo; set { if (Imposta(ref modo, value)) Applica(); } }
+    public uint AccentoHex
+    {
+        get => accentoHex;
+        set { if (Imposta(ref accentoHex, value)) { if (ricorda) Preferenze.Imposta("accento", $"{value & 0xFFFFFF:X6}"); Applica(); } }
+    }
+    public Modo ModoTema
+    {
+        get => modo;
+        set { if (Imposta(ref modo, value)) { if (ricorda) Preferenze.Imposta("tema", value.ToString()); Applica(); } }
+    }
+
+    /// <summary>Falso finché l'app non parte davvero: le prove cambiano tema e accento senza scriverli da nessuna parte.</summary>
+    bool ricorda;
+
+    /// <summary>All'avvio dell'app vera: il tema e l'accento scelti l'ultima volta, e da adesso si ricordano.</summary>
+    public void Ricorda()
+    {
+        if (Preferenze.Testo("accento") is { } testo && uint.TryParse(testo, System.Globalization.NumberStyles.HexNumber, null, out var hex)) AccentoHex = hex;
+        if (Enum.TryParse<Modo>(Preferenze.Testo("tema"), out var salvato)) ModoTema = salvato;
+        ricorda = true;
+    }
 
     public Color Accento => Tema.Colore(AccentoHex);
     /// <summary>Il testo sopra l'accento pieno: bianco sul rosso di base, scuro se chi usa l'app sceglie un accento tenue.</summary>

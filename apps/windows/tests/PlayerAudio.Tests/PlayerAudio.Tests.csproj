@@ -1,9 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>PlayerAudio.Tests</RootNamespace>
-
+  </PropertyGroup>
+  <!-- Su Windows le prove girano anche sul bersaglio Windows, dove decodifica Media Foundation. Dal Mac quel giro si
+       compila soltanto, con -p:ProveWindows=true. -->
+  <PropertyGroup Condition="'$(OS)' == 'Windows_NT' or '$(ProveWindows)' == 'true'">
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net10.0;$(WindowsTfm)</TargetFrameworks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == '$(WindowsTfm)'">
+    <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/PlayerAudio/PlayerAudio.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Un secondo di tono a 1 kHz, -20 dBFS, in Ogg Vorbis (fatto una volta con ffmpeg, vedi OggTests). -->
+    <None Include="Risorse/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

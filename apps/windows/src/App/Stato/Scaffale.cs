@@ -79,6 +79,29 @@ public sealed class Scaffale(AppModel app) : Osservabile
         });
     }
 
+    /// <summary>
+    /// Porta nella libreria i cuori che il lettore conosce e la libreria no (o il contrario). Sul Mac la pagina della
+    /// libreria lo chiama quando cambiano i cuori del lettore; qui i cuori passano già da <see cref="AlternaPreferito"/>.
+    /// </summary>
+    public async Task AllineaPreferiti()
+    {
+        // prima che il lettore conosca i cuori della libreria non c'è niente da confrontare
+        await Prepara();
+        IReadOnlyList<Track> amati;
+        try { amati = await app.Servizi.Libreria.Preferiti(); } catch (Exception) { return; }
+        var chiavi = app.Lettore.Preferiti.ToHashSet();
+        var cambiato = false;
+        foreach (var brano in amati.Where(b => !chiavi.Contains(b.Key)))
+        {
+            try { await app.Servizi.Libreria.ImpostaPreferito(false, brano); cambiato = true; } catch (Exception) { }
+        }
+        if (app.Lettore.Corrente is { } corrente && chiavi.Contains(corrente.Key) && !amati.Any(b => b.Key == corrente.Key))
+        {
+            try { await app.Servizi.Libreria.ImpostaPreferito(true, corrente); cambiato = true; } catch (Exception) { }
+        }
+        if (cambiato) Cuori++;
+    }
+
     public void Aggiungi(IReadOnlyList<Track> brani, string id) => Lavori.Avvia(async () =>
     {
         await app.Servizi.Libreria.Aggiungi(brani, id);

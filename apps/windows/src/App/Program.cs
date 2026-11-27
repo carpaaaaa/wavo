@@ -7,7 +7,17 @@ namespace App;
 public static class Program
 {
     [STAThread]
-    public static void Main(string[] args) => Configura(AppBuilder.Configure<App>()).UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+#if WINDOWS
+        // un'identità sola per la barra delle applicazioni e per i controlli multimediali, prima di ogni finestra
+        if (OperatingSystem.IsWindows())
+        {
+            try { PlayerWindows.AppIdentity.SetAppUserModelId(Marchio.Identificativo); } catch (Exception) { }
+        }
+#endif
+        Configura(AppBuilder.Configure<App>()).UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    }
 
     /// <summary>Quello che serve all'app e alle prove: i caratteri inclusi.</summary>
     public static AppBuilder Configura(AppBuilder costruttore) => costruttore.ConfigureFonts(caratteri =>

@@ -3,9 +3,11 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.Controls;
 using App.Design;
 using App.Stato;
 using App.Viste;
+using Genre = PlayerCore.Genre;
 
 namespace App.Tests;
 
@@ -21,9 +23,11 @@ public class Scatti
     static readonly DateTimeOffset Fermo = new(2026, 11, 27, 21, 0, 0, TimeSpan.FromHours(1));
 
     /// <summary>Prepara una finestra come la prepara <c>Scatto.esegui</c> del Mac, e la porta alla vista chiesta.</summary>
-    public static (Finestra Finestra, AppModel App) Prepara(string vista, bool scuro)
+    public static (Finestra Finestra, AppModel App) Prepara(string vista, bool scuro, Func<AppModel, Task>? variante = null)
     {
         Barre.Orologio = () => 1.3;
+        // i movimenti dei profili fermi, nella posa di riposo: come il Mac a fine movimento
+        Movimenti.Accesi = false;
         VistaHome.Ora = () => Fermo.DateTime;
         var app = new AppModel(new Rete(new HttpClient(new Registrazioni())));
         app.Lettore.Adesso = () => Fermo;
@@ -34,6 +38,7 @@ public class Scatti
         Aspetta(() => Dimostrazione.Carica(app));
         if (app.PerTe.Count > 0) app.Lettore.Suona(app.PerTe[0], app.PerTe);
         app.Lettore.Cerca(4.6);
+        if (variante is not null) Aspetta(() => variante(app));
         var parti = vista.Split(':', 2);
         var argomento = parti.Length > 1 ? parti[1] : "";
         switch (parti[0])
@@ -45,6 +50,16 @@ public class Scatti
                 break;
             case "cerca": app.Ricerca = argomento; app.Vai(Pagina.Cerca); break;
             case "libreria": app.Vai(Pagina.Libreria); break;
+            case "profilo": app.Vai(Pagina.Profilo); break;
+            case "amici": app.Vai(Pagina.Amici); break;
+            case "impostazioni": app.Vai(Pagina.Impostazioni); break;
+            case "sceltaHandle":
+                // la pagina del primo @nome, come la vede chi è appena entrato con Google o Discord
+                if (app.Servizi.Account is ProvaAccount prova && prova.Account is { } conto)
+                    prova.Account = conto with { ScegliHandle = true, Handle = "user_k3m9x2qp7a4b" };
+                break;
+            case "classifica": app.Vai(Pagina.Classifica); break;
+            case "persona": app.Vai(Pagina.Persona(argomento)); break;
             case "playlist": app.Vai(Pagina.Playlist(argomento)); break;
             case "album": app.Vai(Pagina.Album(argomento)); break;
             case "artista": app.Vai(Pagina.Artista(argomento)); break;
@@ -57,6 +72,37 @@ public class Scatti
                 if (argomento == "versioni") app.Lettore.ProvaAnteprima();
                 break;
         }
+        Aspetta();
+        return (finestra, app);
+    }
+
+    /// <summary>
+    /// Un foglio disegnato da solo al centro, come <c>SCATTO_VISTA=foglio:…</c> del Mac: fondo dell'app, la scheda con
+    /// angoli di 16 e un filo. <c>argomento</c> come sul Mac: <c>modificaProfilo</c>, <c>nuovaPlaylist</c>,
+    /// <c>playlist:&lt;id&gt;</c>, <c>badge</c>, <c>badge:&lt;handle&gt;</c>.
+    /// </summary>
+    public static (Window Finestra, AppModel App) PreparaFoglio(string argomento, bool scuro, Func<AppModel, Task>? variante = null, string? badgeScelto = null)
+    {
+        var (sotto, app) = Prepara("home", scuro, variante);
+        sotto.Close();
+        var parti = argomento.Split(':', 2);
+        var foglio = parti[0] switch
+        {
+            "modificaProfilo" => Foglio.ModificaProfilo,
+            "nuovaPlaylist" => Foglio.NuovaPlaylist,
+            "playlist" => Foglio.ModificaPlaylist(parti[1]),
+            "badge" => new Foglio("badge", $"{(parti.Length > 1 ? parti[1] : "")}:{badgeScelto}"),
+            _ => Foglio.Importa,
+        };
+        var contenuto = new Avalonia.Controls.Border
+        {
+            Child = new Avalonia.Controls.Border { CornerRadius = new Avalonia.CornerRadius(15), ClipToBounds = true, Child = Fogli.Per(app, foglio) },
+            CornerRadius = new Avalonia.CornerRadius(16), BorderThickness = new Avalonia.Thickness(1),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        }.Fondo("Fondo").Colore(Avalonia.Controls.Border.BorderBrushProperty, "Filo");
+        var finestra = new Window { Width = 1280, Height = 800, Content = contenuto, RequestedThemeVariant = app.Aspetto.Variante, FontFamily = Tema.Jakarta };
+        finestra.Colore(Window.BackgroundProperty, "Fondo");
+        finestra.Show();
         Aspetta();
         return (finestra, app);
     }
@@ -79,7 +125,7 @@ public class Scatti
     }
 
     /// <summary>La finestra disegnata a doppia densità, come gli scatti Retina del Mac.</summary>
-    public static string Salva(Finestra finestra, string nome)
+    public static string Salva(Window finestra, string nome)
     {
         Directory.CreateDirectory(Cartella);
         var percorso = Path.Combine(Cartella, nome + ".png");

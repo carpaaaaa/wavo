@@ -30,7 +30,7 @@ public sealed class Finestra : Window
         ExtendClientAreaToDecorationsHint = true;
         FontFamily = Tema.Jakarta;
         this.Colore(BackgroundProperty, "Fondo");
-        Content = new Guscio(modello);
+        Content = new Ingresso(modello);
         RequestedThemeVariant = modello.Aspetto.Variante;
         modello.Aspetto.PropertyChanged += (_, _) => RequestedThemeVariant = modello.Aspetto.Variante;
         KeyDown += (_, e) =>
@@ -44,6 +44,46 @@ public sealed class Finestra : Window
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Left) modello.Lettore.Indietro();
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.L && modello.Lettore.HaBrano) modello.TestoAperto = !modello.TestoAperto;
         };
+    }
+}
+
+/// <summary>
+/// Chi entra: senza account la pagina d'accesso, con un @nome ancora da scegliere (Google, Discord) quella della scelta,
+/// altrimenti l'app. Segue il servizio dell'account quando questo avvisa dei cambi (quello di prova sì).
+/// </summary>
+public sealed class Ingresso : UserControl
+{
+    readonly AppModel app;
+    Guscio? guscio;
+    string? mostrato;
+
+    public Ingresso(AppModel app)
+    {
+        this.app = app;
+        Mostra();
+        if (app.Servizi.Account is System.ComponentModel.INotifyPropertyChanged conto) this.Osserva(conto, Mostra, nameof(IServizioAccount.Account));
+    }
+
+    void Mostra()
+    {
+        var account = app.Servizi.Account.Account;
+        var quale = account is null ? "accesso" : account.ScegliHandle ? "scelta" : "app";
+        if (quale == mostrato) return;
+        mostrato = quale;
+        Content = quale switch
+        {
+            "accesso" => ConPresa(new VistaAccesso(app)),
+            "scelta" => ConPresa(new VistaSceltaHandle(app)),
+            _ => guscio ??= new Guscio(app),
+        };
+    }
+
+    /// <summary>Una striscia trasparente in cima da cui si sposta la finestra: le pagine d'accesso non hanno la barra in alto.</summary>
+    static Control ConPresa(Control pagina)
+    {
+        var presa = new Border { Height = 44, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
+        WindowDecorationProperties.SetElementRole(presa, WindowDecorationsElementRole.TitleBar);
+        return new Panel { Children = { pagina, presa } };
     }
 }
 
@@ -104,43 +144,24 @@ public sealed class Guscio : UserControl
             {
                 Pannello.Coda => new PannelloCoda(app),
                 Pannello.Versioni => new PannelloVersioni(app),
-                _ => PannelloInArrivo("Jam"),
+                _ => new PannelloJam(app),
             });
-    }
-
-    /// <summary>Una lastra che non c'è ancora (la jam arriva con le pagine sociali).</summary>
-    static Control PannelloInArrivo(string titolo)
-    {
-        var t = Testo(titolo, 14, Peso.Grassetto);
-        t.Margin = new Thickness(4, 0, 4, 6);
-        var nota = Testo("In the works", 13, Peso.Medio, "Inchiostro2");
-        nota.HorizontalAlignment = HorizontalAlignment.Center;
-        nota.Margin = new Thickness(0, 24);
-        return new Decorator { Child = new Lastra(Pila(0, t, nota).Margine(12, 12, 12, 12).Misura(larghezza: 340 - 24), 22, galleggia: true) };
     }
 
     /// <summary>
     /// I fogli (sul Mac finestre che scendono sopra la finestra) e le domande: un velo sopra tutto e una scheda al centro.
-    /// I fogli veri (playlist, profilo, importazione) arrivano con le loro parti: per ora la scheda dice cosa ci sarà.
+    /// L'importazione arriva dopo: per ora la sua scheda dice cosa ci sarà.
     /// </summary>
     void MostraSopra()
     {
         sopra.Children.Clear();
         if (app.Foglio is null && app.Domanda is null) return;
         var velo = new Border { Background = new SolidColorBrush(Color.FromArgb(0x4D, 0, 0, 0)) };
-        velo.PointerPressed += (_, _) => { app.Foglio = null; app.Domanda = null; };
+        // come i fogli del Mac: il velo ferma i clic ma non chiude, si chiude con Cancel o Esc (una modifica non va persa per sbaglio)
+        velo.PointerPressed += (_, e) => e.Handled = true;
         sopra.Children.Add(velo);
         Control contenuto;
-        if (app.Foglio is { } foglio)
-        {
-            var titolo = foglio.Tipo switch
-            {
-                "modificaProfilo" => "Edit profile", "importa" => "Import", "nuovaPlaylist" => "New playlist", _ => "Edit playlist",
-            };
-            contenuto = Pila(6, Testo(titolo, 17, Peso.Grassetto), Testo("In the works", 13, Peso.Medio, "Inchiostro2"),
-                             new Pillola("Close", () => app.Foglio = null, quieta: true) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) });
-            contenuto.Width = 520 - 48;
-        }
+        if (app.Foglio is { } foglio) contenuto = Fogli.Per(app, foglio);
         else
         {
             var d = app.Domanda!;
@@ -160,10 +181,14 @@ public sealed class Guscio : UserControl
             tasti.Children.Add(fai);
             contenuto = Pila(6, titolo, testo, tasti);
             contenuto.Width = 260 - 40;
+            contenuto.Margin = new Thickness(20);
         }
+        // la scheda: angoli tondi e un filo, come il foglio del Mac; il contenuto la riempie
         var scheda = new Border
         {
-            Child = contenuto, Padding = new Thickness(app.Foglio is null ? 20 : 24), CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
+            // il ritaglio sta dentro: quello della scheda taglierebbe anche l'ombra
+            Child = new Border { CornerRadius = new CornerRadius(15), ClipToBounds = true, Child = contenuto },
+            CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             BoxShadow = BoxShadows.Parse("0 18 40 0 #33000000"),
         }.Fondo("Fondo").Colore(Border.BorderBrushProperty, "Filo");
@@ -180,10 +205,11 @@ public sealed class Guscio : UserControl
         TipoPagina.Album => new VistaRaccolta(app, TipoRaccolta.Album, pagina.Id!),
         TipoPagina.Artista => new VistaArtista(app, pagina.Id!),
         TipoPagina.Genere => new VistaGenere(app, pagina.Genere!),
-        TipoPagina.Amici => new InArrivo("Friends"),
-        TipoPagina.Classifica => new InArrivo("Leaderboard"),
-        TipoPagina.Profilo => new InArrivo("Profile"),
-        TipoPagina.Persona => new InArrivo("Profile"),
+        TipoPagina.Impostazioni => new VistaImpostazioni(app),
+        TipoPagina.Amici => new VistaAmici(app),
+        TipoPagina.Classifica => new VistaClassifica(app),
+        TipoPagina.Profilo => new VistaProfilo(app),
+        TipoPagina.Persona => new VistaPersona(app, pagina.Id!),
         _ => new InArrivo("Settings"),
     };
 }

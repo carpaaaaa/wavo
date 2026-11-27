@@ -1,6 +1,8 @@
 // Traduzione di Packages/PlayerAudio/Tests/PlayerAudioTests/TapTests.swift (la catena lavora su quello che esce dal
 // decodificatore), più le prove dei formati: quali si leggono qui e quali no, e cosa si dice quando manca un pezzo.
+#if !WINDOWS
 using NAudio.SoundFile;
+#endif
 using NAudio.Wave;
 using PlayerDSP;
 using static PlayerAudio.Tests.Aiuti;
@@ -116,9 +118,10 @@ public class FormatTests
     }
 
     [Fact]
-    public async Task SenzaLibsndfileUnFlacLoDiceChiaro()
+    public async Task UnFlacCheNonSiLeggeLoDiceChiaro()
     {
-        // Le strade di decodifica di questa macchina: WAV e AIFF ci sono sempre.
+        // Le strade di decodifica di questa macchina: WAV e AIFF ci sono sempre. Fuori da Windows senza libsndfile il
+        // FLAC non ha chi lo legge; su Windows lo prova Media Foundation, che un FLAC rotto non lo apre.
         Assert.Contains("wav", AudioFileDecoder.Backends());
         Assert.Contains("aiff", AudioFileDecoder.Backends());
         if (AudioFileDecoder.SoundFileAvailable) Assert.Skip($"libsndfile {AudioFileDecoder.SoundFileLibraryVersion} is installed here");
@@ -133,11 +136,12 @@ public class FormatTests
         Assert.Contains("FLAC", rig.Engine.State.Message);
     }
 
+#if !WINDOWS
     [Fact]
-    public async Task UnFileFlacPassaDallaCatena()
+    public async Task UnFileFlacPassaDaLibsndfile()
     {
         if (!AudioFileDecoder.SoundFileSupports(SoundFileMajorFormat.Flac))
-            Assert.Skip("libsndfile is not installed here: FLAC, Ogg, Opus and MP3 need it (see AudioFileDecoder)");
+            Assert.Skip("libsndfile is not installed here: outside Windows FLAC and MP3 need it (see AudioFileDecoder)");
         using var rig = new Rig(new AudioSettings(new EQSettings(true, [0, 0, 0, 0, 0, 6, 0, 0, 0, 0], 0, false), NormalizationTarget.Off));
         var tone = Sine(1000, Math.Pow(10, -20.0 / 20), 48_000, 3 * 48_000);
         var path = rig.Scratch.Url("tone.flac");
@@ -152,12 +156,71 @@ public class FormatTests
         var analysis = LoudnessAnalyzer.Measure(path);
         Assert.True(Math.Abs(analysis.IntegratedLUFS!.Value + 20) < 0.2);
     }
+#endif
 
-    [Fact]
-    public void UnFileAacPassaDaMediaFoundation()
+    // Media Foundation: solo sul bersaglio Windows (su Windows le prove girano anche lì). Il file si scrive con gli
+    // encoder del sistema; se il sistema non ne ha uno (una edizione N senza Media Feature Pack) la prova si salta.
+
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("aac")]
+    [InlineData("flac")]
+    [InlineData("alac")]
+    public async Task UnFileCompressoPassaDaMediaFoundation(string format)
     {
-        // L'AAC (M4A) lo apre solo Media Foundation, cioè solo Windows; libsndfile non lo tratta. Le prove girano sul
-        // bersaglio net10.0, dove Media Foundation non c'è.
-        Assert.Skip("AAC/M4A decode only through Media Foundation on the Windows target");
+#if WINDOWS
+        using var rig = new Rig();
+        var tone = Sine(1000, Math.Pow(10, -20.0 / 20), 44_100, 3 * 44_100);
+        var path = rig.Scratch.Url("tono");
+        var pcm = new byte[tone.Length * 4];
+        for (var i = 0; i < tone.Length; i++)
+        {
+            var v = (short)Math.Round(tone[i] * 32767);
+            BitConverter.TryWriteBytes(pcm.AsSpan(i * 4), v);
+            BitConverter.TryWriteBytes(pcm.AsSpan(i * 4 + 2), v);
+        }
+        try
+        {
+            using var source = new RawSourceWaveStream(new MemoryStream(pcm), new WaveFormat(44_100, 16, 2));
+            using var encoded = File.Create(path);
+            switch (format)
+            {
+                case "mp3": MediaFoundationEncoder.EncodeToMp3(source, encoded, 192_000); break;
+                case "aac": MediaFoundationEncoder.EncodeToAac(source, encoded, 192_000); break;
+                case "flac":
+                    encoded.Dispose();
+                    MediaFoundationEncoder.EncodeToFlac(source, path);
+                    break;
+                default:
+                    var type = MediaFoundationEncoder.GetOutputMediaTypes(NAudio.MediaFoundation.AudioSubtypes.MFAudioFormat_ALAC)
+                                   .FirstOrDefault(t => t.SampleRate == 44_100 && t.ChannelCount == 2 && t.BitsPerSample == 16)
+                               ?? throw new NotSupportedException("no ALAC encoder");
+                    encoded.Dispose();
+                    using (var encoder = new MediaFoundationEncoder(type)) encoder.Encode(path + ".m4a", source);
+                    File.Move(path + ".m4a", path, overwrite: true);
+                    break;
+            }
+        }
+        catch (Exception e) when (e is not Xunit.Sdk.XunitException)
+        {
+            Assert.Skip($"no {format} encoder on this Windows: {e.Message}");
+        }
+        // Dal file e da un flusso (come uno scaricamento), senza estensione: lo apre Media Foundation.
+        var decoded = AudioFileDecoder.Decode(path);
+        Assert.True(Math.Abs(decoded.Duration - 3) < 0.1, $"{decoded.Duration} s");
+        var level = Amplitude(decoded.Channels[0].AsSpan(22_050, 44_100), 1000, decoded.SampleRate);
+        Assert.True(Math.Abs(ToDecibels(level / Math.Pow(10, -20.0 / 20))) < 0.5, $"{ToDecibels(level):F2} dBFS");
+        using (var stream = File.OpenRead(path))
+        using (var audio = AudioFileDecoder.Open(stream, null, null))
+        {
+            Assert.Equal("mediafoundation", audio.Backend);
+            Assert.True(audio.Duration > 2.9);
+        }
+        await rig.Engine.Load(rig.Item("tono"));
+        Assert.True(rig.RenderUntil(() => rig.Engine.Position > 1.5, 5));
+#else
+        await Task.CompletedTask;
+        Assert.Skip($"{format} decodes through Media Foundation, only on the Windows target");
+#endif
     }
 }

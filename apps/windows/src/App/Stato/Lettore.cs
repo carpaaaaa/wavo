@@ -1,12 +1,17 @@
-// Il lettore come lo vede l'interfaccia: la stessa forma di apps/mac/Sources/App/Stato/Lettore.swift, ma per ora
-// senza motori. Il tempo scorre per finta (come `perFinta` sul Mac), la coda e i comandi sono veri. Il lettore vero
-// (motore web, motore dei file, riproduzione automatica, jam) arriva col porto di PlayerCore e PlayerAudio.
+// Traduzione di apps/mac/Sources/App/Stato/Lettore.swift. Le regole (coda, riproduzione automatica, ascolti, testo,
+// anteprime, motori) sono scritte anche in docs/PLAYER.md, con le costanti.
+using System.Text.Json;
+using PlayerAudio;
+using PlayerCore;
+using PlayerDSP;
 using PlayerModels;
 
 namespace App.Stato;
 
+/// <summary>Una parola del testo con il suo tempo.</summary>
 public sealed record ParolaATempo(string Testo, double Inizio, double Fine);
 
+/// <summary>Una riga del testo con le sue parole.</summary>
 public sealed record RigaATempo(int Id, double Inizio, double Fine, IReadOnlyList<ParolaATempo> Parole);
 
 /// <summary>Una versione del brano che ha il sito (sul Mac <c>PlayerWeb.WebVersion</c>).</summary>
@@ -19,6 +24,9 @@ public enum Ripeti { No, Tutto, Uno }
 
 /// <summary>
 /// Quello che l'interfaccia sa del lettore: il brano, la coda, il tempo, il testo. Le viste parlano solo con lui.
+/// Dietro ci sono due motori: il lettore web (il sito vero in viste nascoste, solo su Windows) e il motore dei file
+/// (sorgenti aperte, con equalizzatore). Per ogni brano le sorgenti si chiedono in ordine e suona il motore di chi ha
+/// risposto. Si usa dal filo dell'interfaccia, come il <c>@MainActor</c> del Mac.
 /// </summary>
 public sealed class Lettore : Osservabile
 {
@@ -27,118 +35,370 @@ public sealed class Lettore : Osservabile
     bool inCaricamento;
     string? avviso;
     double volume = 1;
+    string? sorgenteCorrente;
     bool soloAnteprima;
     bool casuale;
     Ripeti ripeti = Ripeti.No;
-    bool continua = true;
+    bool continua = Preferenze.Vero("continuaConSimili") ?? true;
     IReadOnlyList<RigaATempo> righe = [];
     string? testoSemplice;
     bool senzaTesto;
+    bool paroleVere;
     int scartoUtenteMs;
-    List<Track>? ordineOriginale;
+    IStanza? stanza;
 
-    // il tempo per finta
-    bool fintoSuona;
-    double fintoBase;
-    DateTimeOffset fintoPartenza;
+    public Lettore() { }
 
-    /// <summary>L'orologio: le prove lo fermano, così lo scatto è sempre uguale.</summary>
-    public Func<DateTimeOffset> Adesso { get; set; } = () => DateTimeOffset.Now;
-    /// <summary>Chi va a prendere il testo di un brano (lo imposta l'app).</summary>
-    public Func<Track, Task<(IReadOnlyList<RigaATempo> Righe, string? Semplice)>>? CaricaTesto { get; set; }
-    /// <summary>Le altre versioni del brano in corso (lo imposta l'app, col lettore web).</summary>
-    public Func<Track, Task<IReadOnlyList<VersioneWeb>?>>? TrovaVersioni { get; set; }
+    // MARK: Quello che l'interfaccia guarda
 
     public Track? Corrente { get => corrente; private set => Imposta(ref corrente, value); }
     public IReadOnlyList<Track> Coda => coda;
     /// <summary>Vero mentre si cerca e si carica il brano.</summary>
-    public bool InCaricamento { get => inCaricamento; private set => Imposta(ref inCaricamento, value); }
-    /// <summary>Una frase da mostrare quando un brano non si riesce a suonare.</summary>
+    public bool InCaricamento
+    {
+        get => inCaricamento;
+        private set { if (Imposta(ref inCaricamento, value)) Avvisa(nameof(Suonando)); }
+    }
+    /// <summary>Una frase da mostrare quando un brano non si riesce a suonare (sul Mac <c>avviso</c>).</summary>
     public string? AvvisoBrano { get => avviso; private set => Imposta(ref avviso, value); }
-    public double Volume { get => volume; set => Imposta(ref volume, Math.Clamp(value, 0, 1)); }
-    public bool SoloAnteprima { get => soloAnteprima; private set { if (Imposta(ref soloAnteprima, value)) Avvisa(nameof(PuoCercareVersioni)); } }
-    public bool Casuale { get => casuale; set { if (Imposta(ref casuale, value)) Mescola(value); } }
-    public Ripeti Ripeti { get => ripeti; set => Imposta(ref ripeti, value); }
-    /// <summary>La riproduzione automatica: finiti i brani della coda ne arrivano di nuovi, mai uno già sentito.</summary>
-    public bool Continua { get => continua; set => Imposta(ref continua, value); }
-    /// <summary>I brani della coda arrivati da soli: il pannello li mette sotto un titolo a parte.</summary>
-    public HashSet<string> Automatici { get; } = [];
+    public double Volume
+    {
+        get => volume;
+        set { if (Imposta(ref volume, Math.Clamp(value, 0, 1))) ApplicaVolume(); }
+    }
+    /// <summary>Da dove arriva il brano in corso (il nome della sorgente).</summary>
+    public string? SorgenteCorrente { get => sorgenteCorrente; private set => Imposta(ref sorgenteCorrente, value); }
+    /// <summary>Vero se del brano in corso suona solo l'anteprima di trenta secondi.</summary>
+    public bool SoloAnteprima
+    {
+        get => soloAnteprima;
+        private set { if (Imposta(ref soloAnteprima, value)) Avvisa(nameof(PuoCercareVersioni)); }
+    }
+    public bool Casuale
+    {
+        get => casuale;
+        set { if (Imposta(ref casuale, value)) Mescola(value); }
+    }
+    public Ripeti Ripeti
+    {
+        get => ripeti;
+        // con la ripetizione accesa si è scelto di ripetere: niente brani nuovi; spenta, la coda riprende a rifornirsi
+        set { if (Imposta(ref ripeti, value)) { if (value == Ripeti.No) RifornisciSeServe(); else AnnullaRifornimento(); } }
+    }
     /// <summary>I brani col cuore: il lettore li conosce per disegnarlo pieno.</summary>
     public HashSet<string> Preferiti { get; } = [];
+
+    /// <summary>
+    /// La riproduzione automatica: finiti i brani della coda ne arrivano sempre di nuovi, simili a quelli che suonano,
+    /// mai una canzone già sentita. Si spegne dalle impostazioni; con la ripetizione accesa non parte.
+    /// </summary>
+    public bool Continua
+    {
+        get => continua;
+        set
+        {
+            if (!Imposta(ref continua, value)) return;
+            Preferenze.Imposta("continuaConSimili", value);
+            if (value) RifornisciSeServe(); else AnnullaRifornimento();
+        }
+    }
+    /// <summary>I brani della coda arrivati da soli: il pannello li mette sotto un titolo a parte.</summary>
+    public HashSet<string> Automatici { get; } = [];
+
+    // Il testo del brano in corso.
     public IReadOnlyList<RigaATempo> Righe { get => righe; private set => Imposta(ref righe, value); }
     /// <summary>Il testo senza tempi, quando è l'unico che c'è.</summary>
     public string? TestoSemplice { get => testoSemplice; private set => Imposta(ref testoSemplice, value); }
-    /// <summary>Vero quando la ricerca è finita e di questo brano non c'è nessun testo.</summary>
+    /// <summary>
+    /// Vero quando la ricerca è finita e di questo brano non c'è nessun testo. Cambia solo a ricerca finita, così la
+    /// pagina non salta a ogni brano.
+    /// </summary>
     public bool SenzaTesto { get => senzaTesto; private set => Imposta(ref senzaTesto, value); }
+    /// <summary>Vero se i tempi delle parole vengono dalla fonte, falso se sono stimati dalla riga.</summary>
+    public bool ParoleVere { get => paroleVere; private set => Imposta(ref paroleVere, value); }
     /// <summary>La correzione del brano in corso: positiva fa arrivare il testo prima.</summary>
     public int ScartoUtenteMs { get => scartoUtenteMs; private set => Imposta(ref scartoUtenteMs, value); }
 
     public bool HaBrano => Corrente is not null;
     public bool CorrentePreferito => Corrente is { } c && Preferiti.Contains(c.Key);
-    /// <summary>Vero mentre suona (sul Mac `suona`).</summary>
-    public bool Suonando => fintoSuona;
-    public double Durata => Corrente?.Duration ?? 0;
-    public double Posizione => PosizioneOra();
 
-    /// <summary>La posizione in questo istante.</summary>
-    public double PosizioneOra()
+    // MARK: Chi sta dietro (lo imposta l'app)
+
+    /// <summary>L'orologio del tempo per finta: le prove lo fermano, così lo scatto è sempre uguale.</summary>
+    public Func<DateTimeOffset> Adesso { get; set; } = () => DateTimeOffset.Now;
+    /// <summary>
+    /// Chi va a prendere il testo di un brano. Il secondo valore è la durata dell'audio che suona, quando si sa: serve a
+    /// scegliere la versione giusta del testo.
+    /// </summary>
+    public Func<Track, double?, Task<TestoCaricato>>? CaricaTesto { get; set; }
+    /// <summary>Le altre versioni del brano in corso, al posto del lettore web (il mondo di prova).</summary>
+    public Func<Track, Task<IReadOnlyList<VersioneWeb>?>>? TrovaVersioni { get; set; }
+    /// <summary>La correzione del testo fatta a mano per un brano, in millisecondi: leggerla e salvarla.</summary>
+    public Func<Track, int>? LeggiScarto { get; set; }
+    public Action<Track, int>? SalvaScarto { get; set; }
+    /// <summary>Il ritardo con cui l'audio arriva alle orecchie (cuffie senza filo), in secondi.</summary>
+    public Func<double>? RitardoUscita { get; set; }
+    /// <summary>
+    /// Chi trova altri brani quando la coda sta finendo: da dove si continua, le canzoni da non rimettere
+    /// (<c>SongIdentity</c>), gli artisti appena sentiti, quanti ne servono. Senza, la coda finisce com'era.
+    /// </summary>
+    public Func<Track, IReadOnlySet<string>, IReadOnlySet<string>, int, Task<IReadOnlyList<Track>>>? TrovaAltri { get; set; }
+    /// <summary>Chi vuole sapere di ogni brano ascoltato davvero (almeno una trentina di secondi): la cronologia.</summary>
+    public Action<Track>? HaSuonato { get; set; }
+    /// <summary>Le canzoni sentite negli ultimi avvii, da non rimettere neanche adesso (le dà la cronologia).</summary>
+    public Func<IReadOnlySet<string>>? GiaAscoltate { get; set; }
+    /// <summary>Le regolazioni del suono da dare ai due motori.</summary>
+    public Func<RegolazioniWeb>? Regolazioni { get; set; }
+    public Func<AudioSettings>? RegolazioniFile { get; set; }
+    /// <summary>Chi vuole sapere cosa sta suonando (amici, classifica, Discord, sistema): brano, posizione, durata, se suona.</summary>
+    public Action<Track?, double, double, bool>? Racconta { get; set; }
+    /// <summary>Le altre sorgenti, dopo il lettore web.</summary>
+    public IReadOnlyList<IPlaybackSource> SorgentiAperte { get; set; } = [];
+    /// <summary>Chi fa nascere il lettore web (solo su Windows); senza, suonano solo le sorgenti aperte.</summary>
+    public Func<RegolazioniWeb?, IMotoreWeb>? CreaMotoreWeb { get; set; }
+    /// <summary>Dove tenere la memoria dei brani già trovati; nulla: solo in memoria.</summary>
+    public string? Cartella { get; set; }
+    /// <summary>
+    /// Senza motore: il tempo scorre per finta. Serve a disegnare l'app nelle prove senza suonare niente, ed è il modo
+    /// di serie: l'app lo spegne quando parte davvero.
+    /// </summary>
+    public bool PerFinta { get; set; } = true;
+    /// <summary>Per le prove col motore vero: suona davvero ma a un livello che non si sente.</summary>
+    public bool InSilenzio { get; set; }
+
+    // MARK: Dentro
+
+    enum Quale { Web, File }
+    Quale attivo = Quale.Web;
+    IMotoreWeb? motore;
+    AudioEngine? motoreFile;
+    SourceResolver? risolutore;
+    SynchronizationContext? contesto;
+    int richiesta;
+    List<Track>? ordineOriginale;
+
+    // Brani che non finiscono mai
+    readonly HashSet<string> suonati = [];
+    readonly List<string> artistiRecenti = [];
+    bool riforniscePending;
+    int tokenRifornimento;
+    readonly HashSet<string> scartati = [];
+    bool aspettaAltri;
+    int tokenAscolto;
+
+    // Il testo
+    double ritardo;
+    double? durataTesto;
+    int tokenTesto;
+
+    /// <summary>Dove portare il brano appena caricato (in una jam si entra a brano già iniziato).</summary>
+    double? posizioneIniziale;
+
+    // Il tempo per finta
+    bool fintoSuona;
+    double fintoBase;
+    DateTimeOffset fintoPartenza;
+    double fintoDurata;
+    int tokenOrologio;
+
+    /// <summary>Vero se il suono esce adesso dal lettore web.</summary>
+    public bool SuonaSulWeb => !PerFinta && !InSilenzio && attivo == Quale.Web && Suonando && !InCaricamento && Volume > 0;
+
+    /// <summary>Vero mentre suona (sul Mac <c>suona</c>).</summary>
+    public bool Suonando
     {
-        if (!fintoSuona) return fintoBase;
-        return Math.Min(Durata, fintoBase + (Adesso() - fintoPartenza).TotalSeconds);
+        get
+        {
+            if (PerFinta) return fintoSuona;
+            if (InCaricamento) return true;
+            return attivo switch
+            {
+                Quale.Web => motore?.Stato is StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita,
+                _ => motoreFile?.State.Kind is EngineStateKind.Playing or EngineStateKind.Buffering,
+            };
+        }
     }
 
-    /// <summary>Il tempo del testo in questo istante: la posizione più la correzione del brano.</summary>
-    public double PosizioneTesto() => PosizioneOra() + ScartoUtenteMs / 1000.0;
+    public double Durata
+    {
+        get
+        {
+            if (PerFinta) return fintoDurata;
+            var vera = DurataDelMotore;
+            return vera > 0 ? vera : Corrente?.Duration ?? 0;
+        }
+    }
+
+    double DurataDelMotore => attivo == Quale.Web ? motore?.Durata ?? 0 : motoreFile?.Duration ?? 0;
+
+    /// <summary>Il ritardo dell'uscita del motore dei file, quando suona lui (lo aggiunge l'app al ritardo dell'uscita).</summary>
+    public double RitardoMotore => !PerFinta && attivo == Quale.File ? motoreFile?.OutputLatency ?? 0 : 0;
+
+    public double Posizione
+    {
+        get
+        {
+            if (PerFinta) return PosizioneOra();
+            if (InCaricamento) return 0;
+            // letta da quello che il motore aggiorna qualche volta al secondo
+            return attivo == Quale.Web ? motore?.PosizioneAncora ?? 0 : motoreFile?.Position ?? 0;
+        }
+    }
+
+    /// <summary>
+    /// La posizione in questo istante, calcolata fra un aggiornamento e l'altro: serve al testo, che deve muoversi a
+    /// ogni fotogramma e non quattro volte al secondo.
+    /// </summary>
+    public double PosizioneOra()
+    {
+        if (PerFinta)
+        {
+            if (!fintoSuona) return fintoBase;
+            return Math.Min(fintoDurata, fintoBase + (Adesso() - fintoPartenza).TotalSeconds);
+        }
+        if (InCaricamento) return 0;
+        return attivo == Quale.Web ? motore?.Posizione ?? 0 : motoreFile?.LivePosition ?? 0;
+    }
+
+    /// <summary>
+    /// Il tempo del testo in questo istante: la posizione, più la correzione del brano, meno il ritardo dell'uscita
+    /// (quello che si sente è indietro rispetto alla posizione, e il testo deve stare con quello che si sente).
+    /// </summary>
+    public double PosizioneTesto() => PosizioneOra() + ScartoUtenteMs / 1000.0 - ritardo;
 
     /// <summary>Dove portare la riproduzione perché si senta l'inizio di una riga del testo.</summary>
-    public void CercaRigaChe(double inizia) => Cerca(inizia - ScartoUtenteMs / 1000.0);
+    public void CercaRigaChe(double inizia) => Cerca(inizia - ScartoUtenteMs / 1000.0 + ritardo);
 
-    /// <summary>Sposta il testo del brano in corso di <paramref name="ms"/> millisecondi (positivo: arriva prima).</summary>
+    /// <summary>Sposta il testo del brano in corso di <paramref name="ms"/> millisecondi (positivo: arriva prima) e lo ricorda.</summary>
     public void SpostaTesto(int ms)
     {
-        if (Corrente is null) return;
+        if (Corrente is not { } brano) return;
         ScartoUtenteMs = ms == 0 ? 0 : Math.Clamp(ScartoUtenteMs + ms, -10_000, 10_000);
+        SalvaScarto?.Invoke(brano, ScartoUtenteMs);
     }
 
     // MARK: Comandi
 
+    /// <summary>La jam in cui si è, se si è in una.</summary>
+    public IStanza? Stanza
+    {
+        get => stanza;
+        set
+        {
+            if (ReferenceEquals(stanza, value)) return;
+            stanza = value;
+            Avvisa(nameof(PuoCercareVersioni));
+            // in una jam la coda la decide la stanza: i brani in arrivo per questa non servono più
+            if (value is not null) AnnullaRifornimento(); else RifornisciSeServe();
+        }
+    }
+
     public void Suona(Track brano, IReadOnlyList<Track>? nuova = null)
     {
+        if (Stanza is { } s) { s.SuonaSubito(brano); return; }
         Corrente = brano;
         coda = nuova is { Count: > 0 } ? nuova.ToList() : [brano];
         ordineOriginale = null;
+        // una coda nuova: quelli in arrivo per la vecchia non servono più
+        AnnullaRifornimento();
         Automatici.Clear();
         if (Casuale) Mescola(true);
+        CodaCambiata();
         Avvia(brano);
-        Avvisa(nameof(Coda));
     }
 
     public void Alterna()
     {
+        // in una jam si può far partire la coda della stanza anche senza un brano qui
+        if (Stanza is { } s)
+        {
+            if (Suonando) s.Pausa(); else s.Suona(HaBrano ? PosizioneOra() : 0);
+            return;
+        }
         if (!HaBrano) return;
-        if (fintoSuona) { fintoBase = PosizioneOra(); fintoSuona = false; }
-        else Riparti();
+        AlternaQui();
+    }
+
+    /// <summary>Suona o ferma il motore di questo computer, senza passare dalla stanza.</summary>
+    void AlternaQui()
+    {
+        if (PerFinta)
+        {
+            if (fintoSuona) { fintoBase = PosizioneOra(); fintoSuona = false; tokenOrologio++; }
+            else RipartiPerFinta();
+            Avvisa(nameof(Suonando));
+            return;
+        }
+        if (attivo == Quale.Web)
+        {
+            if (motore is null) { if (Corrente is { } c) Avvia(c); return; }
+            switch (motore.Stato)
+            {
+                case StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita: motore.Pausa(); break;
+                case StatoWeb.Finito or StatoWeb.Fermo or StatoWeb.Errore or StatoWeb.Bloccato: if (Corrente is { } c) Avvia(c); break;
+                default: motore.Suona(); break;
+            }
+        }
+        else
+        {
+            if (motoreFile is null) { if (Corrente is { } c) Avvia(c); return; }
+            switch (motoreFile.State.Kind)
+            {
+                case EngineStateKind.Playing or EngineStateKind.Buffering: motoreFile.Pause(); break;
+                case EngineStateKind.Ended or EngineStateKind.Idle or EngineStateKind.Failed: if (Corrente is { } c) Avvia(c); break;
+                default: motoreFile.Play(); break;
+            }
+        }
         Avvisa(nameof(Suonando));
+        RaccontaOra();
     }
 
     public void Cerca(double secondi)
     {
-        fintoBase = Math.Clamp(secondi, 0, Durata);
-        fintoPartenza = Adesso();
+        if (Stanza is { } s) { s.Vai(Math.Max(0, Math.Min(Durata, secondi))); return; }
+        CercaQui(secondi);
+    }
+
+    void CercaQui(double secondi)
+    {
+        var dove = Math.Max(0, Math.Min(Durata, secondi));
+        if (PerFinta)
+        {
+            fintoBase = dove;
+            fintoPartenza = Adesso();
+            Avvisa(nameof(Posizione));
+            if (fintoSuona) ControllaFinePerFinta();
+            return;
+        }
+        if (attivo == Quale.Web) motore?.Vai(dove); else motoreFile?.Seek(dove);
         Avvisa(nameof(Posizione));
+        RaccontaOra();
     }
 
     public void Avanti()
     {
-        if (Successivo(daSolo: false) is not { } prossimo) return;
+        if (Stanza is { } s) { s.Avanti(); return; }
+        if (Successivo(daSolo: false) is not { } prossimo)
+        {
+            // in fondo alla coda con la riproduzione automatica: non si ricomincia da capo, se ne cercano di nuovi
+            if (RiproduzioneAutomatica) { aspettaAltri = true; RifornisciSubito(); }
+            return;
+        }
         Corrente = prossimo;
         Avvia(prossimo);
     }
 
     public void Indietro()
     {
+        if (Stanza is { } s)
+        {
+            if (PosizioneOra() > 3) s.Vai(0); else s.Indietro();
+            return;
+        }
         if (PosizioneOra() > 3) { Cerca(0); return; }
-        if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0) return;
+        if (Qui() is not int qui || coda.Count == 0) return;
+        // al primo brano con la riproduzione automatica non si salta in fondo: si ricomincia questo
+        if (qui == 0 && RiproduzioneAutomatica) { Cerca(0); return; }
         var prima = coda[(qui - 1 + coda.Count) % coda.Count];
         Corrente = prima;
         Avvia(prima);
@@ -148,66 +408,140 @@ public sealed class Lettore : Osservabile
     {
         if (Corrente?.Key is not { } chiave) return;
         if (!Preferiti.Remove(chiave)) Preferiti.Add(chiave);
-        Avvisa(nameof(Preferiti));
+        PreferitiCambiati();
     }
 
     /// <summary>Un cuore cambiato da fuori (le righe, la libreria): chi disegna il lettore lo deve sapere.</summary>
-    public void PreferitiCambiati() => Avvisa(nameof(Preferiti));
+    public void PreferitiCambiati()
+    {
+        Avvisa(nameof(Preferiti));
+        Avvisa(nameof(CorrentePreferito));
+    }
+
+    /// <summary>Porta ai motori le regolazioni del suono cambiate adesso.</summary>
+    public void AggiornaRegolazioni()
+    {
+        if (Regolazioni is { } web && motore is not null) motore.Regolazioni = web();
+        if (RegolazioniFile is { } file && motoreFile is not null) motoreFile.Settings = file();
+    }
+
+    /// <summary>Le curve ricordate per ogni uscita dal motore dei file (l'app le tiene fra un avvio e l'altro).</summary>
+    public IReadOnlyDictionary<string, EQSettings>? CurvePerUscita => motoreFile?.Settings.DeviceEQ;
+
+    void ApplicaVolume()
+    {
+        if (motore is not null) motore.Volume = Volume;
+        // nelle prove col motore vero non deve uscire niente
+        if (motoreFile is not null) motoreFile.Volume = InSilenzio ? 0 : (float)Volume;
+    }
+
+    // MARK: Jam
+
+    /// <summary>
+    /// Suona quello che dice la stanza: il brano, la sua coda, dove dovrebbe essere adesso e se suona. Sotto il secondo
+    /// e mezzo di scarto non si tocca niente (un salto si sente più dello scarto); sopra si salta.
+    /// </summary>
+    public void Allinea(Track? brano, IReadOnlyList<Track> nuova, double posizione, bool suona)
+    {
+        coda = nuova.ToList();
+        CodaCambiata();
+        if (brano is null)
+        {
+            if (Suonando) AlternaQui();
+            return;
+        }
+        if (brano.Key != Corrente?.Key)
+        {
+            Corrente = brano;
+            posizioneIniziale = posizione > 1 ? posizione : null;
+            Avvia(brano);
+            if (!suona) _ = FermaFra(brano.Key);
+            return;
+        }
+        if (InCaricamento) return;
+        if (suona && Math.Abs(PosizioneOra() - posizione) > 1.5) CercaQui(posizione);
+        if (suona != Suonando) AlternaQui();
+    }
+
+    async Task FermaFra(string chiave)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (Corrente?.Key == chiave && Suonando && !InCaricamento) AlternaQui();
+    }
+
+    /// <summary>Appena un motore ha caricato il brano: se c'era un punto da cui partire (una jam), ci si va.</summary>
+    void ApplicaPosizioneIniziale()
+    {
+        if (posizioneIniziale is not { } dove) return;
+        posizioneIniziale = null;
+        CercaQui(dove);
+    }
 
     // MARK: Coda
 
+    int? Qui() => Corrente is { } c && coda.IndexOf(c) is var i and >= 0 ? i : null;
+
+    void CodaCambiata() => Avvisa(nameof(Coda));
+
     /// <summary>I brani che vengono dopo quello in corso.</summary>
-    public IReadOnlyList<Track> Prossimi
-    {
-        get
-        {
-            if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0) return coda;
-            return coda.Skip(qui + 1).ToList();
-        }
-    }
+    public IReadOnlyList<Track> Prossimi => Qui() is int qui ? coda.Skip(qui + 1).ToList() : coda;
 
     /// <summary>Mette un brano subito dopo quello in corso.</summary>
     public void RiproduciDopo(Track brano)
     {
-        if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0) { Suona(brano); return; }
+        if (Stanza is { } s) { s.Aggiungi(brano, subitoDopo: true); return; }
+        if (Qui() is not int qui) { Suona(brano); return; }
         coda.Insert(qui + 1, brano);
-        Avvisa(nameof(Coda));
+        CodaCambiata();
+        PreparaSuccessivo();
     }
 
     /// <summary>Mette un brano in fondo alla coda.</summary>
     public void Accoda(Track brano)
     {
+        if (Stanza is { } s) { s.Aggiungi(brano, subitoDopo: false); return; }
         if (Corrente is null) { Suona(brano); return; }
         coda.Add(brano);
-        Avvisa(nameof(Coda));
+        CodaCambiata();
     }
 
     /// <summary>Toglie dalla coda un brano che deve ancora suonare (<paramref name="posto"/> conta dai prossimi).</summary>
     public void TogliDaiProssimi(int posto)
     {
-        if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0 || qui + 1 + posto >= coda.Count) return;
+        if (Qui() is not int qui || qui + 1 + posto >= coda.Count || posto < 0) return;
+        var tolto = coda[qui + 1 + posto];
         coda.RemoveAt(qui + 1 + posto);
-        Avvisa(nameof(Coda));
+        scartati.Add(SongIdentity.Key(tolto));
+        CodaCambiata();
+        if (posto == 0)
+        {
+            // il motore non deve tenersi pronto il brano appena tolto, nemmeno per il tempo di cercare quello nuovo
+            NienteDiPronto();
+            PreparaSuccessivo();
+        }
     }
 
     /// <summary>Sposta un brano fra i prossimi.</summary>
     public void SpostaNeiProssimi(int da, int a)
     {
-        if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0) return;
+        if (Qui() is not int qui) return;
         var inizio = qui + 1;
-        if (inizio + da >= coda.Count || inizio + a > coda.Count) return;
+        if (da < 0 || a < 0 || inizio + da >= coda.Count || inizio + a > coda.Count) return;
         var brano = coda[inizio + da];
         coda.RemoveAt(inizio + da);
         coda.Insert(Math.Min(coda.Count, inizio + a), brano);
-        Avvisa(nameof(Coda));
+        CodaCambiata();
+        if (da == 0 || a == 0) PreparaSuccessivo();
     }
 
     /// <summary>Toglie tutto quello che deve ancora suonare.</summary>
     public void SvuotaProssimi()
     {
-        if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0) return;
+        if (Qui() is not int qui) return;
+        foreach (var b in coda.Skip(qui + 1)) scartati.Add(SongIdentity.Key(b));
         coda = coda.Take(qui + 1).ToList();
-        Avvisa(nameof(Coda));
+        CodaCambiata();
+        NienteDiPronto();
     }
 
     /// <summary>Salta a un brano che è già in coda.</summary>
@@ -218,88 +552,655 @@ public sealed class Lettore : Osservabile
         Avvia(brano);
     }
 
+    void NienteDiPronto()
+    {
+        motore?.Prepara("", null, null);
+        if (motoreFile is not null) Osserva(motoreFile.PrepareNext(null));
+    }
+
+    /// <summary>Il brano che viene dopo, secondo ripetizione e coda. <paramref name="daSolo"/> è vero quando il brano è finito per conto suo.</summary>
+    Track? Successivo(bool daSolo)
+    {
+        if (Qui() is not int qui || Corrente is not { } c) return null;
+        if (daSolo && Ripeti == Ripeti.Uno) return c;
+        if (qui + 1 < coda.Count) return coda[qui + 1];
+        if (Ripeti == Ripeti.Tutto) return coda[0];
+        // in fondo con la riproduzione automatica non si ricomincia mai: si cercano brani nuovi
+        if (RiproduzioneAutomatica) return null;
+        // senza: da capo solo se l'ha chiesto la persona premendo avanti
+        return !daSolo ? coda[0] : null;
+    }
+
+    /// <summary>
+    /// Vero se in fondo alla coda si va avanti con brani nuovi: acceso, non in una jam (la stanza decide), senza
+    /// ripetizione, e con chi li trova.
+    /// </summary>
+    bool RiproduzioneAutomatica => Continua && Stanza is null && Ripeti == Ripeti.No && TrovaAltri is not null;
+
+    /// <summary>Un brano è partito: si segna come sentito, lo si dice alla cronologia e si guarda se la coda sta finendo.</summary>
+    void Inizia(Track brano)
+    {
+        suonati.Add(SongIdentity.Key(brano));
+        artistiRecenti.Add(SongIdentity.ArtistKey(brano));
+        if (artistiRecenti.Count > 12) artistiRecenti.RemoveRange(0, artistiRecenti.Count - 12);
+        // conta come ascoltato solo dopo una trentina di secondi: i brani saltati non entrano nella cronologia
+        var mio = ++tokenAscolto;
+        _ = ContaAscolto(brano, mio);
+        RifornisciSeServe();
+    }
+
+    async Task ContaAscolto(Track brano, int mio)
+    {
+        for (var giro = 0; giro < 60; giro++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            if (mio != tokenAscolto || Corrente?.Key != brano.Key) return;
+            if (PosizioneOra() >= Math.Min(30, Math.Max(10, Durata * 0.5)))
+            {
+                HaSuonato?.Invoke(brano);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Quanti brani restano dopo quello in corso.</summary>
+    int Restanti => Qui() is int qui ? coda.Count - qui - 1 : 0;
+
+    /// <summary>Con meno di quattro brani davanti si chiedono i prossimi, così sono già lì (e preparati) prima che serva.</summary>
+    void RifornisciSeServe()
+    {
+        if (!RiproduzioneAutomatica || riforniscePending || Restanti >= 4) return;
+        RifornisciSubito();
+    }
+
+    void RifornisciSubito()
+    {
+        if (riforniscePending || !RiproduzioneAutomatica || TrovaAltri is not { } trova || Corrente is not { } c) return;
+        // si continua da dove finisce la coda, così la radio si sposta piano piano invece di restare vicina al primo brano
+        var seme = coda.Count > 0 ? coda[^1] : c;
+        var evitare = new HashSet<string>(suonati);
+        evitare.UnionWith(coda.Select(SongIdentity.Key));
+        evitare.UnionWith(scartati);
+        if (GiaAscoltate?.Invoke() is { } gia) evitare.UnionWith(gia);
+        // gli artisti appena sentiti e quelli già in coda in fondo: non si ricomincia con lo stesso
+        var recenti = new HashSet<string>(artistiRecenti.TakeLast(6));
+        recenti.UnionWith(coda.TakeLast(2).Select(SongIdentity.ArtistKey));
+        var mio = ++tokenRifornimento;
+        riforniscePending = true;
+        _ = Rifornisci(trova, seme, evitare, recenti, mio);
+        // se il catalogo non risponde non si aspetta per sempre: dopo 25 secondi quel rifornimento si lascia, e al brano
+        // dopo (o a un nuovo «avanti») si riprova
+        _ = LasciaDopo(mio);
+    }
+
+    async Task Rifornisci(Func<Track, IReadOnlySet<string>, IReadOnlySet<string>, int, Task<IReadOnlyList<Track>>> trova, Track seme,
+                          IReadOnlySet<string> evitare, IReadOnlySet<string> recenti, int mio)
+    {
+        IReadOnlyList<Track> nuovi;
+        try { nuovi = await trova(seme, evitare, recenti, 10); } catch (Exception) { nuovi = []; }
+        if (mio != tokenRifornimento) return;
+        riforniscePending = false;
+        AggiungiAutomatici(nuovi);
+    }
+
+    async Task LasciaDopo(int mio)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(25));
+        if (mio != tokenRifornimento || !riforniscePending) return;
+        AnnullaRifornimento(rimettiInAttesa: true);
+    }
+
+    /// <summary>
+    /// Lascia il rifornimento in corso: la risposta che arrivasse dopo non si usa. Se si aspettava per andare avanti,
+    /// ci si ferma com'è a fine coda.
+    /// </summary>
+    void AnnullaRifornimento(bool rimettiInAttesa = false)
+    {
+        tokenRifornimento++;
+        riforniscePending = false;
+        var aspettava = aspettaAltri;
+        aspettaAltri = false;
+        if (rimettiInAttesa && aspettava) RaccontaOra();
+    }
+
+    /// <summary>
+    /// I brani nuovi arrivati: in coda, senza mai una canzone già sentita, già in coda o tolta a mano. Se il brano era
+    /// finito mentre si aspettava, si passa al primo.
+    /// </summary>
+    void AggiungiAutomatici(IReadOnlyList<Track> nuovi)
+    {
+        // nel frattempo può essere cambiato tutto (jam, ripetizione, interruttore): allora non si aggiunge niente
+        if (!RiproduzioneAutomatica) { aspettaAltri = false; return; }
+        var viste = new HashSet<string>(suonati);
+        viste.UnionWith(coda.Select(SongIdentity.Key));
+        viste.UnionWith(scartati);
+        var veri = nuovi.Where(b => viste.Add(SongIdentity.Key(b))).ToList();
+        var aspettava = aspettaAltri;
+        aspettaAltri = false;
+        if (veri.Count == 0)
+        {
+            if (aspettava) RaccontaOra();
+            return;
+        }
+        coda.AddRange(veri);
+        ordineOriginale?.AddRange(veri);
+        foreach (var b in veri) Automatici.Add(b.Key);
+        CodaCambiata();
+        PreparaSuccessivo();
+        if (aspettava && Successivo(daSolo: true) is { } prossimo)
+        {
+            Corrente = prossimo;
+            Avvia(prossimo);
+        }
+    }
+
+    /// <summary>Un brano consigliato che non si riesce a suonare non ferma la musica: si toglie e si passa al prossimo.</summary>
+    void ScartaAutomatico(Track brano)
+    {
+        var prossimo = Successivo(daSolo: true);
+        coda.RemoveAll(b => b == brano);
+        ordineOriginale?.RemoveAll(b => b == brano);
+        Automatici.Remove(brano.Key);
+        CodaCambiata();
+        if (prossimo is not null && prossimo != brano)
+        {
+            Corrente = prossimo;
+            Avvia(prossimo);
+        }
+        else if (coda.Count > 0)
+        {
+            // era l'ultimo: se ne chiedono altri, e si riparte dal primo che arriva
+            Corrente = coda[^1];
+            aspettaAltri = true;
+            RifornisciSubito();
+        }
+    }
+
+    /// <summary>Mescola quello che deve ancora suonare; tornando indietro rimette l'ordine di prima.</summary>
+    void Mescola(bool acceso)
+    {
+        if (Qui() is not int qui) return;
+        if (acceso)
+        {
+            ordineOriginale = coda.ToList();
+            var dopo = coda.Skip(qui + 1).ToArray();
+            Random.Shared.Shuffle(dopo);
+            coda = [.. coda.Take(qui + 1), .. dopo];
+        }
+        else if (ordineOriginale is { } originale)
+        {
+            coda = originale;
+            ordineOriginale = null;
+        }
+        CodaCambiata();
+        PreparaSuccessivo();
+    }
+
+    // MARK: Partenza di un brano
+
+    void Avvia(Track brano)
+    {
+        // chi ha scelto un brano con le sue mani non deve vedersi passare avanti dai brani che arrivano dopo
+        aspettaAltri = false;
+        Inizia(brano);
+        AvvisoBrano = null;
+        SoloAnteprima = false;
+        SorgenteCorrente = null;
+        CercaTesto(brano);
+        if (PerFinta)
+        {
+            fintoDurata = brano.Duration ?? 0;
+            fintoBase = 0;
+            RipartiPerFinta();
+            Avvisa(nameof(Durata));
+            Avvisa(nameof(Suonando));
+            Avvisa(nameof(Posizione));
+            return;
+        }
+        var mia = ++richiesta;
+        InCaricamento = true;
+        _ = Risolvi(brano, mia);
+    }
+
+    async Task Risolvi(Track brano, int mia)
+    {
+        var risolutore = Accendi();
+        SourceResolver.Resolution risposta;
+        try { risposta = await risolutore.ResolveAsync(brano); }
+        catch (Exception) { risposta = new SourceResolver.Resolution(); }
+        if (mia != richiesta || Corrente?.Key != brano.Key) return;
+        if (risposta.Playable is not { } trovato)
+        {
+            InCaricamento = false;
+            if (Automatici.Contains(brano.Key) && Stanza is null) { ScartaAutomatico(brano); return; }
+            AvvisoBrano = "Can't find this song";
+            RaccontaOra();
+            return;
+        }
+        // la sorgente dice già quanto dura il suo audio: se è un'altra edizione, il testo si cambia subito
+        if (trovato.DurationMs is int ms) ControllaDurataTesto(brano, ms / 1000.0);
+        SorgenteCorrente = risposta.SourceName;
+        SoloAnteprima = risposta.IsPreview;
+        TestoSenzaTempiSeAnteprima();
+        if (trovato.SourceId == "youtube" && motore is not null) await SuonaSulWebOra(brano, trovato, mia);
+        else SuonaFile(brano, trovato);
+    }
+
+    /// <summary>Il brano va sul lettore web: si ferma il motore dei file, se suonava.</summary>
+    async Task SuonaSulWebOra(Track brano, Playable trovato, int mia)
+    {
+        if (motore is null) return;
+        if (attivo == Quale.File) motoreFile?.Stop();
+        attivo = Quale.Web;
+        bool caricato;
+        try { caricato = await motore.Carica(brano.Key, trovato, Album(brano)); }
+        catch (Exception)
+        {
+            if (mia != richiesta || Corrente?.Key != brano.Key) return;
+            InCaricamento = false;
+            AvvisoBrano = "Can't start this song";
+            RaccontaOra();
+            return;
+        }
+        if (mia != richiesta || Corrente?.Key != brano.Key) return;
+        InCaricamento = false;
+        if (!caricato)
+        {
+            AvvisoBrano = "Can't find this song";
+            return;
+        }
+        ApplicaPosizioneIniziale();
+        ControllaDurataTesto(brano);
+        if (motore.Stato == StatoWeb.Bloccato)
+            AvvisoBrano = motore.BloccatoPerAccesso ? "This song needs a YouTube sign-in" : "This song can't be played here";
+        else if (motore.Stato == StatoWeb.Errore) AvvisoBrano = "Can't start this song";
+        else if (SoloAnteprima) AvvisoBrano = "Preview only";
+        Avvisa(nameof(Durata));
+        RaccontaOra();
+    }
+
+    /// <summary>Il brano va sul motore dei file: si ferma il lettore web, se suonava.</summary>
+    void SuonaFile(Track brano, Playable trovato)
+    {
+        var file = AccendiFile();
+        if (attivo == Quale.Web) motore?.Ferma();
+        attivo = Quale.File;
+        Osserva(file.Load(VoceFile(brano, trovato), autoplay: true));
+        InCaricamento = false;
+        if (SoloAnteprima) AvvisoBrano = "Preview only";
+        RaccontaOra();
+        _ = DopoIlCaricamento(brano, file);
+    }
+
+    async Task DopoIlCaricamento(Track brano, AudioEngine file)
+    {
+        // il motore dei file dice la durata vera quando ha aperto il file
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        if (Corrente?.Key != brano.Key) return;
+        ApplicaPosizioneIniziale();
+        if (file.State.IsFailed) AvvisoBrano = "Can't start this song";
+        ControllaDurataTesto(brano);
+        Avvisa(nameof(Durata));
+    }
+
+    /// <summary>I compiti del motore che possono finire in errore (un brano sostituito, per esempio): l'errore lo dice già <c>OnFailed</c>.</summary>
+    static void Osserva(Task compito) => compito.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+    static string? Album(Track brano) => brano.Album?.Id ?? brano.Album?.Title;
+
+    static EngineItem VoceFile(Track brano, Playable trovato) =>
+        new(brano.Key, trovato.Url, trovato.Headers, trovato.DurationMs is int ms ? ms / 1000.0 : brano.Duration,
+            trovato.LoudnessLufs, Album(brano), trovato.IsPreview, trovato.Mime);
+
+    const string ChiaveSorgenti = "sorgenti";
+
+    /// <summary>
+    /// Accende la prima volta il lettore web e chi chiede alle sorgenti: il lettore web è la prima sorgente, perché ha
+    /// il catalogo più largo; poi quelle aperte, per ultima l'anteprima.
+    /// </summary>
+    SourceResolver Accendi()
+    {
+        if (risolutore is not null) return risolutore;
+        contesto ??= SynchronizationContext.Current;
+        var sorgenti = new List<IPlaybackSource>();
+        // per provare il motore dei file: senza il lettore web rispondono solo le sorgenti aperte
+        if (CreaMotoreWeb is { } crea && Environment.GetEnvironmentVariable("SENZA_WEB") != "1")
+        {
+            var nuovo = crea(Regolazioni?.Invoke());
+            nuovo.Volume = Volume;
+            nuovo.ServeProssimo = PreparaSuccessivo;
+            nuovo.Passato = Segui;
+            nuovo.Finito = Finito;
+            nuovo.PreparatoRifiutato = rifiutato =>
+            {
+                // il brano dopo non si può suonare: lo si toglie e si prepara quello dopo ancora
+                coda.RemoveAll(b => b.Key == rifiutato && b != Corrente);
+                CodaCambiata();
+                PreparaSuccessivo();
+            };
+            nuovo.Cambiato = MotoreCambiato;
+            motore = nuovo;
+            sorgenti.Add(nuovo.Sorgente);
+        }
+        sorgenti.AddRange(SorgentiAperte);
+        // il lettore web la prima volta deve aprire il sito: ha più tempo delle altre prima che si passi oltre
+        var creato = new SourceResolver(sorgenti, Cartella, timeouts: new Dictionary<string, double> { ["youtube"] = 15 });
+        // l'ordine e le sorgenti spente scelti nelle impostazioni
+        if (Preferenze.Testo(ChiaveSorgenti) is { } salvate)
+        {
+            try { if (JsonSerializer.Deserialize<SourceResolver.Settings>(salvate, PlayerModels.Json.Options) is { } scelte) creato.Apply(scelte); }
+            catch (Exception) { }
+        }
+        risolutore = creato;
+        // il sito si apre subito, così il primo brano non aspetta
+        if (motore is not null && !PerFinta) _ = Scalda(motore);
+        return creato;
+    }
+
+    static async Task Scalda(IMotoreWeb motore)
+    {
+        try { await motore.Scalda(); } catch (Exception) { }
+    }
+
+    /// <summary>Accende il lettore web prima che serva (all'avvio dell'app): il primo brano parte prima.</summary>
+    public void PreparaMotore()
+    {
+        if (PerFinta) return;
+        Accendi();
+    }
+
+    void MotoreCambiato()
+    {
+        Avvisa(nameof(Suonando));
+        Avvisa(nameof(Durata));
+        // un motore che parte, si ferma o finisce da solo: lo sa anche il sistema (chi ascolta toglie i doppioni)
+        var suona = Suonando && !InCaricamento;
+        if (suona != ultimoRaccontato) RaccontaOra();
+    }
+
+    /// <summary>L'ultimo «suona» detto a chi ascolta: un motore che cambia stato lo ridice solo se è cambiato.</summary>
+    bool ultimoRaccontato;
+
+    AudioEngine AccendiFile()
+    {
+        if (motoreFile is not null) return motoreFile;
+        contesto ??= SynchronizationContext.Current;
+        var nuovo = new AudioEngine(RegolazioniFile?.Invoke() ?? new AudioSettings(), eventContext: contesto)
+        {
+            Volume = InSilenzio ? 0 : (float)Volume,
+            OnNeedsNext = _ => PreparaSuccessivo(),
+            OnTransition = (_, nuova) => Segui(nuova.Id),
+            OnItemEnded = finito => Finito(finito.Id),
+        };
+        // un brano che non parte o si rompe a metà: si dice perché, la sorgente lo riprova la prossima volta, e la
+        // musica va avanti col brano dopo
+        nuovo.OnFailed = (voce, perche) =>
+        {
+            if (voce is null || Corrente is not { } brano || brano.Key != voce.Id) return;
+            AvvisoBrano = "Can't play this song";
+            risolutore?.Forget(brano);
+            _ = AvantiDopoErrore(brano);
+        };
+        nuovo.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(AudioEngine.State) or nameof(AudioEngine.Duration)) MotoreCambiato();
+        };
+        motoreFile = nuovo;
+        return nuovo;
+    }
+
+    async Task AvantiDopoErrore(Track brano)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        if (Corrente?.Key != brano.Key || Stanza is not null) return;
+        Finito(brano.Key);
+    }
+
+    /// <summary>Un motore è passato da solo al brano preparato: l'interfaccia lo segue.</summary>
+    void Segui(string chiave)
+    {
+        if (coda.FirstOrDefault(b => b.Key == chiave) is not { } brano || brano == Corrente) return;
+        Corrente = brano;
+        AvvisoBrano = null;
+        aspettaAltri = false;
+        Inizia(brano);
+        CercaTesto(brano);
+        MotoreCambiato();
+        RaccontaOra();
+        // la durata del brano nuovo arriva poco dopo il passaggio
+        _ = DurataDopoIlPassaggio(brano);
+    }
+
+    async Task DurataDopoIlPassaggio(Track brano)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        ControllaDurataTesto(brano);
+    }
+
+    /// <summary>Un brano è finito e il motore non aveva niente di pronto: si va avanti a mano, o ci si ferma in fondo alla coda.</summary>
+    void Finito(string chiave)
+    {
+        // in una jam il brano dopo lo decide la stanza: arriva con Allinea
+        if (Corrente?.Key != chiave || Stanza is not null) return;
+        if (Successivo(daSolo: true) is { } prossimo)
+        {
+            Corrente = prossimo;
+            Avvia(prossimo);
+        }
+        else if (RiproduzioneAutomatica)
+        {
+            // fine della coda: ne arrivano di nuovi, e si riparte da quelli
+            aspettaAltri = true;
+            RifornisciSubito();
+        }
+        else
+        {
+            MotoreCambiato();
+            RaccontaOra();
+        }
+    }
+
+    /// <summary>
+    /// Cerca in anticipo il brano dopo e lo passa al motore che suona, così il cambio è senza attese (o in dissolvenza).
+    /// Se il brano dopo sta sull'altro motore non si prepara niente: si passa di motore quando questo finisce.
+    /// </summary>
+    void PreparaSuccessivo()
+    {
+        // in una jam niente brano preparato: il motore non deve passare avanti prima della stanza
+        if (PerFinta || Stanza is not null || risolutore is not { } r) return;
+        if (Successivo(daSolo: true) is not { } prossimo || prossimo == Corrente)
+        {
+            NienteDiPronto();
+            return;
+        }
+        _ = Prepara(r, prossimo);
+    }
+
+    async Task Prepara(SourceResolver r, Track prossimo)
+    {
+        SourceResolver.Resolution risposta;
+        try { risposta = await r.ResolveAsync(prossimo); } catch (Exception) { return; }
+        if (Successivo(daSolo: true) != prossimo) return;
+        var trovato = risposta.Playable;
+        var sulWeb = trovato?.SourceId == "youtube" && motore is not null;
+        if (attivo == Quale.Web) motore?.Prepara(prossimo.Key, sulWeb ? trovato : null, Album(prossimo));
+        else if (motoreFile is not null) Osserva(motoreFile.PrepareNext(!sulWeb && trovato is not null ? VoceFile(prossimo, trovato) : null));
+    }
+
+    void RaccontaOra()
+    {
+        ultimoRaccontato = Suonando && !InCaricamento;
+        Racconta?.Invoke(Corrente, PosizioneOra(), Durata, ultimoRaccontato);
+    }
+
     // MARK: Altre versioni
 
-    /// <summary>Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione.</summary>
-    public bool PuoCercareVersioni => SoloAnteprima && Corrente is not null;
+    /// <summary>
+    /// Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione sul sito (non in una
+    /// jam: lì suona quello che decide la stanza).
+    /// </summary>
+    public bool PuoCercareVersioni => SoloAnteprima && Corrente is not null && Stanza is null;
 
-    public async Task<IReadOnlyList<VersioneWeb>?> CercaVersioni() =>
-        Corrente is { } brano && TrovaVersioni is { } trova ? await trova(brano) : null;
+    /// <summary>Le altre versioni del brano in corso che ha il sito, anche caricate da altri; nullo se il sito non risponde.</summary>
+    public async Task<IReadOnlyList<VersioneWeb>?> CercaVersioni()
+    {
+        if (Corrente is not { } brano) return null;
+        if (TrovaVersioni is { } trova) return await trova(brano);
+        if (PerFinta) return null;
+        Accendi();
+        if (motore is null) return null;
+        try { return await motore.Versioni(brano); } catch (Exception) { return null; }
+    }
 
-    /// <summary>Suona quella versione al posto dell'anteprima.</summary>
+    /// <summary>Suona quella versione al posto dell'anteprima e la ricorda per questo brano: le volte dopo parte da sola.</summary>
     public void SuonaVersione(VersioneWeb versione)
     {
         if (Corrente is not { } brano) return;
-        Avvia(brano);
+        if (motore is null)
+        {
+            // senza lettore web (prove, build per il Mac) si riparte e basta
+            if (PerFinta) Avvia(brano);
+            return;
+        }
+        _ = Scegli(motore, versione, brano);
     }
 
-    /// <summary>Per le prove: il brano in corso suona solo l'anteprima.</summary>
+    async Task Scegli(IMotoreWeb web, VersioneWeb versione, Track brano)
+    {
+        web.Scegli(versione, brano);
+        // quello che le sorgenti avevano risposto per questo brano non vale più
+        risolutore?.Forget(brano);
+        if (Corrente?.Key != brano.Key) return;
+        Avvia(brano);
+        // se quel video non parte (bloccato, tolto) la scelta non resta per mesi: dopo un po' si dimentica, e la volta
+        // dopo il brano si cerca come prima
+        await Task.Delay(TimeSpan.FromSeconds(15));
+        if (Corrente?.Key != brano.Key || AvvisoBrano is not { } perche || perche == "Preview only") return;
+        web.Dimentica(brano);
+        risolutore?.Forget(brano);
+    }
+
+    /// <summary>Per le prove e gli scatti: il brano in corso suona solo l'anteprima.</summary>
     public void ProvaAnteprima()
     {
         SoloAnteprima = true;
         AvvisoBrano = "Preview only";
     }
 
-    // MARK: Dentro
+    // MARK: Sorgenti, per le impostazioni
 
-    /// <summary>Il brano che viene dopo, secondo ripetizione e coda.</summary>
-    Track? Successivo(bool daSolo)
+    /// <summary>Le sorgenti nell'ordine in cui si chiedono, con quelle spente.</summary>
+    public IReadOnlyList<SourceResolver.SourceInfo> ElencoSorgenti() => Accendi().List();
+
+    public void AccendiSorgente(string id, bool accesa)
     {
-        if (Corrente is not { } c || coda.IndexOf(c) is var qui && qui < 0) return null;
-        if (daSolo && Ripeti == Ripeti.Uno) return c;
-        if (qui + 1 < coda.Count) return coda[qui + 1];
-        if (Ripeti == Ripeti.Tutto) return coda[0];
-        return !daSolo ? coda[0] : null;
+        var r = Accendi();
+        r.SetEnabled(accesa, id);
+        RicordaSorgenti(r);
     }
 
-    void Avvia(Track brano)
+    public void OrdinaSorgenti(IReadOnlyList<string> ids)
     {
-        AvvisoBrano = null;
-        SoloAnteprima = false;
-        CercaTesto(brano);
-        fintoBase = 0;
-        Riparti();
-        Avvisa(nameof(Durata));
-        Avvisa(nameof(Suonando));
+        var r = Accendi();
+        r.SetOrder(ids);
+        RicordaSorgenti(r);
     }
 
-    void Riparti()
-    {
-        fintoSuona = true;
-        fintoPartenza = Adesso();
-    }
+    static void RicordaSorgenti(SourceResolver r) =>
+        Preferenze.Imposta(ChiaveSorgenti, JsonSerializer.Serialize(r.CurrentSettings, PlayerModels.Json.Options));
 
-    void Mescola(bool acceso)
+    /// <summary>Il lettore web (per entrare e uscire da YouTube, e per l'importazione); nullo dove non c'è.</summary>
+    public IMotoreWeb? MotoreWeb
     {
-        if (Corrente is not { } c) return;
-        if (acceso)
+        get
         {
-            ordineOriginale ??= coda.ToList();
-            var altri = coda.Where(b => b != c).OrderBy(_ => Random.Shared.Next()).ToList();
-            coda = [c, .. altri];
+            if (!PerFinta) Accendi();
+            return motore;
         }
-        else if (ordineOriginale is { } prima)
-        {
-            coda = prima;
-            ordineOriginale = null;
-        }
-        Avvisa(nameof(Coda));
     }
 
-    /// <summary>Il testo arriva dopo: intanto la vista è vuota, e se nel frattempo il brano è cambiato la risposta si butta.</summary>
-    void CercaTesto(Track brano)
+    // MARK: Testo
+
+    /// <summary>
+    /// Il testo arriva dopo: intanto la vista è vuota, e se nel frattempo il brano è cambiato la risposta si butta.
+    /// <paramref name="durata"/> è quella dell'audio vero; senza, vale quella del catalogo.
+    /// </summary>
+    void CercaTesto(Track brano, double? durata = null)
     {
-        Righe = [];
-        TestoSemplice = null;
-        ScartoUtenteMs = 0;
+        var mio = ++tokenTesto;
+        durataTesto = durata;
+        if (durata is null)
+        {
+            Righe = [];
+            TestoSemplice = null;
+            ParoleVere = false;
+            ScartoUtenteMs = LeggiScarto?.Invoke(brano) ?? 0;
+            ritardo = RitardoUscita?.Invoke() ?? 0;
+        }
         if (CaricaTesto is not { } carica) return;
         Lavori.Avvia(async () =>
         {
-            var esito = await carica(brano);
-            if (Corrente?.Key != brano.Key) return;
+            var esito = await carica(brano, durata);
+            if (mio != tokenTesto || Corrente?.Key != brano.Key) return;
+            // con la durata vera si cambia testo solo se ne arriva uno: meglio quello di prima che niente
+            if (durata is not null && esito.Righe.Count == 0 && Righe.Count > 0) return;
             Righe = esito.Righe;
             TestoSemplice = esito.Semplice;
+            ParoleVere = esito.ParoleVere;
+            TestoSenzaTempiSeAnteprima();
             SenzaTesto = Righe.Count == 0 && TestoSemplice is null;
         });
+    }
+
+    /// <summary>
+    /// Un'anteprima è un pezzo di trenta secondi preso chissà dove nel brano: i tempi del testo non valgono. Il testo
+    /// resta, da leggere, senza righe che si accendono.
+    /// </summary>
+    void TestoSenzaTempiSeAnteprima()
+    {
+        if (!SoloAnteprima || Righe.Count == 0) return;
+        TestoSemplice = string.Join("\n", Righe.Select(r => string.Join(" ", r.Parole.Select(p => p.Testo))));
+        Righe = [];
+    }
+
+    /// <summary>
+    /// Quando l'audio che suona è una versione più lunga o più corta di quella del catalogo, il testo scelto può avere i
+    /// tempi di un'altra edizione: lo si richiede con la durata vera. Sotto il secondo e mezzo è la stessa versione.
+    /// <paramref name="detta"/> è la durata detta dalla sorgente (appena trovato il brano); senza, quella del motore.
+    /// </summary>
+    void ControllaDurataTesto(Track brano, double? detta = null)
+    {
+        // un'anteprima dura sempre trenta secondi: non dice niente sull'edizione del brano
+        if (Corrente?.Key != brano.Key || SoloAnteprima) return;
+        var vera = detta ?? DurataDelMotore;
+        if (vera <= 0 || (durataTesto ?? brano.Duration) is not double attuale || Math.Abs(vera - attuale) <= 1.5) return;
+        CercaTesto(brano, vera);
+    }
+
+    // MARK: Il tempo per finta
+
+    void RipartiPerFinta()
+    {
+        fintoSuona = true;
+        fintoPartenza = Adesso();
+        ControllaFinePerFinta();
+    }
+
+    /// <summary>A fine brano si va avanti da soli, come col motore vero. Un'attesa sola, fino alla fine prevista.</summary>
+    void ControllaFinePerFinta()
+    {
+        var mio = ++tokenOrologio;
+        if (fintoDurata <= 0) return;
+        var manca = Math.Max(0.25, fintoDurata - PosizioneOra());
+        if (manca > 24 * 3600) return;
+        _ = FinePerFinta(mio, manca);
+    }
+
+    async Task FinePerFinta(int mio, double manca)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(manca + 0.05));
+        if (mio != tokenOrologio || !fintoSuona) return;
+        if (PosizioneOra() >= fintoDurata) Avanti();
+        else ControllaFinePerFinta();
     }
 }

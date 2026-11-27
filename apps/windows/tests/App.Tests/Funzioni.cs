@@ -4,6 +4,7 @@ using App.Design;
 using App.Stato;
 using App.Viste;
 using PlayerModels;
+using Taste = PlayerCore.Taste;
 
 namespace App.Tests;
 
@@ -105,7 +106,7 @@ public class Funzioni
     {
         var seguito = new Artist { Id = "1", Name = "Uno" };
         var cuori = new[] { Brano("x", "Due", "2"), Brano("y", "Due", "2") };
-        var gusti = Taste.TopArtists(cuori, [seguito], [], 5);
+        var gusti = Taste.TopArtists([], cuori, [seguito], [], limit: 5).Select(w => w.Artist);
         // due cuori (2 + 2) battono un artista seguito (3)
         Assert.Equal(["Due", "Uno"], gusti.Select(a => a.Name).ToList());
     }

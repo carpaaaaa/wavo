@@ -15,7 +15,14 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Core" Version="3.3.0" />
-    <!-- libsndfile non è incluso: va fornito accanto all'app (vedi AudioFileDecoder). -->
+    <!-- Ogg Vorbis e Opus: codice gestito, su ogni sistema, senza librerie native. -->
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
+    <PackageReference Include="Concentus.OggFile" Version="1.0.7" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != '$(WindowsTfm)'">
+    <!-- Fuori da Windows, una strada in più per FLAC e MP3: libsndfile, se la libreria nativa c'è (il pacchetto non la
+         porta). Su Windows non serve: lì decodifica Media Foundation. -->
     <PackageReference Include="NAudio.SoundFile" Version="3.3.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == '$(WindowsTfm)'">

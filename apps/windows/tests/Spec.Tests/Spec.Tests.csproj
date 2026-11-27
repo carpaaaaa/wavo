@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- I dati condivisi di spec/fixtures (scritti dai pacchetti Swift): i porti C# devono dare gli stessi risultati. -->
+  <PropertyGroup>
+    <RootNamespace>Spec.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerModels/PlayerModels.csproj" />
+    <ProjectReference Include="../../src/PlayerCore/PlayerCore.csproj" />
+    <ProjectReference Include="../../src/PlayerDSP/PlayerDSP.csproj" />
+    <ProjectReference Include="../../src/PlayerAudio/PlayerAudio.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Si leggono da spec/fixtures, senza copiarli nel progetto. -->
+    <None Include="../../../../spec/fixtures/*.json" Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../spec/eq-presets.json" Link="Fixtures/eq-presets.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

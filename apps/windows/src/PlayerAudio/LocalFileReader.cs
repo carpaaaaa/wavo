@@ -1,10 +1,13 @@
 // Traduzione di Packages/PlayerAudio/Sources/PlayerAudio/LocalFileReader.swift, con quello che NAudio sa leggere.
 //
-// Sul Mac i tag li legge AVFoundation (ID3, MPEG-4, commenti Vorbis, copertina, ReplayGain, ISRC). Qui ci sono solo
-// durata e formato (dal decodificatore) e, per i file che apre libsndfile, i tag di testo che lui espone (titolo,
-// artista, album, numero di traccia). ReplayGain, ISRC, artista dell'album, disco e copertina restano vuoti: servirebbe
-// una libreria di tag, che non è fra quelle scelte.
+// Sul Mac i tag li legge AVFoundation (ID3, MPEG-4, commenti Vorbis, copertina, ReplayGain, ISRC). Qui ci sono
+// durata e formato (dal decodificatore); per Ogg Vorbis e Opus i commenti del file (titolo, artisti, album, numeri,
+// ISRC, ReplayGain e il guadagno R128 dell'Opus); fuori da Windows, per i file che apre libsndfile, i tag di testo che
+// lui espone (titolo, artista, album, numero di traccia). Per MP3, M4A e FLAC su Windows niente tag e niente copertina:
+// servirebbe una libreria di tag, che non è fra quelle scelte.
+#if !WINDOWS
 using NAudio.SoundFile;
+#endif
 using PlayerDSP;
 
 namespace PlayerAudio;
@@ -55,6 +58,8 @@ public static class LocalFileReader
         using (audio)
         {
             var info = new LocalFileInfo { Path = path, Duration = audio.Duration, SampleRate = audio.SampleRate, Channels = audio.Channels };
+            if (audio.Stream is FlussoDecodificato { Commenti.Count: > 0 } ogg) info = WithComments(info, ogg.Commenti);
+#if !WINDOWS
             if (audio.Stream is SoundFileReader sound && !sound.Tags.IsEmpty)
             {
                 var tags = sound.Tags;
@@ -66,8 +71,34 @@ public static class LocalFileReader
                     TrackNumber = Index(tags.TrackNumber),
                 };
             }
+#endif
             return info;
         }
+    }
+
+    /// <summary>I commenti in stile Vorbis (chiavi in maiuscolo) nei campi del file.</summary>
+    internal static LocalFileInfo WithComments(LocalFileInfo info, IReadOnlyDictionary<string, string> comments)
+    {
+        string? Get(params string[] keys) => keys.Select(k => comments.TryGetValue(k, out var v) ? Blank(v) : null).FirstOrDefault(v => v is not null);
+        var trackGain = Number(Get("REPLAYGAIN_TRACK_GAIN"));
+        var albumGain = Number(Get("REPLAYGAIN_ALBUM_GAIN"));
+        // L'Opus scrive il guadagno R128 in 1/256 di dB, riferito a -23 LUFS: in stile ReplayGain (-18 LUFS) sono 5 dB in più.
+        if (trackGain is null && Number(Get("R128_TRACK_GAIN")) is { } r128Track) trackGain = r128Track / 256 + 5;
+        if (albumGain is null && Number(Get("R128_ALBUM_GAIN")) is { } r128Album) albumGain = r128Album / 256 + 5;
+        return info with
+        {
+            Title = Get("TITLE"),
+            Artist = Get("ARTIST"),
+            Album = Get("ALBUM"),
+            AlbumArtist = Get("ALBUMARTIST", "ALBUM ARTIST"),
+            TrackNumber = Index(Get("TRACKNUMBER")),
+            DiscNumber = Index(Get("DISCNUMBER")),
+            Isrc = Get("ISRC"),
+            ReplayGainTrackDB = trackGain,
+            ReplayGainAlbumDB = albumGain,
+            ReplayGainTrackPeak = Number(Get("REPLAYGAIN_TRACK_PEAK")),
+            ReplayGainAlbumPeak = Number(Get("REPLAYGAIN_ALBUM_PEAK")),
+        };
     }
 
     private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;

@@ -1,4 +1,6 @@
 // Traduzione di Packages/PlayerCore/Sources/PlayerCore/Lyrics/LRCLIB.swift.
+using System.Globalization;
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using PlayerModels;
@@ -152,10 +154,29 @@ public static class Lrclib
     }
 
     /// <summary>
-    /// La chiave per confrontare due nomi: senza code, minuscole, senza accenti né punteggiatura. La piegatura è quella
-    /// comune di <see cref="Normalize.Fold"/>.
+    /// La chiave per confrontare due nomi: senza code, minuscole, senza accenti né punteggiatura. Non è quella di
+    /// <see cref="Normalize.Fold"/>: come nel Swift (<c>folding</c> senza la larghezza) le lettere a tutta larghezza
+    /// restano tali e i segni dei nomi d'arte («Ke$ha») non diventano lettere. Lo controlla spec/fixtures/lyrics-choice.json.
     /// </summary>
-    public static string Key(string s) => Normalize.Fold(Clean(s));
+    public static string Key(string s)
+    {
+        var scomposto = Clean(s).Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(scomposto.Length);
+        foreach (var c in scomposto)
+        {
+            var categoria = CharUnicodeInfo.GetUnicodeCategory(c);
+            // via gli accenti, ma non i segni del kana sonoro («が»), che per Foundation non lo sono
+            if (c is not ('\u3099' or '\u309A') && categoria is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark) continue;
+            // il confronto senza maiuscole di Foundation scioglie «ß» e le legature latine («ﬁ»)
+            if (c is '\u00DF' or '\u1E9E') sb.Append("ss");
+            else if (c is >= '\uFB00' and <= '\uFB06') sb.Append(c.ToString().Normalize(NormalizationForm.FormKC));
+            else sb.Append(c);
+        }
+        var piegato = sb.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        var chiave = new StringBuilder(piegato.Length);
+        foreach (var c in piegato) if (char.IsLetterOrDigit(c) || char.IsNumber(c)) chiave.Append(c);
+        return chiave.ToString();
+    }
 
     /// <summary>La chiave del brano per la memoria dei testi già cercati.</summary>
     public static string CacheKey(string title, string artist, double? duration) =>

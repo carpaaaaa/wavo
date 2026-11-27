@@ -1,11 +1,16 @@
 // Traduzione di Packages/PlayerAudio/Sources/PlayerAudio/AudioFileDecoder.swift, riscritto su NAudio.
 //
+// Il formato si riconosce dai primi byte, non dall'estensione (gli indirizzi delle sorgenti spesso non ne hanno).
 // Chi decodifica cosa (in quest'ordine):
 // - WAV e AIFF: i lettori di NAudio.Core, codice gestito, su ogni sistema;
-// - FLAC, Ogg Vorbis, Opus, MP3: libsndfile tramite NAudio.SoundFile, se la libreria nativa c'è (il pacchetto non la
-//   porta: va messa accanto all'app, vedi SoundFileAvailable);
-// - su Windows, per ultimo, Media Foundation: MP3, AAC/M4A e quello che il sistema sa aprire.
+// - Ogg Vorbis e Opus: NVorbis e Concentus, codice gestito, su ogni sistema (OggDecoders.cs);
+// - su Windows Media Foundation, che è nel sistema: MP3, AAC/M4A, FLAC, ALAC e quello che il sistema sa aprire.
+//   Niente librerie native da portare con l'app;
+// - fuori da Windows (le prove e la build dal Mac) libsndfile tramite NAudio.SoundFile, se la libreria nativa c'è
+//   (il pacchetto non la porta, vedi SoundFileAvailable): FLAC e MP3.
+#if !WINDOWS
 using NAudio.SoundFile;
+#endif
 using NAudio.Wave;
 
 namespace PlayerAudio;
@@ -85,15 +90,21 @@ public static class AudioFileDecoder
         return new DecodedAudio(format.SampleRate, format.Channels == 1 ? [left.ToArray()] : [left.ToArray(), right.ToArray()]);
     }
 
-    // libsndfile
+    // libsndfile (solo fuori da Windows)
 
+#if WINDOWS
+    /// <summary>Su Windows libsndfile non si usa: decodifica Media Foundation.</summary>
+    public static bool SoundFileAvailable => false;
+
+    public static string? SoundFileLibraryVersion => null;
+#else
     private static readonly Lazy<string?> SoundFileVersion = new(() =>
     {
         try { return SoundFileCapabilities.LibraryVersion; }
         catch (Exception) { return null; }
     });
 
-    /// <summary>Vero se la libreria nativa libsndfile si è caricata (FLAC, Ogg, Opus, MP3 passano da lì).</summary>
+    /// <summary>Vero se la libreria nativa libsndfile si è caricata (FLAC e MP3 passano da lì, fuori da Windows).</summary>
     public static bool SoundFileAvailable => SoundFileVersion.Value is not null;
 
     /// <summary>La versione di libsndfile caricata, se c'è.</summary>
@@ -106,11 +117,12 @@ public static class AudioFileDecoder
         try { return SoundFileCapabilities.IsFormatSupported(format); }
         catch (Exception) { return false; }
     }
+#endif
 
     /// <summary>Le strade di decodifica disponibili qui, per le diagnosi e per il rapporto.</summary>
     public static IReadOnlyList<string> Backends()
     {
-        var list = new List<string> { "wav", "aiff" };
+        var list = new List<string> { "wav", "aiff", "vorbis", "opus" };
         if (SoundFileAvailable) list.Add($"libsndfile {SoundFileLibraryVersion}");
 #if WINDOWS
         list.Add("mediafoundation");
@@ -120,8 +132,12 @@ public static class AudioFileDecoder
 
     // Apertura
 
-    internal enum Container { Unknown, Wav, Aiff, Flac, Ogg, Mp3, Mp4 }
+    /// <summary>Quanti byte guardare per riconoscere il formato: la prima pagina Ogg e il suo primo pacchetto ci stanno.</summary>
+    internal const int HeadLength = 512;
 
+    internal enum Container { Unknown, Wav, Aiff, Flac, Ogg, OggVorbis, OggOpus, OggFlac, Mp3, Aac, Mp4 }
+
+    /// <summary>Il formato dai primi byte. Per l'Ogg conta il primo pacchetto: «OpusHead», «\x01vorbis» o «\x7FFLAC».</summary>
     internal static Container Sniff(ReadOnlySpan<byte> head)
     {
         static bool At(ReadOnlySpan<byte> h, int offset, string tag) =>
@@ -129,17 +145,43 @@ public static class AudioFileDecoder
         if ((At(head, 0, "RIFF") || At(head, 0, "RF64")) && At(head, 8, "WAVE")) return Container.Wav;
         if (At(head, 0, "FORM") && (At(head, 8, "AIFF") || At(head, 8, "AIFC"))) return Container.Aiff;
         if (At(head, 0, "fLaC")) return Container.Flac;
-        if (At(head, 0, "OggS")) return Container.Ogg;
-        if (At(head, 0, "ID3") || (head.Length >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0)) return Container.Mp3;
+        if (At(head, 0, "OggS"))
+        {
+            if (head.Length < 27) return Container.Ogg;
+            var first = 27 + head[26];
+            if (At(head, first, "OpusHead")) return Container.OggOpus;
+            if (head.Length > first && head[first] == 0x01 && At(head, first + 1, "vorbis")) return Container.OggVorbis;
+            if (head.Length > first && head[first] == 0x7F && At(head, first + 1, "FLAC")) return Container.OggFlac;
+            return Container.Ogg;
+        }
+        if (At(head, 0, "ID3")) return Container.Mp3;
+        // La sincronia di una trama MPEG: con lo strato a zero è AAC in ADTS, se no MP3.
+        if (head.Length >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0) return (head[1] & 0x06) == 0 ? Container.Aac : Container.Mp3;
         if (At(head, 4, "ftyp")) return Container.Mp4;
         return Container.Unknown;
     }
+
+    /// <summary>Il nome del formato nei messaggi.</summary>
+    internal static string Name(Container container) => container switch
+    {
+        Container.Wav => "WAV",
+        Container.Aiff => "AIFF",
+        Container.Flac => "FLAC",
+        Container.Ogg => "OGG",
+        Container.OggVorbis => "Ogg Vorbis",
+        Container.OggOpus => "Opus",
+        Container.OggFlac => "Ogg FLAC",
+        Container.Mp3 => "MP3",
+        Container.Aac => "AAC",
+        Container.Mp4 => "MP4",
+        _ => "audio",
+    };
 
     /// <summary>Apre un file sul disco.</summary>
     internal static OpenedAudio Open(string path, string? mimeType = null)
     {
         if (!File.Exists(path)) throw new DecodeException(DecodeErrorKind.CannotRead, "the file does not exist");
-        var head = new byte[12];
+        var head = new byte[HeadLength];
         int got;
         try
         {
@@ -152,10 +194,15 @@ public static class AudioFileDecoder
 
         if (container == Container.Wav && Try(() => FromWave(new WaveFileReader(path), "wav"), problems) is { } wav) return wav;
         if (container == Container.Aiff && Try(() => FromWave(new AiffFileReader(path), "aiff"), problems) is { } aiff) return aiff;
-        if (SoundFileAvailable && Try(() => FromSoundFile(new SoundFileReader(path), null), problems) is { } sndfile) return sndfile;
+        if (container == Container.OggVorbis &&
+            Try(() => FromDecoded(VorbisDecodificato.Apri(File.OpenRead(path), possiedi: true), "vorbis"), problems) is { } vorbis) return vorbis;
+        if (container == Container.OggOpus &&
+            Try(() => FromDecoded(OpusDecodificato.Apri(File.OpenRead(path), possiedi: true), "opus"), problems) is { } opus) return opus;
 #if WINDOWS
         if (Try(() => FromWave(new MediaFoundationReader(path, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true }),
                                "mediafoundation"), problems) is { } mf) return mf;
+#else
+        if (SoundFileAvailable && Try(() => FromSoundFile(new SoundFileReader(path)), problems) is { } sndfile) return sndfile;
 #endif
         throw NothingOpened(container, problems);
     }
@@ -163,7 +210,7 @@ public static class AudioFileDecoder
     /// <summary>Apre un flusso (un file che si sta scaricando). Il flusso resta di chi l'ha dato.</summary>
     internal static OpenedAudio Open(Stream stream, string? mimeType, string? nameHint)
     {
-        var head = new byte[12];
+        var head = new byte[HeadLength];
         var got = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
         stream.Position = 0;
         var container = Sniff(head.AsSpan(0, got));
@@ -171,10 +218,15 @@ public static class AudioFileDecoder
 
         if (container == Container.Wav && Try(() => FromWave(new WaveFileReader(stream), "wav"), problems, stream) is { } wav) return wav;
         if (container == Container.Aiff && Try(() => FromWave(new AiffFileReader(stream), "aiff"), problems, stream) is { } aiff) return aiff;
-        if (SoundFileAvailable && Try(() => FromSoundFile(new SoundFileReader(stream), null), problems, stream) is { } sndfile) return sndfile;
+        if (container == Container.OggVorbis &&
+            Try(() => FromDecoded(VorbisDecodificato.Apri(stream, possiedi: false), "vorbis"), problems, stream) is { } vorbis) return vorbis;
+        if (container == Container.OggOpus &&
+            Try(() => FromDecoded(OpusDecodificato.Apri(stream, possiedi: false), "opus"), problems, stream) is { } opus) return opus;
 #if WINDOWS
         if (Try(() => FromWave(new StreamMediaFoundationReader(stream, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true },
                                                                mimeType, nameHint), "mediafoundation"), problems, stream) is { } mf) return mf;
+#else
+        if (SoundFileAvailable && Try(() => FromSoundFile(new SoundFileReader(stream)), problems, stream) is { } sndfile) return sndfile;
 #endif
         throw NothingOpened(container, problems);
     }
@@ -195,7 +247,7 @@ public static class AudioFileDecoder
         // Un contenitore conosciuto che nessuno apre è un formato che qui manca; il resto non è audio.
         if (container is Container.Unknown) return new DecodeException(DecodeErrorKind.NoAudioTrack, "not an audio file that can be decoded here");
         var why = problems.Count > 0 ? problems[^1] : "no decoder for this format on this system";
-        return new DecodeException(DecodeErrorKind.CannotRead, $"cannot decode {container.ToString().ToUpperInvariant()}: {why}");
+        return new DecodeException(DecodeErrorKind.CannotRead, $"cannot decode {Name(container)}: {why}");
     }
 
     private static OpenedAudio FromWave(WaveStream stream, string backend)
@@ -213,7 +265,19 @@ public static class AudioFileDecoder
         }
     }
 
-    private static OpenedAudio FromSoundFile(SoundFileReader reader, string? unused)
+    /// <summary>Un decodificatore gestito: è già un flusso di campioni in virgola mobile.</summary>
+    private static OpenedAudio FromDecoded(FlussoDecodificato decoded, string backend)
+    {
+        if (decoded.Canali < 1)
+        {
+            decoded.Dispose();
+            throw new InvalidDataException("no audio channels");
+        }
+        return new OpenedAudio(backend, decoded, decoded);
+    }
+
+#if !WINDOWS
+    private static OpenedAudio FromSoundFile(SoundFileReader reader)
     {
         if (reader.WaveFormat.Channels < 1)
         {
@@ -222,6 +286,7 @@ public static class AudioFileDecoder
         }
         return new OpenedAudio("libsndfile", reader, reader);
     }
+#endif
 }
 
 /// <summary>Un file aperto: campioni in virgola mobile alla frequenza del file, al più due canali in uscita.</summary>

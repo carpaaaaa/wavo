@@ -371,6 +371,22 @@ public interface IServizioImpostazioni
     Task Risolvi(string incerto, Track? brano);
 }
 
+/// <summary>
+/// Le domande al catalogo pubblico che sul Mac fanno direttamente <c>CatalogRouter</c> e <c>Discovery</c> di PlayerCore: classifiche,
+/// generi e consigli. Le usa la Home (<c>Scoperta</c>) e la pagina di un genere.
+/// </summary>
+public interface IServizioScoperta
+{
+    Task<Charts?> Charts();
+    Task<IReadOnlyList<Genre>?> Genres();
+    Task<Charts?> GenreCharts(int id, int limit);
+    /// <summary>«Picked for you»: brani nuovi dagli artisti che piacciono, senza quelli già sentiti.</summary>
+    Task<IReadOnlyList<Track>> Mix(IReadOnlyList<ArtistRef> taste, IReadOnlySet<string> avoiding, int count);
+    /// <summary>«Because you listen to X»: brani di artisti vicini a X.</summary>
+    Task<IReadOnlyList<Track>> BecauseYouListen(ArtistRef artist, IReadOnlySet<string> avoiding, int count);
+    Task<IReadOnlyList<Artist>> SimilarArtists(IReadOnlyList<ArtistRef> to, IReadOnlySet<string> excluding, int count);
+}
+
 /// <summary>Tutti i servizi insieme, come li riceve l'app.</summary>
 public sealed class Servizi
 {

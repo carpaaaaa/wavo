@@ -67,6 +67,8 @@
                          SelectionBrush="{TemplateBinding SelectionBrush}"
                          SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
                          CaretBrush="{TemplateBinding CaretBrush}"
+                         PasswordChar="{TemplateBinding PasswordChar}"
+                         RevealPassword="{TemplateBinding RevealPassword}"
                          VerticalAlignment="Center" />
         </Panel>
       </ControlTemplate>

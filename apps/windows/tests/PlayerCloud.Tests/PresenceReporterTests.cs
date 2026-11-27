@@ -106,9 +106,12 @@ public sealed class PresenceReporterTests
         for (var second = 0; second < 60; second++)
         {
             reporter.Update(MakeTrack(second), 0, true);
-            await Settle(0.004);
+            // Il finto server segna l'ora dell'orologio finto quando la richiesta arriva: se l'orologio va avanti
+            // prima che la richiesta sia partita, la chiamata risulta un secondo dopo e lo scarto sembra di 4 s.
+            // 4 ms (come nel Swift) non bastano su .NET: si aspetta un po' di più.
+            await Settle(0.03);
             clock.Advance(1);
-            await Settle(0.004);
+            await Settle(0.03);
         }
         await Settle();
         var times = http.Times;

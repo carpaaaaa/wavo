@@ -1,0 +1,138 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using App.Stato;
+using NAudio.Wave;
+using PlayerCore;
+using PlayerModels;
+
+namespace App.Tests;
+
+/// <summary>
+/// Il lettore col motore dei file vero, in silenzio e senza rete: brani di un secondo e mezzo scritti su disco, una
+/// sorgente finta che li trova, l'uscita muta che va col tempo vero. Senza lettore web (non c'è fuori da Windows).
+/// </summary>
+public class LettoreMotore : IDisposable
+{
+    readonly string cartella = Path.Combine(Path.GetTempPath(), "lettore-motore-" + Guid.NewGuid().ToString("N"));
+
+    public LettoreMotore() => Directory.CreateDirectory(cartella);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(cartella, recursive: true); } catch (Exception) { }
+    }
+
+    static Track Brano(string chiave, string artista = "Artista") =>
+        new() { Key = chiave, Title = chiave.ToUpperInvariant(), Artists = [new ArtistRef(artista)], DurationMs = 1_500 };
+
+    /// <summary>Un tono basso di un secondo e mezzo.</summary>
+    Uri Tono(string nome)
+    {
+        var percorso = Path.Combine(cartella, nome + ".wav");
+        using (var scrittore = new WaveFileWriter(percorso, new WaveFormat(44_100, 16, 2)))
+        {
+            var campioni = new float[44_100 * 3];
+            for (var i = 0; i < campioni.Length / 2; i++) campioni[2 * i] = campioni[2 * i + 1] = 0.05f * MathF.Sin(2 * MathF.PI * 440 * i / 44_100f);
+            scrittore.WriteSamples(campioni, 0, campioni.Length);
+        }
+        return new Uri(percorso);
+    }
+
+    /// <summary>Una sorgente che conosce solo i brani che le si danno.</summary>
+    sealed class Finta(string id, IReadOnlyDictionary<string, Uri> brani, bool anteprima = false) : PlaybackSource
+    {
+        public override string Id => id;
+        public override string DisplayName => id;
+        public override bool IsPreviewOnly => anteprima;
+        public override Task<Playable?> ResolveAsync(Track track, CancellationToken cancellationToken = default) =>
+            Task.FromResult(brani.TryGetValue(track.Key, out var url)
+                ? new Playable { Url = url, SourceId = id, IsPreview = anteprima, DurationMs = anteprima ? 30_000 : null }
+                : null);
+    }
+
+    Lettore Vero(params IPlaybackSource[] sorgenti) => new()
+    {
+        PerFinta = false,
+        InSilenzio = true,
+        SorgentiAperte = sorgenti,
+        Continua = true,
+        RegolazioniFile = () => new PlayerAudio.AudioSettings(crossfadeSeconds: 0),
+    };
+
+    /// <summary>Fa girare l'interfaccia finché la condizione è vera (al massimo dieci secondi).</summary>
+    static bool Aspetta(Func<bool> condizione, double secondi = 10)
+    {
+        var limite = DateTime.UtcNow.AddSeconds(secondi);
+        while (DateTime.UtcNow < limite)
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (condizione()) return true;
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+        return condizione();
+    }
+
+    [AvaloniaFact]
+    public void SuonaEPassaAlBranoDopoDaSolo()
+    {
+        var a = Brano("a");
+        var b = Brano("b");
+        var lettore = Vero(new Finta("finta", new Dictionary<string, Uri> { ["a"] = Tono("a"), ["b"] = Tono("b") }));
+        var detti = new List<(string? Chiave, bool Suona)>();
+        lettore.Racconta = (brano, _, _, suona) => detti.Add((brano?.Key, suona));
+        lettore.Suona(a, [a, b]);
+        Assert.True(Aspetta(() => lettore.Suonando && !lettore.InCaricamento && lettore.Durata > 1), "il primo brano non parte");
+        Assert.Equal("a", lettore.Corrente!.Key);
+        Assert.Null(lettore.AvvisoBrano);
+        Assert.Equal("finta", lettore.SorgenteCorrente);
+        Assert.Equal(1.5, lettore.Durata, 1);
+        // il sistema, Discord e gli amici sanno che suona
+        Assert.True(Aspetta(() => detti.Count > 0 && detti[^1] == ("a", true)), string.Join(", ", detti));
+        // finito il primo, il secondo parte da solo
+        Assert.True(Aspetta(() => lettore.Corrente?.Key == "b" && lettore.Suonando), "il secondo brano non parte da solo");
+        // finito anche quello, senza riproduzione automatica, ci si ferma
+        Assert.True(Aspetta(() => !lettore.Suonando), "a fine coda non si ferma");
+        Assert.Equal("b", lettore.Corrente!.Key);
+        Assert.True(Aspetta(() => detti[^1] == ("b", false)), string.Join(", ", detti));
+    }
+
+    [AvaloniaFact]
+    public void UnBranoCheNessunoHa()
+    {
+        var lettore = Vero(new Finta("finta", new Dictionary<string, Uri>()));
+        lettore.Suona(Brano("x"));
+        Assert.True(Aspetta(() => lettore.AvvisoBrano is not null));
+        Assert.Equal("Can't find this song", lettore.AvvisoBrano);
+        Assert.False(lettore.InCaricamento);
+    }
+
+    [AvaloniaFact]
+    public void UnBranoAutomaticoCheNessunoHaSiSalta()
+    {
+        var a = Brano("a");
+        var lettore = Vero(new Finta("finta", new Dictionary<string, Uri> { ["a"] = Tono("a"), ["buono"] = Tono("buono") }));
+        lettore.TrovaAltri = (_, _, _, _) => Task.FromResult<IReadOnlyList<Track>>([Brano("assente", "Altro"), Brano("buono", "Terzo")]);
+        lettore.Suona(a, [a]);
+        Assert.Equal(["assente", "buono"], lettore.Prossimi.Select(t => t.Key).ToList());
+        // finito il primo, quello che nessuno ha si toglie dalla coda e si passa al dopo
+        Assert.True(Aspetta(() => lettore.Corrente?.Key == "buono" && lettore.Suonando), $"suona {lettore.Corrente?.Key}");
+        Assert.DoesNotContain(lettore.Coda, t => t.Key == "assente");
+        Assert.Null(lettore.AvvisoBrano);
+    }
+
+    [AvaloniaFact]
+    public void LAnteprimaHaIlTestoSenzaTempi()
+    {
+        var lettore = Vero(new Finta("anteprima", new Dictionary<string, Uri> { ["a"] = Tono("a") }, anteprima: true));
+        lettore.CaricaTesto = (_, _) => Task.FromResult(new TestoCaricato(
+            [new RigaATempo(0, 1, 2, [new ParolaATempo("prima", 1, 1.5), new ParolaATempo("riga", 1.5, 2)]),
+             new RigaATempo(1, 3, 4, [new ParolaATempo("seconda", 3, 4)])], null, true));
+        lettore.Suona(Brano("a"));
+        Assert.True(Aspetta(() => lettore.SoloAnteprima && lettore.TestoSemplice is not null && !lettore.InCaricamento));
+        Assert.Equal("Preview only", lettore.AvvisoBrano);
+        Assert.Empty(lettore.Righe);
+        Assert.Equal("prima riga\nseconda", lettore.TestoSemplice);
+        Assert.True(lettore.PuoCercareVersioni);
+    }
+}

@@ -211,16 +211,57 @@ public sealed class MondoProva
         string[] frasi = ["Whole records, closed headphones, no skipping.", "Four on the floor at night, pianos in the morning.",
                           "I collect B-sides and train rides.", "Here for the Friday jams.", "More bass, please.",
                           "I listen to everything, remember little, save it all.", "Crooked guitars and close voices.", "I make a playlist for every season."];
+        string[] citta = ["Bologna", "Torino", "Roma", "Napoli", "Bari", "Genova", "Firenze", "Padova"];
+        string[] nomiListe = ["domenica lenta", "in treno", "per cucinare", "solo bassi", "cassa dritta", "da leggere", "pioggia sui vetri", "prima di uscire"];
         var voce = Classifica(null, false).Voci.FirstOrDefault(v => v.Persona.Handle == handle);
+        var scorsa = StagioneDi(1);
+        // le classifiche del Mac hanno dieci voci per tipo: le stesse dieci qui, così i profili inventati sono gli stessi
+        var album = m.Album.Take(10).ToList(); var brani = m.Brani.Take(10).ToList();
+
+        var badge = new List<Badge>();
+        if (posto < 20) badge.Add(new Badge("early_supporter"));
+        if (posto % 4 == 0) badge.Add(new Badge("season_podium", scorsa, 2 + posto % 2, Ottenuto: Fine(scorsa)));
+        badge.Add(new Badge(posto % 3 == 0 ? "streak_30" : "streak_7"));
+        if (posto % 2 == 0) badge.Add(new Badge("minutes_10k"));
+        if (posto % 5 == 0) badge.Add(new Badge("curator"));
+        if (posto % 6 == 1) badge.Add(new Badge("member", Livello: 1 + posto % 3));
+
+        static IReadOnlyList<T> Giro<T>(IReadOnlyList<T> elenco, int inizio, int quanti) =>
+            elenco.Count == 0 ? [] : Enumerable.Range(0, Math.Min(quanti, elenco.Count)).Select(i => elenco[(inizio + i) % elenco.Count]).ToList();
+        Uri? Copertina(int i) => album.Count == 0 ? null : album[i % album.Count].Artwork;
+        Track? Brano(int i) => brani.Count > i ? brani[i] : null;
+
+        var amico = Amici.Contains(handle);
         var ascolta = Amici.IndexOf(handle);
-        return new Profilo
+        var profilo = new Profilo
         {
             Nome = persona.Nome, Handle = persona.Handle, Bio = frasi[posto % frasi.Length],
+            Banner = posto % 3 == 1 ? Copertina(posto + 5) : null,
             Sfumatura = [persona.Colore, Tinte[(posto + 3) % Tinte.Length]], Verso = 100 + posto * 23 % 120,
-            Vetrina = m.Album.Skip(posto * 3 % Math.Max(1, m.Album.Count)).Take(3 + posto % 4).ToList(), Amici = 12 + posto * 3,
+            Badge = badge, Vetrina = Giro(album, posto * 3, 3 + posto % 4), Amici = 12 + posto * 3,
             OreStagione = (voce?.Secondi ?? 0) / 3600, PostoStagione = voce?.Posto, GiorniDiFila = 3 + posto * 5 % 60,
-            Id = persona.Id, Amicizia = Amicizia(handle), Accento = persona.Colore,
-            Ascolta = ascolta is >= 0 and < 6 ? m.Brani.Skip(4 + ascolta).FirstOrDefault() : null, Suona = ascolta is >= 0 and < 4,
+            Id = persona.Id, Amicizia = Amicizia(handle), BadgeOttenuti = badge, Accento = persona.Colore,
+            Luogo = posto % 2 == 0 ? citta[posto / 2 % citta.Length] : "",
+            Pronomi = posto % 3 == 0 ? (posto % 2 == 0 ? "she/her" : "he/him") : "",
+            Playlist = Giro(Enumerable.Range(0, nomiListe.Length).ToList(), posto, 2 + posto % 3)
+                .Select(i => new Profilo.Lista($"{handle}-{i}", nomiListe[i], Copertina(i + posto))).ToList(),
+            InComune = amico ? Amici.Select((h, i) => (h, i)).Where(x => x.h != handle && (x.i + posto) % 3 == 0).Select(x => PersonaDi(x.h)).OfType<Persona>().ToList() : [],
+            Ascolta = amico && ascolta is >= 0 and < 6 ? Brano(4 + ascolta) : null,
+            Suona = amico && ascolta is >= 0 and < 4,
+        };
+        // qualcuno si è sbizzarrito, per vedere ogni personalizzazione
+        return posto switch
+        {
+            0 => profilo with
+            {
+                Banner = Copertina(6), Sfondo = Copertina(9), SchedaOpacita = 0.78, SchedaSfocatura = 22, Effetto = Profilo.EffettoNome.Tinta,
+                Carattere = Profilo.CarattereNome.Grotesk, AnelloFoto = new Profilo.Anello(persona.Colore, true), Inni = Brano(7) is { } b0 ? [b0] : [],
+                Visite = 1206, Legami = [new("sito", new Uri("https://giulia.example.com")), new("video", new Uri("https://video.example.com/giuli"))],
+            },
+            1 => profilo with { Effetto = Profilo.EffettoNome.Luccichio, AnelloFoto = new Profilo.Anello(persona.Colore), Inni = Brano(9) is { } b1 ? [b1] : [], Visite = 418 },
+            2 => profilo with { Effetto = Profilo.EffettoNome.Sfumato, Carattere = Profilo.CarattereNome.Serif, Visite = 96 },
+            3 => profilo with { Effetto = Profilo.EffettoNome.Rilievo, Carattere = Profilo.CarattereNome.Wide, Inni = Brano(11) is { } b3 ? [b3] : [] },
+            _ => profilo,
         };
     }
 }

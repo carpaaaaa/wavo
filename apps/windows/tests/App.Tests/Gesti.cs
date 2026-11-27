@@ -98,7 +98,8 @@ public class Gesti
         var (finestra, app) = Scatti.Prepara("libreria", scuro: false);
         app.Foglio = Foglio.NuovaPlaylist;
         Scatti.Aspetta();
-        Assert.Contains(finestra.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "New playlist" && t.FontSize == 17);
+        Assert.Contains(finestra.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "New playlist" && t.FontSize == 21);
+        Assert.Single(finestra.GetVisualDescendants().OfType<FoglioPlaylist>());
         finestra.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Scatti.Aspetta();
         Assert.Null(app.Foglio);

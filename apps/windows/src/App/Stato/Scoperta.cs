@@ -1,4 +1,4 @@
-// Traduzione di apps/mac/Sources/App/Stato/Scoperta.swift (e di una parte di Cronologia.swift).
+// Traduzione di apps/mac/Sources/App/Stato/Scoperta.swift.
 using PlayerModels;
 
 namespace App.Stato;
@@ -15,51 +15,10 @@ public sealed record SezioneHome(string Id, int Posto, string Titolo, SezioneHom
 }
 
 /// <summary>
-/// Cosa si è ascoltato qui, per i consigli e per non rimettere le stesse canzoni. Per ora sta solo in memoria (sul Mac
-/// anche su disco, un file per account): basta alla Home e agli scatti.
-/// </summary>
-public sealed class Cronologia : Osservabile
-{
-    readonly List<Track> ascolti = [];
-    readonly Dictionary<string, int> conteggi = [];
-    int versione;
-
-    public int Versione { get => versione; private set => Imposta(ref versione, value); }
-    public IReadOnlyList<Track> Ascolti => ascolti;
-
-    public void Registra(Track brano)
-    {
-        ascolti.Insert(0, brano);
-        if (ascolti.Count > 600) ascolti.RemoveRange(600, ascolti.Count - 600);
-        var chiave = SongIdentity.Key(brano);
-        conteggi[chiave] = conteggi.GetValueOrDefault(chiave) + 1;
-        Versione++;
-    }
-
-    /// <summary>Le ultime canzoni diverse, dalla più recente.</summary>
-    public IReadOnlyList<Track> Ultime(int quante)
-    {
-        var visti = new HashSet<string>();
-        return ascolti.Where(b => visti.Add(SongIdentity.Key(b))).Take(quante).ToList();
-    }
-
-    /// <summary>Le canzoni sentite almeno due volte, dalla più sentita.</summary>
-    public IReadOnlyList<Track> PiuAscoltate(int quante)
-    {
-        var visti = new HashSet<string>();
-        return ascolti.Where(b => conteggi.GetValueOrDefault(SongIdentity.Key(b)) >= 2 && visti.Add(SongIdentity.Key(b)))
-            .OrderByDescending(b => conteggi[SongIdentity.Key(b)]).Take(quante).ToList();
-    }
-
-    public IReadOnlySet<string> Recenti() => ascolti.Take(150).Select(SongIdentity.Key).ToHashSet();
-
-    /// <summary>I generi più ascoltati: senza i generi degli album (che sa PlayerCore) per ora nessuno.</summary>
-    public IReadOnlyList<Genre> GeneriPrincipali(int limit) => [];
-}
-
-/// <summary>
-/// Quello che sta sulla Home: sezioni fatte sui gusti di chi ascolta e sulle classifiche, un genere alla volta.
-/// Le sezioni arrivano una per volta, appena pronte.
+/// Quello che sta sulla Home: sezioni fatte sui gusti di chi ascolta (cosa ha suonato, a cosa ha messo il cuore, chi
+/// segue) e sulle classifiche, un genere alla volta. Le sezioni arrivano una per volta, appena pronte.
+///
+/// Tutto viene dal catalogo pubblico, chiesto da questo computer: il server dell'app non vede né i gusti né le domande.
 /// </summary>
 public sealed class Scoperta : Osservabile
 {
@@ -68,6 +27,8 @@ public sealed class Scoperta : Osservabile
     bool provato;
     int generazione;
     DateTimeOffset? ultimoCarico;
+    int versioneCarico = -1;
+    string? account;
 
     public bool Caricando { get => caricando; private set => Imposta(ref caricando, value); }
     /// <summary>Falso finché non si è provato almeno una volta: la Home non dice «niente da mostrare» prima di aver chiesto.</summary>
@@ -79,74 +40,107 @@ public sealed class Scoperta : Osservabile
     /// <summary>I generi di base, per chi non ha ancora ascoltato abbastanza: i più larghi del catalogo.</summary>
     public static readonly Genre[] GeneriDiBase = [new(132, "Pop"), new(116, "Rap/Hip Hop"), new(152, "Rock"), new(113, "Dance")];
 
+    /// <summary>
+    /// Legge cosa ha già ascoltato chi usa l'app e costruisce la Home. Una Home appena fatta (meno di dieci minuti e
+    /// senza ascolti nuovi) si lascia com'è; altrimenti si rifà, tenendo le sezioni vecchie finché arrivano le nuove.
+    /// </summary>
     public async Task Carica(AppModel app)
     {
+        var chi = app.Servizi.Account.Account?.Id;
+        // un altro account: i consigli di chi c'era prima non restano
+        if (chi != account) { account = chi; ultimoCarico = null; parti.Clear(); }
+        app.Cronologia.Usa(chi);
         AggiornaLocali(app);
-        if (ultimoCarico is { } u && DateTimeOffset.Now - u < TimeSpan.FromMinutes(10) && parti.Count > 0) return;
+        if (ultimoCarico is { } u && DateTimeOffset.Now - u < TimeSpan.FromMinutes(10) && app.Cronologia.Versione - versioneCarico < 3 && parti.Count > 0) return;
+        // una lettura nuova prende il posto di quella in corso (la Home riparte quando arriva il profilo)
         var mia = ++generazione;
         Caricando = true;
         bool Fermato() => mia != generazione;
         try
         {
+            // le sezioni dei generi di prima: a fine lettura quelle che non sono tornate si tolgono (un genere non più
+            // fra i primi). Le altre restano se la rete non risponde: meglio una sezione di ieri che una Home vuota.
+            var vecchie = parti.Keys.Where(k => k.StartsWith("genere-", StringComparison.Ordinal) || k == "dischi-genere").ToHashSet();
+            var rifatte = new HashSet<string>();
+            void MettiNuova(SezioneHome sezione) { rifatte.Add(sezione.Id); Metti(sezione); }
+
             var scoperta = app.Servizi.Scoperta;
             var libreria = app.Servizi.Libreria;
             var freddo = app.Cronologia.Ultime(1).Count == 0;
 
             // le classifiche e l'elenco dei generi non dipendono da chi ascolta: partono subito
-            var classifiche = scoperta.Charts();
-            var elenco = scoperta.Genres();
+            var classifiche = Prova(scoperta.Charts());
+            var elenco = Prova<IReadOnlyList<Genre>>(scoperta.Genres());
 
-            // i gusti: i cuori, gli artisti seguiti, gli album salvati
+            // i gusti: cosa ha ascoltato, i cuori, gli artisti seguiti, gli album salvati
             var preferiti = await Prova(libreria.Preferiti());
             var seguiti = await Prova(libreria.ArtistiSeguiti());
             var salvati = await Prova(libreria.AlbumSalvati());
-            var riferimenti = Taste.TopArtists(preferiti, seguiti, salvati, 8);
+            var riferimenti = Taste.TopArtists(app.Cronologia.Ascolti, preferiti, seguiti, salvati, limit: 8).Select(w => w.Artist).ToList();
             if (Fermato()) return;
+
+            // il genere dei dischi dei cuori e degli album salvati, se ancora non si sa (pochi, e si ricorda su disco)
+            await app.Cronologia.CompletaGeneri(preferiti.Take(8).Select(b => b.Album?.Id).OfType<string>().Concat(salvati.Take(4).Select(a => a.Id)));
             var propri = app.Cronologia.GeneriPrincipali(3);
             var generi = propri.Count == 0 ? GeneriDiBase.Take(3).ToList() : propri.ToList();
             // chi ha già ascoltato brani non se li sente riproporre
             var gia = app.Cronologia.Recenti().Union(preferiti.Select(SongIdentity.Key)).ToHashSet();
 
             // 1. le classifiche: bastano per riempire la pagina a chi comincia adesso
-            if (await classifiche is { } globali)
+            var globali = await classifiche;
+            if (Fermato()) return;
+            if (globali is not null)
             {
-                if (globali.Tracks.Count > 0) Metti(new SezioneHome("popolari", freddo ? 10 : 100, "Popular right now", new SezioneHome.Brani(globali.Tracks.Take(16).ToList())));
-                if (globali.Albums.Count > 0) Metti(new SezioneHome("dischi", 110, "Popular albums", new SezioneHome.Dischi(globali.Albums.Take(12).ToList())));
+                if (globali.Tracks.Count > 0) MettiNuova(new SezioneHome("popolari", freddo ? 10 : 100, "Popular right now", new SezioneHome.Brani(globali.Tracks.Take(16).ToList())));
+                if (globali.Albums.Count > 0) MettiNuova(new SezioneHome("dischi", 110, "Popular albums", new SezioneHome.Dischi(globali.Albums.Take(12).ToList())));
             }
             if (Fermato()) return;
 
             // 2. quello che è fatto sui gusti, tutto insieme
-            var scelta = riferimenti.Count == 0 ? Task.FromResult<IReadOnlyList<Track>>([]) : scoperta.Mix(riferimenti, gia, 16);
-            var perPrimo = riferimenti.Count > 0 ? scoperta.BecauseYouListen(riferimenti[0], gia, 12) : Task.FromResult<IReadOnlyList<Track>>([]);
-            var perSecondo = riferimenti.Count > 1 ? scoperta.BecauseYouListen(riferimenti[1], gia, 12) : Task.FromResult<IReadOnlyList<Track>>([]);
+            var scelta = riferimenti.Count == 0 ? Task.FromResult<IReadOnlyList<Track>>([]) : Prova(scoperta.Mix(riferimenti, gia, 16));
+            var perPrimo = riferimenti.Count > 0 ? Prova(scoperta.BecauseYouListen(riferimenti[0], gia, 12)) : Task.FromResult<IReadOnlyList<Track>>([]);
+            var perSecondo = riferimenti.Count > 1 ? Prova(scoperta.BecauseYouListen(riferimenti[1], gia, 12)) : Task.FromResult<IReadOnlyList<Track>>([]);
             var seguitiNomi = seguiti.SelectMany(a => new[] { a.Id, Normalize.Fold(a.Name) })
                 .Concat(riferimenti.SelectMany(a => new[] { a.Id ?? "", Normalize.Fold(a.Name) })).ToHashSet();
-            var simili = riferimenti.Count == 0 ? Task.FromResult<IReadOnlyList<Artist>>([]) : scoperta.SimilarArtists(riferimenti, seguitiNomi, 12);
+            var simili = riferimenti.Count == 0 ? Task.FromResult<IReadOnlyList<Artist>>([]) : Prova(scoperta.SimilarArtists(riferimenti, seguitiNomi, 12));
 
             // 3. i generi di chi ascolta, uno per uno, con la classifica del genere
-            var perGenere = new List<(Genre, Charts)>();
+            var perGenere = new List<(Genre Genere, Charts Letta)>();
             foreach (var genere in generi)
             {
-                if (await scoperta.GenreCharts(genere.Id, 24) is { } letta) perGenere.Add((genere, letta));
+                if (await Prova(scoperta.GenreCharts(genere.Id, 24)) is { } letta) perGenere.Add((genere, letta));
                 if (Fermato()) return;
             }
             foreach (var ((genere, letta), posto) in perGenere.Select((g, i) => (g, i)))
                 if (letta.Tracks.Count > 0)
-                    Metti(new SezioneHome($"genere-{genere.Id}", 70 + posto * 10, $"Trending in {genere.Name}", new SezioneHome.Brani(letta.Tracks.Take(16).ToList()), genere));
-            if (perGenere.Count > 0 && perGenere[0].Item2.Albums.Count > 0)
-                Metti(new SezioneHome("dischi-genere", 105, $"Top {perGenere[0].Item1.Name} albums", new SezioneHome.Dischi(perGenere[0].Item2.Albums.Take(12).ToList()), perGenere[0].Item1));
+                    MettiNuova(new SezioneHome($"genere-{genere.Id}", 70 + posto * 10, $"Trending in {genere.Name}", new SezioneHome.Brani(letta.Tracks.Take(16).ToList()), genere));
+            if (perGenere.Count > 0 && perGenere[0].Letta.Albums.Count > 0)
+                MettiNuova(new SezioneHome("dischi-genere", 105, $"Top {perGenere[0].Genere.Name} albums", new SezioneHome.Dischi(perGenere[0].Letta.Albums.Take(12).ToList()), perGenere[0].Genere));
 
-            if (await scelta is { Count: > 0 } pronta) Metti(new SezioneHome("scelta", 20, "Picked for you", new SezioneHome.Brani(pronta)));
-            if (await perPrimo is { Count: > 0 } primo) Metti(new SezioneHome("perche-1", 30, $"Because you listen to {riferimenti[0].Name}", new SezioneHome.Brani(primo)));
-            if (await perSecondo is { Count: > 0 } secondo) Metti(new SezioneHome("perche-2", 60, $"Because you listen to {riferimenti[1].Name}", new SezioneHome.Brani(secondo)));
-            if (await simili is { Count: > 0 } vicini) Metti(new SezioneHome("simili", 50, "Artists you might like", new SezioneHome.Artisti(vicini)));
+            var sceltaPronta = await scelta;
             if (Fermato()) return;
+            if (sceltaPronta.Count > 0) MettiNuova(new SezioneHome("scelta", 20, "Picked for you", new SezioneHome.Brani(sceltaPronta)));
+            var primo = await perPrimo;
+            if (Fermato()) return;
+            if (primo.Count > 0) MettiNuova(new SezioneHome("perche-1", 30, $"Because you listen to {riferimenti[0].Name}", new SezioneHome.Brani(primo)));
+            var secondo = await perSecondo;
+            if (Fermato()) return;
+            if (secondo.Count > 0 && riferimenti.Count > 1) MettiNuova(new SezioneHome("perche-2", 60, $"Because you listen to {riferimenti[1].Name}", new SezioneHome.Brani(secondo)));
+            var vicini = await simili;
+            if (Fermato()) return;
+            if (vicini.Count > 0) MettiNuova(new SezioneHome("simili", 50, "Artists you might like", new SezioneHome.Artisti(vicini)));
 
             // 4. le playlist delle altre persone e tutti i generi
             var popolari = await Prova(libreria.PlaylistPopolari());
-            if (popolari.Count > 0) Metti(new SezioneHome("playlist", 120, "Popular playlists", new SezioneHome.Playlist(popolari.Take(12).ToList())));
-            if (await elenco is { Count: > 0 } tutti) Metti(new SezioneHome("generi", 200, "Browse by genre", new SezioneHome.Generi(tutti)));
+            var tutti = await elenco;
+            if (Fermato()) return;
+            if (popolari.Count > 0) MettiNuova(new SezioneHome("playlist", 120, "Popular playlists", new SezioneHome.Playlist(popolari.Take(12).ToList())));
+            if (tutti is { Count: > 0 }) MettiNuova(new SezioneHome("generi", 200, "Browse by genre", new SezioneHome.Generi(tutti)));
+
+            foreach (var id in vecchie.Except(rifatte)) parti.Remove(id);
+            Avvisa(nameof(Sezioni));
             ultimoCarico = DateTimeOffset.Now;
+            versioneCarico = app.Cronologia.Versione;
         }
         finally
         {
@@ -158,6 +152,12 @@ public sealed class Scoperta : Osservabile
     {
         try { return await compito; }
         catch (Exception) { return []; }
+    }
+
+    static async Task<T?> Prova<T>(Task<T?> compito) where T : class
+    {
+        try { return await compito; }
+        catch (Exception) { return null; }
     }
 
     /// <summary>Le sezioni che vengono solo da quello che si è ascoltato qui: si rifanno subito, senza rete.</summary>

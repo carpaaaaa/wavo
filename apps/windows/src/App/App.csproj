@@ -10,7 +10,8 @@
     <AssemblyName Condition="'$(AssemblyName)' == ''">Player</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <!-- l'involucro di WebView2 usa il COM classico -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <Version>$(AppVersione)</Version>
   </PropertyGroup>
   <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
@@ -32,17 +33,14 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../PlayerModels/PlayerModels.csproj" />
-    <!-- riattivati all'integrazione: oggi altri agenti li stanno portando e possono non compilare.
     <ProjectReference Include="../PlayerCore/PlayerCore.csproj" />
     <ProjectReference Include="../PlayerCloud/PlayerCloud.csproj" />
     <ProjectReference Include="../PlayerDSP/PlayerDSP.csproj" />
     <ProjectReference Include="../PlayerAudio/PlayerAudio.csproj" />
-    -->
   </ItemGroup>
-  <!-- riattivati all'integrazione (solo Windows):
+  <!-- il lettore web (WebView2) e l'integrazione col sistema: solo Windows -->
   <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">
     <ProjectReference Include="../PlayerWeb/PlayerWeb.csproj" />
     <ProjectReference Include="../PlayerWindows/PlayerWindows.csproj" />
   </ItemGroup>
-  -->
 </Project>
