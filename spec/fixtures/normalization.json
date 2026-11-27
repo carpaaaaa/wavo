@@ -1,0 +1,1515 @@
+{
+  "album" : [
+    {
+      "albumLUFS" : -12.227630952136685,
+      "tracks" : [
+        {
+          "duration" : 200,
+          "lufs" : -14
+        },
+        {
+          "duration" : 100,
+          "lufs" : -10
+        }
+      ]
+    },
+    {
+      "albumLUFS" : -14,
+      "tracks" : [
+        {
+          "duration" : 200,
+          "lufs" : -14
+        }
+      ]
+    },
+    {
+      "albumLUFS" : null,
+      "tracks" : [
+        {
+          "duration" : 0,
+          "lufs" : -14
+        },
+        {
+          "duration" : 100,
+          "lufs" : "-Infinity"
+        }
+      ]
+    },
+    {
+      "albumLUFS" : null,
+      "tracks" : [
+
+      ]
+    },
+    {
+      "albumLUFS" : -13.530713581417455,
+      "tracks" : [
+        {
+          "duration" : 60,
+          "lufs" : -20
+        },
+        {
+          "duration" : 30,
+          "lufs" : -8
+        },
+        {
+          "duration" : 300,
+          "lufs" : -14
+        }
+      ]
+    }
+  ],
+  "decibelFloor" : -160,
+  "decibels" : [
+    {
+      "dB" : -160,
+      "linear" : 1e-08,
+      "linearFloat" : 9.99999993922529e-09
+    },
+    {
+      "dB" : -60,
+      "linear" : 0.001,
+      "linearFloat" : 0.0010000000474974513
+    },
+    {
+      "dB" : -6,
+      "linear" : 0.5011872336272722,
+      "linearFloat" : 0.5011872053146362
+    },
+    {
+      "dB" : 0,
+      "linear" : 1,
+      "linearFloat" : 1
+    },
+    {
+      "dB" : 6,
+      "linear" : 1.9952623149688795,
+      "linearFloat" : 1.9952623844146729
+    },
+    {
+      "dB" : 12,
+      "linear" : 3.9810717055349722,
+      "linearFloat" : 3.981071949005127
+    }
+  ],
+  "gain" : [
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "off",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -11,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "quiet",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -6,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "normal",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 19,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 19,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 19,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 19,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -30,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 3,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -14,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -3,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -8,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 20,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 20,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 20,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 2,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 20,
+      "limiterAvailable" : true,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 5,
+      "limiterAvailable" : false,
+      "measuredLUFS" : -60,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : true,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : -30,
+      "limiterAvailable" : false,
+      "measuredLUFS" : 20,
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : null
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : -0.1
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : -3
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : true,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : -6
+    },
+    {
+      "gainDB" : 0,
+      "limiterAvailable" : false,
+      "measuredLUFS" : "-Infinity",
+      "target" : "loud",
+      "truePeakDB" : -6
+    }
+  ],
+  "header" : {
+    "about" : "PlayerDSP normalisation (file engine): targets, NormalizationGain.gainDB (gain = target - measured; a positive gain is capped by -1 dBTP minus the true peak, assumed 0 dBTP when unknown, unless the target allows the limiter and the limiter is on; then clamped to [-30, +20]), album loudness, ReplayGain conversions, decibel helpers.",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "1e-9 absolute; decibels[].linearFloat is float32: 1e-5 relative"
+  },
+  "maximumGainDB" : 20,
+  "minimumGainDB" : -30,
+  "peakCeilingDB" : -1,
+  "peakFromLinear" : [
+    {
+      "dB" : 0,
+      "linear" : 1
+    },
+    {
+      "dB" : -6.020599913279624,
+      "linear" : 0.5
+    },
+    {
+      "dB" : -0.10000083170015645,
+      "linear" : 0.988553
+    },
+    {
+      "dB" : -160,
+      "linear" : 1e-08
+    },
+    {
+      "dB" : -160,
+      "linear" : 1e-09
+    },
+    {
+      "dB" : -160,
+      "linear" : 0
+    }
+  ],
+  "replayGain" : [
+    {
+      "back" : -8,
+      "lufs" : -10,
+      "replayGainDB" : -8
+    },
+    {
+      "back" : 0,
+      "lufs" : -18,
+      "replayGainDB" : 0
+    },
+    {
+      "back" : 4.5,
+      "lufs" : -22.5,
+      "replayGainDB" : 4.5
+    }
+  ],
+  "replayGainReferenceLUFS" : -18,
+  "targets" : [
+    {
+      "allowsLimiter" : false,
+      "lufs" : null,
+      "target" : "off"
+    },
+    {
+      "allowsLimiter" : false,
+      "lufs" : -19,
+      "target" : "quiet"
+    },
+    {
+      "allowsLimiter" : false,
+      "lufs" : -14,
+      "target" : "normal"
+    },
+    {
+      "allowsLimiter" : true,
+      "lufs" : -11,
+      "target" : "loud"
+    }
+  ]
+}

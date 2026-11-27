@@ -1,0 +1,434 @@
+{
+  "halfLifeDays" : 21,
+  "header" : {
+    "about" : "PlayerCore.Taste.topArtists (play = 0.5^(days/21), heart 2, followed 3, saved album 1.5; key = fold(firstArtist(name)); sort by weight desc then name asc) and topGenres (genre id 0 ignored; ties by id).",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "weights 1e-12 relative; order exact"
+  },
+  "topArtists" : [
+    {
+      "albums" : [
+
+      ],
+      "followed" : [
+
+      ],
+      "hearts" : [
+
+      ],
+      "limit" : 8,
+      "name" : "plays age with a 21 day half life",
+      "now" : 1800000000,
+      "plays" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Alfa"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Alfa"
+          },
+          "at" : 1798185600
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Beta"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Gamma"
+          },
+          "at" : 1796371200
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Delta"
+          },
+          "at" : 1800259200
+        }
+      ],
+      "top" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Alfa"
+          },
+          "weight" : 1.5
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Beta"
+          },
+          "weight" : 1
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Delta"
+          },
+          "weight" : 1
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Gamma"
+          },
+          "weight" : 0.25
+        }
+      ]
+    },
+    {
+      "albums" : [
+        {
+          "id" : null,
+          "name" : "Delta"
+        }
+      ],
+      "followed" : [
+        {
+          "id" : "dz:7",
+          "name" : "Gamma"
+        }
+      ],
+      "hearts" : [
+        {
+          "id" : null,
+          "name" : "Beta"
+        }
+      ],
+      "limit" : 8,
+      "name" : "hearts 2, followed 3, saved albums 1.5",
+      "now" : 1800000000,
+      "plays" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Alfa"
+          },
+          "at" : 1800000000
+        }
+      ],
+      "top" : [
+        {
+          "artist" : {
+            "id" : "dz:7",
+            "name" : "Gamma"
+          },
+          "weight" : 3
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Beta"
+          },
+          "weight" : 2
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Delta"
+          },
+          "weight" : 1.5
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Alfa"
+          },
+          "weight" : 1
+        }
+      ]
+    },
+    {
+      "albums" : [
+
+      ],
+      "followed" : [
+
+      ],
+      "hearts" : [
+
+      ],
+      "limit" : 8,
+      "name" : "names fold together, the reference with an id wins, ties sorted by name",
+      "now" : 1800000000,
+      "plays" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Beyoncé"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : "dz:145",
+            "name" : "BEYONCE"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Zeta & Eta"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "zeta"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Aria"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Brio"
+          },
+          "at" : 1800000000
+        }
+      ],
+      "top" : [
+        {
+          "artist" : {
+            "id" : "dz:145",
+            "name" : "BEYONCE"
+          },
+          "weight" : 2
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Zeta & Eta"
+          },
+          "weight" : 2
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Aria"
+          },
+          "weight" : 1
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Brio"
+          },
+          "weight" : 1
+        }
+      ]
+    },
+    {
+      "albums" : [
+
+      ],
+      "followed" : [
+
+      ],
+      "hearts" : [
+
+      ],
+      "limit" : 2,
+      "name" : "limit",
+      "now" : 1800000000,
+      "plays" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Uno"
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Due"
+          },
+          "at" : 1799913600
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Tre"
+          },
+          "at" : 1799827200
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Quattro"
+          },
+          "at" : 1799740800
+        }
+      ],
+      "top" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Uno"
+          },
+          "weight" : 1
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "Due"
+          },
+          "weight" : 0.9675317785238916
+        }
+      ]
+    },
+    {
+      "albums" : [
+
+      ],
+      "followed" : [
+
+      ],
+      "hearts" : [
+
+      ],
+      "limit" : 8,
+      "name" : "empty names are skipped",
+      "now" : 1800000000,
+      "plays" : [
+        {
+          "artist" : {
+            "id" : null,
+            "name" : ""
+          },
+          "at" : 1800000000
+        },
+        {
+          "artist" : {
+            "id" : null,
+            "name" : "!!!"
+          },
+          "at" : 1800000000
+        }
+      ],
+      "top" : [
+
+      ]
+    }
+  ],
+  "topGenres" : [
+    {
+      "items" : [
+        {
+          "genres" : [
+            {
+              "id" : 132,
+              "name" : "Pop"
+            }
+          ],
+          "weight" : 1
+        },
+        {
+          "genres" : [
+            {
+              "id" : 152,
+              "name" : "Rock"
+            },
+            {
+              "id" : 132,
+              "name" : "Pop"
+            }
+          ],
+          "weight" : 0.5
+        },
+        {
+          "genres" : [
+            {
+              "id" : 116,
+              "name" : "Rap/Hip Hop"
+            }
+          ],
+          "weight" : 2
+        },
+        {
+          "genres" : [
+            {
+              "id" : 0,
+              "name" : "All"
+            }
+          ],
+          "weight" : 1
+        }
+      ],
+      "top" : [
+        {
+          "id" : 116,
+          "name" : "Rap/Hip Hop"
+        },
+        {
+          "id" : 132,
+          "name" : "Pop"
+        },
+        {
+          "id" : 152,
+          "name" : "Rock"
+        }
+      ]
+    },
+    {
+      "items" : [
+        {
+          "genres" : [
+            {
+              "id" : 152,
+              "name" : "Rock"
+            }
+          ],
+          "weight" : 1
+        },
+        {
+          "genres" : [
+            {
+              "id" : 132,
+              "name" : "Pop"
+            }
+          ],
+          "weight" : 1
+        }
+      ],
+      "top" : [
+        {
+          "id" : 132,
+          "name" : "Pop"
+        },
+        {
+          "id" : 152,
+          "name" : "Rock"
+        }
+      ]
+    },
+    {
+      "items" : [
+
+      ],
+      "top" : [
+
+      ]
+    }
+  ]
+}

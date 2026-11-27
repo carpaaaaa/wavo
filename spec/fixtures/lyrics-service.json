@@ -1,0 +1,193 @@
+{
+  "cases" : [
+    {
+      "answer" : {
+        "kind" : "synced",
+        "provider" : "lrclib",
+        "wordTimingIsReal" : true
+      },
+      "asked" : [
+        "lrclib"
+      ],
+      "name" : "first has real word timing: the second is not asked",
+      "providers" : [
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : true
+        },
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : true
+        }
+      ]
+    },
+    {
+      "answer" : {
+        "kind" : "synced",
+        "provider" : "ttml",
+        "wordTimingIsReal" : true
+      },
+      "asked" : [
+        "lrclib",
+        "ttml"
+      ],
+      "name" : "estimated first, real second: second wins",
+      "providers" : [
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : false
+        },
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : true
+        }
+      ]
+    },
+    {
+      "answer" : {
+        "kind" : "synced",
+        "provider" : "lrclib",
+        "wordTimingIsReal" : false
+      },
+      "asked" : [
+        "lrclib",
+        "ttml"
+      ],
+      "name" : "both line timed: the first wins",
+      "providers" : [
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : false
+        },
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : false
+        }
+      ]
+    },
+    {
+      "answer" : {
+        "kind" : "plain",
+        "provider" : "lrclib",
+        "wordTimingIsReal" : null
+      },
+      "asked" : [
+        "lrclib",
+        "ttml"
+      ],
+      "name" : "plain first, nothing second",
+      "providers" : [
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : false,
+          "plain" : "testo",
+          "wordTimingIsReal" : null
+        },
+        {
+          "kind" : "notFound"
+        }
+      ]
+    },
+    {
+      "answer" : {
+        "kind" : "synced",
+        "provider" : "ttml",
+        "wordTimingIsReal" : false
+      },
+      "asked" : [
+        "lrclib",
+        "ttml"
+      ],
+      "name" : "plain first, lines second: lines win",
+      "providers" : [
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : false,
+          "plain" : "testo",
+          "wordTimingIsReal" : null
+        },
+        {
+          "instrumental" : false,
+          "kind" : "found",
+          "lines" : true,
+          "plain" : null,
+          "wordTimingIsReal" : false
+        }
+      ]
+    },
+    {
+      "answer" : {
+        "kind" : "instrumental",
+        "provider" : "lrclib",
+        "wordTimingIsReal" : null
+      },
+      "asked" : [
+        "lrclib",
+        "ttml"
+      ],
+      "name" : "instrumental first, nothing second",
+      "providers" : [
+        {
+          "instrumental" : true,
+          "kind" : "found",
+          "lines" : false,
+          "plain" : null,
+          "wordTimingIsReal" : null
+        },
+        {
+          "kind" : "notFound"
+        }
+      ]
+    },
+    {
+      "answer" : {
+        "kind" : "none",
+        "provider" : null,
+        "wordTimingIsReal" : null
+      },
+      "asked" : [
+        "lrclib",
+        "ttml"
+      ],
+      "name" : "nothing, one unavailable",
+      "providers" : [
+        {
+          "kind" : "notFound"
+        },
+        {
+          "kind" : "unavailable"
+        }
+      ]
+    }
+  ],
+  "header" : {
+    "about" : "PlayerCore.LyricsService: providers asked in order (lrclib, then ttml), stop at the first real word timing; then the best answer by rank (real words, lines, plain, instrumental, none). Cache lifetimes: real words never expire, estimated 30 days, none 7 days, answers given while a provider was unavailable 1 day.",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "exact"
+  },
+  "lifetimesSeconds" : {
+    "estimated" : 2592000,
+    "incomplete" : 86400,
+    "negative" : 604800
+  }
+}

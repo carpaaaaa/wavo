@@ -1,0 +1,189 @@
+{
+  "cases" : [
+    {
+      "artist" : "Daft Punk",
+      "artistKey" : "daftpunk",
+      "baseTitle" : "Get Lucky",
+      "keyFromStrings" : "getlucky|daftpunk",
+      "keyFromTrack" : "getlucky|daftpunk",
+      "title" : "Get Lucky (feat. Pharrell Williams)",
+      "trackKey" : "dz:1"
+    },
+    {
+      "artist" : "Daft Punk, Pharrell Williams",
+      "artistKey" : "daftpunk",
+      "baseTitle" : "Get Lucky",
+      "keyFromStrings" : "getlucky|daftpunk",
+      "keyFromTrack" : "getlucky|daftpunk",
+      "title" : "Get Lucky - Radio Edit",
+      "trackKey" : "dz:2"
+    },
+    {
+      "artist" : "The Rolling Stones",
+      "artistKey" : "therollingstones",
+      "baseTitle" : "(I Can't Get No) Satisfaction",
+      "keyFromStrings" : "icantgetnosatisfaction|therollingstones",
+      "keyFromTrack" : "icantgetnosatisfaction|therollingstones",
+      "title" : "(I Can't Get No) Satisfaction",
+      "trackKey" : "dz:3"
+    },
+    {
+      "artist" : "The Rolling Stones",
+      "artistKey" : "therollingstones",
+      "baseTitle" : "(I Can't Get No) Satisfaction",
+      "keyFromStrings" : "icantgetnosatisfaction|therollingstones",
+      "keyFromTrack" : "icantgetnosatisfaction|therollingstones",
+      "title" : "(I Can't Get No) Satisfaction (Live)",
+      "trackKey" : "dz:4"
+    },
+    {
+      "artist" : "Queen",
+      "artistKey" : "queen",
+      "baseTitle" : "Bohemian Rhapsody",
+      "keyFromStrings" : "bohemianrhapsody|queen",
+      "keyFromTrack" : "bohemianrhapsody|queen",
+      "title" : "Bohemian Rhapsody - Remastered 2011",
+      "trackKey" : "dz:5"
+    },
+    {
+      "artist" : "The Weeknd",
+      "artistKey" : "theweeknd",
+      "baseTitle" : "Blinding Lights",
+      "keyFromStrings" : "blindinglights|theweeknd",
+      "keyFromTrack" : "blindinglights|theweeknd",
+      "title" : "Blinding Lights - Live at Wembley",
+      "trackKey" : "dz:6"
+    },
+    {
+      "artist" : "Artist",
+      "artistKey" : "artist",
+      "baseTitle" : "Song",
+      "keyFromStrings" : "song|artist",
+      "keyFromTrack" : "song|artist",
+      "title" : "Song \u2014 Live at Home",
+      "trackKey" : "dz:7"
+    },
+    {
+      "artist" : "Artist",
+      "artistKey" : "artist",
+      "baseTitle" : "Song",
+      "keyFromStrings" : "song|artist",
+      "keyFromTrack" : "song|artist",
+      "title" : "Song \u2013 Edit",
+      "trackKey" : "dz:8"
+    },
+    {
+      "artist" : "Artist",
+      "artistKey" : "artist",
+      "baseTitle" : "Song\u2014Live",
+      "keyFromStrings" : "songlive|artist",
+      "keyFromTrack" : "songlive|artist",
+      "title" : "Song\u2014Live",
+      "trackKey" : "dz:9"
+    },
+    {
+      "artist" : "Artist & Friend",
+      "artistKey" : "artist",
+      "baseTitle" : "Song",
+      "keyFromStrings" : "song|artist",
+      "keyFromTrack" : "song|artist",
+      "title" : "Song [Deluxe]",
+      "trackKey" : "dz:10"
+    },
+    {
+      "artist" : "Artist feat. Other",
+      "artistKey" : "artist",
+      "baseTitle" : "Song",
+      "keyFromStrings" : "song|artist",
+      "keyFromTrack" : "song|artist",
+      "title" : "Song (Live)",
+      "trackKey" : "dz:11"
+    },
+    {
+      "artist" : "Artist",
+      "artistKey" : "artist",
+      "baseTitle" : "Song",
+      "keyFromStrings" : "song|artist",
+      "keyFromTrack" : "song|artist",
+      "title" : "Song - Live",
+      "trackKey" : "dz:12"
+    },
+    {
+      "artist" : "Band",
+      "artistKey" : "band",
+      "baseTitle" : "!!!",
+      "keyFromStrings" : "|band",
+      "keyFromTrack" : "dz:13",
+      "title" : "!!!",
+      "trackKey" : "dz:13"
+    },
+    {
+      "artist" : "Band",
+      "artistKey" : "band",
+      "baseTitle" : "...",
+      "keyFromStrings" : "|band",
+      "keyFromTrack" : "dz:14",
+      "title" : "...",
+      "trackKey" : "dz:14"
+    },
+    {
+      "artist" : "Band",
+      "artistKey" : "band",
+      "baseTitle" : "(((",
+      "keyFromStrings" : "|band",
+      "keyFromTrack" : "dz:15",
+      "title" : "(((",
+      "trackKey" : "dz:15"
+    },
+    {
+      "artist" : "Ａｄｅｌｅ",
+      "artistKey" : "adele",
+      "baseTitle" : "Ｈｅｌｌｏ",
+      "keyFromStrings" : "hello|adele",
+      "keyFromTrack" : "hello|adele",
+      "title" : "Ｈｅｌｌｏ",
+      "trackKey" : "dz:16"
+    },
+    {
+      "artist" : "Ke$ha",
+      "artistKey" : "kesha",
+      "baseTitle" : "Tik Tok",
+      "keyFromStrings" : "tiktok|kesha",
+      "keyFromTrack" : "tiktok|kesha",
+      "title" : "Tik Tok",
+      "trackKey" : "dz:17"
+    },
+    {
+      "artist" : "",
+      "artistKey" : "",
+      "baseTitle" : "Song",
+      "keyFromStrings" : "song|",
+      "keyFromTrack" : "song|",
+      "title" : "Song",
+      "trackKey" : "dz:18"
+    },
+    {
+      "artist" : "Artist",
+      "artistKey" : "artist",
+      "baseTitle" : "- Intro",
+      "keyFromStrings" : "intro|artist",
+      "keyFromTrack" : "intro|artist",
+      "title" : "- Intro",
+      "trackKey" : "dz:19"
+    },
+    {
+      "artist" : "Le Onde",
+      "artistKey" : "leonde",
+      "baseTitle" : "Luce bianca",
+      "keyFromStrings" : "lucebianca|leonde",
+      "keyFromTrack" : "lucebianca|leonde",
+      "title" : "Luce bianca (feat. X) - Live",
+      "trackKey" : "dz:20"
+    }
+  ],
+  "header" : {
+    "about" : "PlayerCore.SongIdentity: baseTitle, key(title:artist:), key(track) (falls back to track.key when the folded base title is empty; artist = first ArtistRef), artistKey",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "exact string equality"
+  }
+}

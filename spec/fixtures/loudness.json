@@ -1,0 +1,349 @@
+{
+  "absoluteGate" : -70,
+  "energyToLoudness" : [
+    {
+      "energy" : 1,
+      "lufs" : -0.691
+    },
+    {
+      "energy" : 0.5,
+      "lufs" : -3.701299956639812
+    },
+    {
+      "energy" : 0.001,
+      "lufs" : -30.691
+    },
+    {
+      "energy" : 1e-30,
+      "lufs" : "-Infinity"
+    },
+    {
+      "energy" : 1e-31,
+      "lufs" : "-Infinity"
+    },
+    {
+      "energy" : 0,
+      "lufs" : "-Infinity"
+    }
+  ],
+  "header" : {
+    "about" : "PlayerDSP.LoudnessMeter (ITU-R BS.1770-4: K weighting, 400 ms blocks every 100 ms, absolute gate -70 LUFS, relative gate -10 LU, 0.1 LU histogram) on synthetic signals fed in one call; KWeighting coefficients. truePeakDB comes from float32 arithmetic.",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "integrated/momentary/shortTerm 0.01 LU; samplePeakDB (float32) 1e-5 dB; truePeakDB (float32) 0.01 dB; coefficients 1e-12 relative; noise generator values exact"
+  },
+  "kWeighting" : [
+    {
+      "highPass" : {
+        "a1" : -1.989169673629796,
+        "a2" : 0.9891990357870393,
+        "b0" : 0.9995600645425144,
+        "b1" : -1.999120129085029,
+        "b2" : 0.9995600645425144
+      },
+      "responseDB" : [
+        -13.275371581099298,
+        -7.8725299459907605,
+        -5.5669296372958135,
+        -2.701216875332458,
+        -1.7318139051913786,
+        -0.7277585836388755,
+        -0.43498036608357554,
+        -0.15294575572777458,
+        -0.07500959738814496,
+        0.04233480685721252,
+        0.1338903996202458,
+        0.6966396811646406,
+        1.340509831615916,
+        3.072172029009989,
+        3.5812498482302213,
+        3.9690508530737985,
+        4.014103021790434,
+        4.039673954846566,
+        4.0420278340211535,
+        4.042833590926874,
+        4.043017682588835,
+        4.043079677304338,
+        4.04310975184746,
+        4.043119027263174
+      ],
+      "sampleRate" : 44100,
+      "shelf" : {
+        "a1" : -1.6636551132560204,
+        "a2" : 0.7125954280732254,
+        "b0" : 1.5308412300503478,
+        "b1" : -2.6509799951547297,
+        "b2" : 1.169079079921587
+      }
+    },
+    {
+      "highPass" : {
+        "a1" : -1.9900474548339797,
+        "a2" : 0.9900722503662099,
+        "b0" : 1,
+        "b1" : -2,
+        "b2" : 1
+      },
+      "responseDB" : [
+        -13.27536779243677,
+        -7.8725286366571074,
+        -5.566929953259336,
+        -2.701219893987523,
+        -1.7318180134545482,
+        -0.7277635555592262,
+        -0.43498479703263937,
+        -0.15294303211990454,
+        -0.07499339646097467,
+        0.04246218935224595,
+        0.13419064226862346,
+        0.6977043960895093,
+        1.3416722672989452,
+        3.071256955416039,
+        3.579753824578611,
+        3.967996944009147,
+        4.01338402524843,
+        4.0394120340930435,
+        4.041882222570134,
+        4.042762073782009,
+        4.042976958437147,
+        4.043055339257269,
+        4.043098031479104,
+        4.0431141836153035
+      ],
+      "sampleRate" : 48000,
+      "shelf" : {
+        "a1" : -1.6906592931824103,
+        "a2" : 0.7324807742158501,
+        "b0" : 1.5351248595869702,
+        "b1" : -2.6916961894063807,
+        "b2" : 1.19839281085285
+      }
+    },
+    {
+      "highPass" : {
+        "a1" : -1.9950175447247156,
+        "a2" : 0.9950237590409233,
+        "b0" : 1.0024927889863429,
+        "b1" : -2.0049855779726857,
+        "b2" : 1.0024927889863429
+      },
+      "responseDB" : [
+        -13.275352407045576,
+        -7.8725233195666355,
+        -5.566931236227828,
+        -2.7012321515718924,
+        -1.731834694533791,
+        -0.7277837342516539,
+        -0.4350027598264541,
+        -0.15293179662878825,
+        -0.07492718509287767,
+        0.04298157156996999,
+        0.1354137207654156,
+        0.702026359266888,
+        1.3463786129028241,
+        3.0675586837960136,
+        3.5736878080744012,
+        3.9636445161047886,
+        4.010363214871437,
+        4.0382206271022225,
+        4.04116249955682,
+        4.042350135696459,
+        4.042699238654902,
+        4.042854061135204,
+        4.042962712903384,
+        4.043023126561447
+      ],
+      "sampleRate" : 96000,
+      "shelf" : {
+        "a1" : -1.8446094698901085,
+        "a2" : 0.8558433229306412,
+        "b0" : 1.5597142289757966,
+        "b1" : -2.9267415782510824,
+        "b2" : 1.3782612023158187
+      }
+    }
+  ],
+  "noise" : {
+    "algorithm" : "state: UInt32 = seed; white(): state ^= state << 13; state ^= state >> 17; state ^= state << 5 (all on UInt32, shifts drop bits); return Double(state) / 4294967296.0 * 2.0 - 1.0. pink(): w = white(); b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913; return b0 + b1 + b2 + w * 0.1848 (b0, b1, b2 start at 0, all Double, evaluated left to right).",
+    "firstPink" : [
+      0.09690047072696001,
+      -1.3021776621082108,
+      -1.4905107914120619,
+      -0.9710429952751137,
+      -0.9379408195963315,
+      -1.8196044228257982,
+      -1.1394594664211064,
+      -0.05398187281114364
+    ],
+    "firstWhite" : [
+      0.059336977545171976,
+      -0.8331560329534113,
+      -0.4364942591637373,
+      0.013295721262693405,
+      -0.12322908267378807,
+      -0.6745335697196424,
+      0.07648648181930184,
+      0.5398080539889634
+    ],
+    "seed" : 305419896
+  },
+  "relativeGate" : -10,
+  "signals" : [
+    {
+      "channels" : 2,
+      "definition" : "x[n] = Float(10^(L/20) * sin(2 * pi * 1000 * n / fs)), same on both channels",
+      "dualMono" : true,
+      "frames" : 480000,
+      "integrated" : -19.993298676295016,
+      "momentary" : -19.9932955866008,
+      "name" : "stereo 1 kHz sine at -20.0 dBFS peak, 48000 Hz, 10 s",
+      "samplePeakDB" : -20,
+      "sampleRate" : 48000,
+      "shortTerm" : -19.993295586600798,
+      "truePeakDB" : -20
+    },
+    {
+      "channels" : 2,
+      "definition" : "x[n] = Float(10^(L/20) * sin(2 * pi * 1000 * n / fs)), same on both channels",
+      "dualMono" : true,
+      "frames" : 441000,
+      "integrated" : -22.99436342709577,
+      "momentary" : -22.9943603379559,
+      "name" : "stereo 1 kHz sine at -23.0 dBFS peak, 44100 Hz, 10 s",
+      "samplePeakDB" : -23.00005340576172,
+      "sampleRate" : 44100,
+      "shortTerm" : -22.994360337896946,
+      "truePeakDB" : -22.99993133544922
+    },
+    {
+      "channels" : 2,
+      "definition" : "x[n] = Float(10^(L/20) * sin(2 * pi * 1000 * n / fs)), same on both channels",
+      "dualMono" : true,
+      "frames" : 480000,
+      "integrated" : -2.9932987668398225,
+      "momentary" : -2.9932956771457038,
+      "name" : "stereo 1 kHz sine at -3.0 dBFS peak, 48000 Hz, 10 s",
+      "samplePeakDB" : -3,
+      "sampleRate" : 48000,
+      "shortTerm" : -2.9932956771457007,
+      "truePeakDB" : -3
+    },
+    {
+      "channels" : 1,
+      "definition" : "one channel, counted twice",
+      "dualMono" : true,
+      "frames" : 480000,
+      "integrated" : -19.993298676295016,
+      "momentary" : -19.9932955866008,
+      "name" : "mono 1 kHz sine at -20 dBFS, dual mono",
+      "samplePeakDB" : -20,
+      "sampleRate" : 48000,
+      "shortTerm" : -19.993295586600798,
+      "truePeakDB" : -20
+    },
+    {
+      "channels" : 1,
+      "definition" : "one channel, counted once",
+      "dualMono" : false,
+      "frames" : 480000,
+      "integrated" : -23.003598632934825,
+      "momentary" : -23.003595543240618,
+      "name" : "mono 1 kHz sine at -20 dBFS, not dual mono",
+      "samplePeakDB" : -20,
+      "sampleRate" : 48000,
+      "shortTerm" : -23.00359554324061,
+      "truePeakDB" : -20
+    },
+    {
+      "channels" : 2,
+      "definition" : "zeros, 10 s stereo",
+      "dualMono" : true,
+      "frames" : 480000,
+      "integrated" : "-Infinity",
+      "momentary" : "-Infinity",
+      "name" : "silence",
+      "samplePeakDB" : -160,
+      "sampleRate" : 48000,
+      "shortTerm" : "-Infinity",
+      "truePeakDB" : -160
+    },
+    {
+      "channels" : 2,
+      "definition" : "1 kHz at -20 dBFS, 14400 frames",
+      "dualMono" : true,
+      "frames" : 14400,
+      "integrated" : "-Infinity",
+      "momentary" : "-Infinity",
+      "name" : "300 ms sine (shorter than one block)",
+      "samplePeakDB" : -20,
+      "sampleRate" : 48000,
+      "shortTerm" : "-Infinity",
+      "truePeakDB" : -20
+    },
+    {
+      "channels" : 2,
+      "definition" : "1 kHz sine; amplitude switches at n = 480000",
+      "dualMono" : true,
+      "frames" : 960000,
+      "integrated" : -20.058267790485896,
+      "momentary" : -39.99329555955406,
+      "name" : "relative gate: 10 s at -20 dBFS then 10 s at -40 dBFS",
+      "samplePeakDB" : -20,
+      "sampleRate" : 48000,
+      "shortTerm" : -39.99329556045691,
+      "truePeakDB" : -20
+    },
+    {
+      "channels" : 2,
+      "definition" : "1 kHz sine; amplitude switches at n = 480000",
+      "dualMono" : true,
+      "frames" : 960000,
+      "integrated" : -20.058929204684738,
+      "momentary" : -89.99329556998411,
+      "name" : "absolute gate: 10 s at -20 dBFS then 10 s at -90 dBFS",
+      "samplePeakDB" : -20,
+      "sampleRate" : 48000,
+      "shortTerm" : -89.9932955699841,
+      "truePeakDB" : -20
+    },
+    {
+      "channels" : 2,
+      "definition" : "x[n] = Float(sin(2 * pi * 12000 * n / 48000 + pi / 4)); samples reach only 0.7071",
+      "dualMono" : true,
+      "frames" : 480000,
+      "integrated" : 3.3516635082678885,
+      "momentary" : 3.3516638003518002,
+      "name" : "true peak: 12 kHz sine at full scale, phase pi/4",
+      "samplePeakDB" : -3.0103001594543457,
+      "sampleRate" : 48000,
+      "shortTerm" : 3.351663800351801,
+      "truePeakDB" : -0.06228647753596306
+    },
+    {
+      "channels" : 2,
+      "definition" : "see `noise` below: left and right take alternate values of one generator, each scaled by 0.05 then cast to Float",
+      "dualMono" : true,
+      "frames" : 480000,
+      "integrated" : -17.791470265769156,
+      "momentary" : -17.798146391762664,
+      "name" : "pink-ish noise, seed 0x12345678, 10 s stereo",
+      "samplePeakDB" : -8.541748046875,
+      "sampleRate" : 48000,
+      "shortTerm" : -17.7945455430152,
+      "truePeakDB" : -8.145139694213867
+    },
+    {
+      "channels" : 1,
+      "definition" : "one generator, each value scaled by 0.1 then cast to Float",
+      "dualMono" : true,
+      "frames" : 441000,
+      "integrated" : -12.508907916599759,
+      "momentary" : -12.49433169755135,
+      "name" : "pink-ish noise, seed 1, mono dual, 44100 Hz, 10 s",
+      "samplePeakDB" : -2.677443027496338,
+      "sampleRate" : 44100,
+      "shortTerm" : -12.51238138863195,
+      "truePeakDB" : -2.583120346069336
+    }
+  ],
+  "sine" : "x[n] = Float(amplitude * sin(2.0 * pi * frequency * Double(n) / sampleRate + phase)), amplitude = 10^(dBFS / 20)"
+}

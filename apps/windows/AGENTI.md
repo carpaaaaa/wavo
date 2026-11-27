@@ -19,8 +19,9 @@ Lo studio che ha deciso la strada è nella nota Mind «Wavo per Windows».
 - `src/PlayerModels` è finito: se serve aggiungere qualcosa, lo si chiede, non lo si cambia.
 - Tutto fuori dalle proprie cartelle. `Packages/` e `apps/mac` si leggono soltanto.
 - Mai commit, stash, reset o cambi di ramo: la cartella è condivisa con altre sessioni.
-- Per ora **non** si portano `Packages/PlayerImport` né il foglio di import (`FoglioImporta.swift`, `Stato/Importazione*`,
-  `Stato/Accesso*`): l'import viene riprogettato in un'altra sessione.
+- L'import è stato riprogettato (commit `09be766`, note in `apps/mac/NOTES-import.md`): si entra con l'account
+  Spotify, YouTube Music o Apple Music. Su Windows Spotify e YouTube passano da WebView2 come sul Mac; Apple Music non
+  ha MusicKit su Windows e resta fuori (si usa il file XML della libreria).
 
 ## Regole di casa (le controlla `Scripts/controlla.sh regole`)
 

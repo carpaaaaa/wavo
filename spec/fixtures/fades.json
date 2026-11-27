@@ -1,0 +1,710 @@
+{
+  "antiClickRamp" : [
+    {
+      "rampFrames" : 441,
+      "sampleRate" : 44100
+    },
+    {
+      "rampFrames" : 480,
+      "sampleRate" : 48000
+    },
+    {
+      "rampFrames" : 960,
+      "sampleRate" : 96000
+    }
+  ],
+  "curves" : [
+    {
+      "curve" : "linear",
+      "samples" : [
+        {
+          "gainIn" : 0,
+          "gainOut" : 1,
+          "t" : -0.1
+        },
+        {
+          "gainIn" : 0,
+          "gainOut" : 1,
+          "t" : 0
+        },
+        {
+          "gainIn" : 0.10000000149011612,
+          "gainOut" : 0.8999999761581421,
+          "t" : 0.1
+        },
+        {
+          "gainIn" : 0.25,
+          "gainOut" : 0.75,
+          "t" : 0.25
+        },
+        {
+          "gainIn" : 0.5,
+          "gainOut" : 0.5,
+          "t" : 0.5
+        },
+        {
+          "gainIn" : 0.75,
+          "gainOut" : 0.25,
+          "t" : 0.75
+        },
+        {
+          "gainIn" : 0.8999999761581421,
+          "gainOut" : 0.10000000149011612,
+          "t" : 0.9
+        },
+        {
+          "gainIn" : 1,
+          "gainOut" : 0,
+          "t" : 1
+        },
+        {
+          "gainIn" : 1,
+          "gainOut" : 0,
+          "t" : 1.1
+        }
+      ]
+    },
+    {
+      "curve" : "equalPower",
+      "samples" : [
+        {
+          "gainIn" : 0,
+          "gainOut" : 1,
+          "t" : -0.1
+        },
+        {
+          "gainIn" : 0,
+          "gainOut" : 1,
+          "t" : 0
+        },
+        {
+          "gainIn" : 0.15643446147441864,
+          "gainOut" : 0.9876883625984192,
+          "t" : 0.1
+        },
+        {
+          "gainIn" : 0.3826834261417389,
+          "gainOut" : 0.9238795042037964,
+          "t" : 0.25
+        },
+        {
+          "gainIn" : 0.7071067690849304,
+          "gainOut" : 0.7071067690849304,
+          "t" : 0.5
+        },
+        {
+          "gainIn" : 0.9238795042037964,
+          "gainOut" : 0.3826834261417389,
+          "t" : 0.75
+        },
+        {
+          "gainIn" : 0.9876883625984192,
+          "gainOut" : 0.15643446147441864,
+          "t" : 0.9
+        },
+        {
+          "gainIn" : 1,
+          "gainOut" : 6.123234262925839e-17,
+          "t" : 1
+        },
+        {
+          "gainIn" : 1,
+          "gainOut" : 6.123234262925839e-17,
+          "t" : 1.1
+        }
+      ]
+    }
+  ],
+  "envelope" : {
+    "fadeIn" : {
+      "curve" : "equalPower",
+      "length" : 1000,
+      "start" : 100
+    },
+    "fadeOut" : {
+      "curve" : "linear",
+      "length" : 2000,
+      "start" : 5000
+    },
+    "samples" : [
+      {
+        "gain" : 0,
+        "overlapShare" : 0,
+        "position" : 0
+      },
+      {
+        "gain" : 0,
+        "overlapShare" : 0,
+        "position" : 99
+      },
+      {
+        "gain" : 0,
+        "overlapShare" : 0,
+        "position" : 100
+      },
+      {
+        "gain" : 0.3826834261417389,
+        "overlapShare" : 0.2928932309150696,
+        "position" : 350
+      },
+      {
+        "gain" : 0.7071067690849304,
+        "overlapShare" : 0.5,
+        "position" : 600
+      },
+      {
+        "gain" : 0.9999987483024597,
+        "overlapShare" : 0.9984316825866699,
+        "position" : 1099
+      },
+      {
+        "gain" : 1,
+        "overlapShare" : 1,
+        "position" : 1100
+      },
+      {
+        "gain" : 1,
+        "overlapShare" : 1,
+        "position" : 3000
+      },
+      {
+        "gain" : 1,
+        "overlapShare" : 1,
+        "position" : 4999
+      },
+      {
+        "gain" : 1,
+        "overlapShare" : 1,
+        "position" : 5000
+      },
+      {
+        "gain" : 0.75,
+        "overlapShare" : 0.75,
+        "position" : 5500
+      },
+      {
+        "gain" : 0.5,
+        "overlapShare" : 0.5,
+        "position" : 6000
+      },
+      {
+        "gain" : 0.0005000000237487257,
+        "overlapShare" : 0.0005000000237487257,
+        "position" : 6999
+      },
+      {
+        "gain" : 0,
+        "overlapShare" : 0,
+        "position" : 7000
+      },
+      {
+        "gain" : 0,
+        "overlapShare" : 0,
+        "position" : 9000
+      }
+    ]
+  },
+  "header" : {
+    "about" : "Fades (file engine): PlayerDSP.FadeCurve gainIn/gainOut (float32), FadeEnvelope.gain/overlapShare, PlayerAudio.TransitionPlanner.plan / needsNextLead, AntiClickRamp length. The web engine uses its own equal power curve on gain (see docs/PLAYER.md).",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "float32 gains 1e-6; times 1e-9; sample positions exact"
+  },
+  "manualSkipFade" : 0.15,
+  "maximumCrossfade" : 12,
+  "needsNextLead" : [
+    {
+      "crossfadeSeconds" : 0,
+      "needsNextLead" : 30
+    },
+    {
+      "crossfadeSeconds" : 6,
+      "needsNextLead" : 30
+    },
+    {
+      "crossfadeSeconds" : 12,
+      "needsNextLead" : 30
+    },
+    {
+      "crossfadeSeconds" : 20,
+      "needsNextLead" : 30
+    },
+    {
+      "crossfadeSeconds" : 25,
+      "needsNextLead" : 30
+    },
+    {
+      "crossfadeSeconds" : -3,
+      "needsNextLead" : 30
+    }
+  ],
+  "plans" : [
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 264600,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 264600,
+          "start" : 8555400
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "crossfade 6 s, different albums",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 194,
+        "overlap" : 6
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 0,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 0,
+          "start" : 0
+        }
+      },
+      "incoming" : {
+        "albumID" : "a",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "crossfade 6 s, same album, smart on: gapless",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "gapless",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 200,
+        "overlap" : 0
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 264600,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 264600,
+          "start" : 8555400
+        }
+      },
+      "incoming" : {
+        "albumID" : "a",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "crossfade 6 s, same album, smart off",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 194,
+        "overlap" : 6
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : false,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 0,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 0,
+          "start" : 0
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "crossfade off",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "gapless",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 200,
+        "overlap" : 0
+      },
+      "settings" : {
+        "crossfadeSeconds" : 0,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 529200,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 529200,
+          "start" : 8290800
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "crossfade asked above 12 s is clamped",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 188,
+        "overlap" : 12
+      },
+      "settings" : {
+        "crossfadeSeconds" : 12,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 176400,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 176400,
+          "start" : 264600
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 8,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "short tracks: at most half of each",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 10,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 10,
+        "outgoingStart" : 6,
+        "overlap" : 4
+      },
+      "settings" : {
+        "crossfadeSeconds" : 12,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 176400,
+          "start" : 52920
+        },
+        "outgoingFadeOut" : {
+          "length" : 176400,
+          "start" : 8511300
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 180,
+        "leadingSilence" : 1.2,
+        "trailingSilence" : 0
+      },
+      "name" : "trim silence",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0.5,
+        "trailingSilence" : 3
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 1.2,
+        "kind" : "crossfade",
+        "outgoingEnd" : 197,
+        "outgoingStart" : 193,
+        "overlap" : 4
+      },
+      "settings" : {
+        "crossfadeSeconds" : 4,
+        "smartCrossfade" : true,
+        "trimSilence" : true
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 1102,
+          "start" : 130095
+        },
+        "outgoingFadeOut" : {
+          "length" : 1102,
+          "start" : 1103
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 3,
+        "leadingSilence" : 3,
+        "trailingSilence" : 0
+      },
+      "name" : "trim silence on an all silent track",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 2,
+        "leadingSilence" : 0,
+        "trailingSilence" : 2
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 2.95,
+        "kind" : "crossfade",
+        "outgoingEnd" : 0.05,
+        "outgoingStart" : 0.02500000000000009,
+        "overlap" : 0.02499999999999991
+      },
+      "settings" : {
+        "crossfadeSeconds" : 4,
+        "smartCrossfade" : true,
+        "trimSilence" : true
+      }
+    },
+    {
+      "earliestOutgoingStart" : 196,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 176400,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 176400,
+          "start" : 8643600
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "late: the crossfade is shortened to start at the earliest time",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 196,
+        "overlap" : 4
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : 199.99,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 0,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 0,
+          "start" : 0
+        }
+      },
+      "incoming" : {
+        "albumID" : "b",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "too late: below 20 ms becomes gapless",
+      "outgoing" : {
+        "albumID" : "a",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "gapless",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 200,
+        "overlap" : 0
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 264600,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 264600,
+          "start" : 8555400
+        }
+      },
+      "incoming" : {
+        "albumID" : null,
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "no album ids: not the same album",
+      "outgoing" : {
+        "albumID" : null,
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 194,
+        "overlap" : 6
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    },
+    {
+      "earliestOutgoingStart" : null,
+      "envelopes44100" : {
+        "incomingFadeIn" : {
+          "length" : 264600,
+          "start" : 0
+        },
+        "outgoingFadeOut" : {
+          "length" : 264600,
+          "start" : 8555400
+        }
+      },
+      "incoming" : {
+        "albumID" : "",
+        "duration" : 180,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "name" : "empty album id: not the same album",
+      "outgoing" : {
+        "albumID" : "",
+        "duration" : 200,
+        "leadingSilence" : 0,
+        "trailingSilence" : 0
+      },
+      "plan" : {
+        "curve" : "equalPower",
+        "incomingStart" : 0,
+        "kind" : "crossfade",
+        "outgoingEnd" : 200,
+        "outgoingStart" : 194,
+        "overlap" : 6
+      },
+      "settings" : {
+        "crossfadeSeconds" : 6,
+        "smartCrossfade" : true,
+        "trimSilence" : false
+      }
+    }
+  ]
+}

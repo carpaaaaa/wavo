@@ -1,0 +1,1269 @@
+{
+  "clock" : [
+    {
+      "lead" : 0.12,
+      "outputLatencyMs" : 0,
+      "states" : [
+        {
+          "activeLines" : [
+
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : -1,
+          "nextChange" : 1.88,
+          "position" : 0,
+          "row" : -1,
+          "word" : -1,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : -1,
+          "nextChange" : 1.88,
+          "position" : 1.85,
+          "row" : -1,
+          "word" : -1,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 2,
+          "position" : 1.9,
+          "row" : 0,
+          "word" : -1,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 2.7,
+          "position" : 2,
+          "row" : 0,
+          "word" : 0,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 2.7,
+          "position" : 2.5,
+          "row" : 0,
+          "word" : 0,
+          "wordProgress" : 0.8
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 4.88,
+          "position" : 4,
+          "row" : 0,
+          "word" : 3,
+          "wordProgress" : 0.6363636363636362
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 1,
+          "nextChange" : 5.4,
+          "position" : 5,
+          "row" : 1,
+          "word" : 0,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 0.40000000000000036,
+          "backgroundWord" : 0,
+          "line" : 1,
+          "nextChange" : 7.6,
+          "position" : 7.3,
+          "row" : 1,
+          "word" : 3,
+          "wordProgress" : 1
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 0.6666666666666676,
+          "backgroundWord" : 1,
+          "line" : 1,
+          "nextChange" : 19.88,
+          "position" : 8,
+          "row" : 2,
+          "word" : 3,
+          "wordProgress" : 1
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 1,
+          "backgroundWord" : 1,
+          "line" : 1,
+          "nextChange" : 19.88,
+          "position" : 19,
+          "row" : 2,
+          "word" : 3,
+          "wordProgress" : 1
+        },
+        {
+          "activeLines" : [
+            2
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 2,
+          "nextChange" : 20.7,
+          "position" : 20,
+          "row" : 3,
+          "word" : 0,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            3
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 3,
+          "nextChange" : 23.5,
+          "position" : 23.2,
+          "row" : 4,
+          "word" : 0,
+          "wordProgress" : 0.3999999999999986
+        },
+        {
+          "activeLines" : [
+            3
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 3,
+          "nextChange" : null,
+          "position" : 40,
+          "row" : 5,
+          "word" : 1,
+          "wordProgress" : 1
+        }
+      ],
+      "userMs" : 0
+    },
+    {
+      "lead" : 0.12,
+      "outputLatencyMs" : 100,
+      "states" : [
+        {
+          "activeLines" : [
+
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : -1,
+          "nextChange" : 1.7799999999999998,
+          "position" : 0,
+          "row" : -1,
+          "word" : -1,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 1.9,
+          "position" : 1.85,
+          "row" : 0,
+          "word" : -1,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 2.6,
+          "position" : 1.9,
+          "row" : 0,
+          "word" : 0,
+          "wordProgress" : 0
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 2.6,
+          "position" : 2,
+          "row" : 0,
+          "word" : 0,
+          "wordProgress" : 0.20000000000000032
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 2.6,
+          "position" : 2.5,
+          "row" : 0,
+          "word" : 0,
+          "wordProgress" : 0.9
+        },
+        {
+          "activeLines" : [
+            0
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 0,
+          "nextChange" : 4.78,
+          "position" : 4,
+          "row" : 0,
+          "word" : 3,
+          "wordProgress" : 0.7272727272727267
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 1,
+          "nextChange" : 5.300000000000001,
+          "position" : 5,
+          "row" : 1,
+          "word" : 0,
+          "wordProgress" : 0.2499999999999989
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 0.5999999999999996,
+          "backgroundWord" : 0,
+          "line" : 1,
+          "nextChange" : 7.5,
+          "position" : 7.3,
+          "row" : 1,
+          "word" : 3,
+          "wordProgress" : 1
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 0.8333333333333338,
+          "backgroundWord" : 1,
+          "line" : 1,
+          "nextChange" : 19.779999999999998,
+          "position" : 8,
+          "row" : 2,
+          "word" : 3,
+          "wordProgress" : 1
+        },
+        {
+          "activeLines" : [
+            1
+          ],
+          "backgroundProgress" : 1,
+          "backgroundWord" : 1,
+          "line" : 1,
+          "nextChange" : 19.779999999999998,
+          "position" : 19,
+          "row" : 2,
+          "word" : 3,
+          "wordProgress" : 1
+        },
+        {
+          "activeLines" : [
+            2
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 2,
+          "nextChange" : 20.599999999999998,
+          "position" : 20,
+          "row" : 3,
+          "word" : 0,
+          "wordProgress" : 0.14285714285714504
+        },
+        {
+          "activeLines" : [
+            3
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 3,
+          "nextChange" : 23.4,
+          "position" : 23.2,
+          "row" : 4,
+          "word" : 0,
+          "wordProgress" : 0.6000000000000014
+        },
+        {
+          "activeLines" : [
+            3
+          ],
+          "backgroundProgress" : 0,
+          "backgroundWord" : -1,
+          "line" : 3,
+          "nextChange" : null,
+          "position" : 40,
+          "row" : 5,
+          "word" : 1,
+          "wordProgress" : 1
+        }
+      ],
+      "userMs" : 200
+    }
+  ],
+  "durationOffset" : [
+    {
+      "audioDuration" : 213,
+      "guess" : {
+        "difference" : 3,
+        "isGuess" : true,
+        "offsetMs" : -3000
+      },
+      "lyricsDuration" : 210
+    },
+    {
+      "audioDuration" : 210,
+      "guess" : {
+        "difference" : -3,
+        "isGuess" : true,
+        "offsetMs" : 3000
+      },
+      "lyricsDuration" : 213
+    },
+    {
+      "audioDuration" : 211.4,
+      "guess" : null,
+      "lyricsDuration" : 210
+    },
+    {
+      "audioDuration" : 211.5,
+      "guess" : {
+        "difference" : 1.5,
+        "isGuess" : true,
+        "offsetMs" : -1500
+      },
+      "lyricsDuration" : 210
+    },
+    {
+      "audioDuration" : 240,
+      "guess" : {
+        "difference" : 30,
+        "isGuess" : true,
+        "offsetMs" : -30000
+      },
+      "lyricsDuration" : 210
+    },
+    {
+      "audioDuration" : 240.5,
+      "guess" : null,
+      "lyricsDuration" : 210
+    },
+    {
+      "audioDuration" : 180,
+      "guess" : null,
+      "lyricsDuration" : 210.25
+    },
+    {
+      "audioDuration" : null,
+      "guess" : null,
+      "lyricsDuration" : 200
+    },
+    {
+      "audioDuration" : 200,
+      "guess" : null,
+      "lyricsDuration" : null
+    },
+    {
+      "audioDuration" : 0,
+      "guess" : null,
+      "lyricsDuration" : 200
+    },
+    {
+      "audioDuration" : 210.0005,
+      "guess" : null,
+      "lyricsDuration" : 210
+    }
+  ],
+  "durationOffsetRange" : [
+    1.5,
+    30
+  ],
+  "header" : {
+    "about" : "PlayerCore lyrics timing: LyricsOffsets.seconds, DurationOffset.guess, TimedWord.progress, Lyrics.rows / stanzas / index, LyricsClock.state / activeLines (lyrics of the TTML duet in lyrics-ttml.json). Note: the Mac app uses only the offsets; see docs/PLAYER.md.",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "1e-9 absolute; indices exact"
+  },
+  "longPause" : 3.2,
+  "offsets" : [
+    {
+      "outputLatencyMs" : 0,
+      "seconds" : 0,
+      "userMs" : 0
+    },
+    {
+      "outputLatencyMs" : 0,
+      "seconds" : 0.25,
+      "userMs" : 250
+    },
+    {
+      "outputLatencyMs" : 150,
+      "seconds" : -0.45,
+      "userMs" : -300
+    },
+    {
+      "outputLatencyMs" : 200,
+      "seconds" : -0.2,
+      "userMs" : 0
+    },
+    {
+      "outputLatencyMs" : 0,
+      "seconds" : 60,
+      "userMs" : 60000
+    },
+    {
+      "outputLatencyMs" : 60000,
+      "seconds" : -120,
+      "userMs" : -60000
+    }
+  ],
+  "views" : [
+    {
+      "index" : [
+        {
+          "row" : 0,
+          "time" : 0
+        },
+        {
+          "row" : 0,
+          "time" : 5
+        },
+        {
+          "row" : 1,
+          "time" : 5.08
+        },
+        {
+          "row" : 1,
+          "time" : 5.1
+        },
+        {
+          "row" : 1,
+          "time" : 9
+        },
+        {
+          "row" : 3,
+          "time" : 17
+        },
+        {
+          "row" : 4,
+          "time" : 20.9
+        },
+        {
+          "row" : 7,
+          "time" : 40
+        }
+      ],
+      "lyrics" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 8.882000000000001,
+            "start" : 5.2,
+            "text" : "Luce bianca sopra i tetti",
+            "words" : [
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 5.2,
+                "text" : "Luce"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 5.967083333333334,
+                "text" : "bianca"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 6.734166666666668,
+                "text" : "sopra"
+              },
+              {
+                "duration" : 0.3835416666666667,
+                "start" : 7.5012500000000015,
+                "text" : "i"
+              },
+              {
+                "duration" : 0.9972083333333336,
+                "start" : 7.884791666666668,
+                "text" : "tetti"
+              }
+            ]
+          },
+          {
+            "closed" : 14.1,
+            "end" : 13.104000000000001,
+            "start" : 9.8,
+            "text" : "la città si spegne piano",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 9.8,
+                "text" : "la"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 10.184186046511629,
+                "text" : "città"
+              },
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 10.952558139534885,
+                "text" : "si"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 11.336744186046513,
+                "text" : "spegne"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 12.105116279069769,
+                "text" : "piano"
+              }
+            ]
+          },
+          {
+            "end" : 25.1923,
+            "start" : 21,
+            "text" : "resta ancora un minuto qui,",
+            "words" : [
+              {
+                "duration" : 0.7796001859600186,
+                "start" : 21,
+                "text" : "resta"
+              },
+              {
+                "duration" : 1.169400278940028,
+                "start" : 21.779600185960017,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 0.3898000929800093,
+                "start" : 22.949000464900045,
+                "text" : "un"
+              },
+              {
+                "duration" : 1.169400278940028,
+                "start" : 23.338800557880056,
+                "text" : "minuto"
+              },
+              {
+                "duration" : 0.6840991631799164,
+                "start" : 24.508200836820084,
+                "text" : "qui,"
+              }
+            ]
+          },
+          {
+            "end" : 29.214300000000005,
+            "start" : 25.4,
+            "text" : "corro dietro alle tue scarpe!",
+            "words" : [
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 25.4,
+                "text" : "corro"
+              },
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 26.158687220288414,
+                "text" : "dietro"
+              },
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 26.91737444057683,
+                "text" : "alle"
+              },
+              {
+                "duration" : 0.3793436101442069,
+                "start" : 27.676061660865244,
+                "text" : "tue"
+              },
+              {
+                "duration" : 1.1588947289905522,
+                "start" : 28.05540527100945,
+                "text" : "scarpe!"
+              }
+            ]
+          },
+          {
+            "end" : 34.303999999999995,
+            "start" : 31,
+            "text" : "nel silenzio della sera",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 31,
+                "text" : "nel"
+              },
+              {
+                "duration" : 1.1525581395348838,
+                "start" : 31.384186046511626,
+                "text" : "silenzio"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 32.53674418604651,
+                "text" : "della"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 33.305116279069765,
+                "text" : "sera"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "name" : "estimated words (LRC)",
+      "rows" : [
+        {
+          "end" : 4.9,
+          "kind" : "pause",
+          "start" : 0
+        },
+        {
+          "kind" : "line",
+          "start" : 5.2,
+          "text" : "Luce bianca sopra i tetti"
+        },
+        {
+          "kind" : "line",
+          "start" : 9.8,
+          "text" : "la città si spegne piano"
+        },
+        {
+          "end" : 20.7,
+          "kind" : "pause",
+          "start" : 15.1
+        },
+        {
+          "kind" : "line",
+          "start" : 21,
+          "text" : "resta ancora un minuto qui,"
+        },
+        {
+          "kind" : "line",
+          "start" : 25.4,
+          "text" : "corro dietro alle tue scarpe!"
+        },
+        {
+          "kind" : "line",
+          "start" : 31,
+          "text" : "nel silenzio della sera"
+        },
+        {
+          "end" : 199.7,
+          "kind" : "pause",
+          "start" : 37.6
+        }
+      ],
+      "stanzas" : [
+        [
+          0,
+          2
+        ],
+        [
+          2,
+          5
+        ]
+      ],
+      "stanzasMax2Lines" : [
+        [
+          0,
+          2
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          4,
+          5
+        ]
+      ],
+      "trackDuration" : 200
+    },
+    {
+      "index" : [
+        {
+          "row" : -1,
+          "time" : 0
+        },
+        {
+          "row" : 1,
+          "time" : 5
+        },
+        {
+          "row" : 1,
+          "time" : 5.08
+        },
+        {
+          "row" : 1,
+          "time" : 5.1
+        },
+        {
+          "row" : 2,
+          "time" : 9
+        },
+        {
+          "row" : 2,
+          "time" : 17
+        },
+        {
+          "row" : 2,
+          "time" : 20.9
+        },
+        {
+          "row" : 2,
+          "time" : 40
+        }
+      ],
+      "lyrics" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 4.1,
+            "start" : 1,
+            "text" : "Res ta ancora un minuto",
+            "words" : [
+              {
+                "duration" : 0.3999999999999999,
+                "start" : 1,
+                "text" : "Res"
+              },
+              {
+                "duration" : 0.25,
+                "start" : 1.4,
+                "text" : "ta"
+              },
+              {
+                "duration" : 0.6499999999999999,
+                "start" : 1.65,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 0.20000000000000018,
+                "start" : 2.3,
+                "text" : "un"
+              },
+              {
+                "duration" : 1.5999999999999996,
+                "start" : 2.5,
+                "text" : "minuto"
+              }
+            ]
+          },
+          {
+            "closed" : 8,
+            "end" : 7.6,
+            "start" : 4.7,
+            "text" : "la città si spegne",
+            "words" : [
+              {
+                "duration" : 0.39999999999999947,
+                "start" : 4.7,
+                "text" : "la"
+              },
+              {
+                "duration" : 0.9000000000000004,
+                "start" : 5.1,
+                "text" : "città"
+              },
+              {
+                "duration" : 0.4444444444444443,
+                "start" : 6,
+                "text" : "si"
+              },
+              {
+                "duration" : 1.1555555555555552,
+                "start" : 6.444444444444445,
+                "text" : "spegne"
+              }
+            ]
+          },
+          {
+            "end" : 11.6,
+            "start" : 9,
+            "text" : "due parole tre",
+            "words" : [
+              {
+                "duration" : 0.25,
+                "start" : 9,
+                "text" : "due"
+              },
+              {
+                "duration" : 0.75,
+                "start" : 9.25,
+                "text" : "parole"
+              },
+              {
+                "duration" : 1.5999999999999996,
+                "start" : 10,
+                "text" : "tre"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : true
+      },
+      "name" : "real words (enhanced LRC)",
+      "rows" : [
+        {
+          "kind" : "line",
+          "start" : 1,
+          "text" : "Res ta ancora un minuto"
+        },
+        {
+          "kind" : "line",
+          "start" : 4.7,
+          "text" : "la città si spegne"
+        },
+        {
+          "kind" : "line",
+          "start" : 9,
+          "text" : "due parole tre"
+        }
+      ],
+      "stanzas" : [
+        [
+          0,
+          3
+        ]
+      ],
+      "stanzasMax2Lines" : [
+        [
+          0,
+          2
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "trackDuration" : 12
+    },
+    {
+      "index" : [
+        {
+          "row" : -1,
+          "time" : 0
+        },
+        {
+          "row" : 1,
+          "time" : 5
+        },
+        {
+          "row" : 1,
+          "time" : 5.08
+        },
+        {
+          "row" : 1,
+          "time" : 5.1
+        },
+        {
+          "row" : 2,
+          "time" : 9
+        },
+        {
+          "row" : 2,
+          "time" : 17
+        },
+        {
+          "row" : 3,
+          "time" : 20.9
+        },
+        {
+          "row" : 5,
+          "time" : 40
+        }
+      ],
+      "lyrics" : {
+        "credit" : null,
+        "hasSeveralVoices" : true,
+        "lines" : [
+          {
+            "end" : 4.4,
+            "start" : 2,
+            "text" : "Corro dietro alle scarpe",
+            "voice" : "v1",
+            "words" : [
+              {
+                "duration" : 0.7000000000000002,
+                "start" : 2,
+                "syllables" : [
+                  {
+                    "duration" : 0.2999999999999998,
+                    "start" : 2,
+                    "text" : "Cor"
+                  },
+                  {
+                    "duration" : 0.40000000000000036,
+                    "start" : 2.3,
+                    "text" : "ro"
+                  }
+                ],
+                "text" : "Corro"
+              },
+              {
+                "duration" : 0.3999999999999999,
+                "start" : 2.7,
+                "text" : "dietro"
+              },
+              {
+                "duration" : 0.19999999999999973,
+                "start" : 3.1,
+                "text" : "alle"
+              },
+              {
+                "duration" : 1.1000000000000005,
+                "start" : 3.3,
+                "text" : "scarpe"
+              }
+            ]
+          },
+          {
+            "background" : {
+              "end" : 8.2,
+              "start" : 7.1,
+              "words" : [
+                {
+                  "duration" : 0.5,
+                  "start" : 7.1,
+                  "text" : "(sera,"
+                },
+                {
+                  "duration" : 0.5999999999999996,
+                  "start" : 7.6,
+                  "text" : "sera)"
+                }
+              ]
+            },
+            "end" : 7,
+            "start" : 5,
+            "text" : "nel silenzio della sera",
+            "voice" : "v2",
+            "words" : [
+              {
+                "duration" : 0.40000000000000036,
+                "start" : 5,
+                "text" : "nel"
+              },
+              {
+                "duration" : 0.7999999999999998,
+                "start" : 5.4,
+                "text" : "silenzio"
+              },
+              {
+                "duration" : 0.39999999999999947,
+                "start" : 6.2,
+                "text" : "della"
+              },
+              {
+                "duration" : 0.40000000000000036,
+                "start" : 6.6,
+                "text" : "sera"
+              }
+            ]
+          },
+          {
+            "end" : 22.5,
+            "start" : 20,
+            "text" : "dimmi dove vanno",
+            "voice" : "group",
+            "words" : [
+              {
+                "duration" : 0.6999999999999993,
+                "start" : 20,
+                "text" : "dimmi"
+              },
+              {
+                "duration" : 0.5,
+                "start" : 20.7,
+                "text" : "dove"
+              },
+              {
+                "duration" : 1.3000000000000007,
+                "start" : 21.2,
+                "text" : "vanno"
+              }
+            ]
+          },
+          {
+            "end" : 25,
+            "start" : 23,
+            "text" : "i treni",
+            "voice" : "v1",
+            "words" : [
+              {
+                "duration" : 0.5,
+                "start" : 23,
+                "text" : "i"
+              },
+              {
+                "duration" : 1.5,
+                "start" : 23.5,
+                "text" : "treni"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+          0,
+          2
+        ],
+        "wordTimingIsReal" : true
+      },
+      "name" : "TTML duet",
+      "rows" : [
+        {
+          "kind" : "line",
+          "start" : 2,
+          "text" : "Corro dietro alle scarpe"
+        },
+        {
+          "kind" : "line",
+          "start" : 5,
+          "text" : "nel silenzio della sera"
+        },
+        {
+          "end" : 19.7,
+          "kind" : "pause",
+          "start" : 8
+        },
+        {
+          "kind" : "line",
+          "start" : 20,
+          "text" : "dimmi dove vanno"
+        },
+        {
+          "kind" : "line",
+          "start" : 23,
+          "text" : "i treni"
+        },
+        {
+          "end" : 189.7,
+          "kind" : "pause",
+          "start" : 26
+        }
+      ],
+      "stanzas" : [
+        [
+          0,
+          2
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "stanzasMax2Lines" : [
+        [
+          0,
+          2
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "trackDuration" : 190
+    }
+  ],
+  "wordProgress" : [
+    {
+      "samples" : [
+        {
+          "progress" : 0,
+          "time" : 0.5
+        },
+        {
+          "progress" : 0,
+          "time" : 1
+        },
+        {
+          "progress" : 0.20000000000000018,
+          "time" : 1.1
+        },
+        {
+          "progress" : 0.3999999999999999,
+          "time" : 1.2
+        },
+        {
+          "progress" : 0.5,
+          "time" : 1.25
+        },
+        {
+          "progress" : 1,
+          "time" : 1.6
+        },
+        {
+          "progress" : 1,
+          "time" : 2
+        },
+        {
+          "progress" : 1,
+          "time" : 2.5
+        }
+      ],
+      "word" : {
+        "duration" : 0.5,
+        "start" : 1,
+        "text" : "luce"
+      }
+    },
+    {
+      "samples" : [
+        {
+          "progress" : 0,
+          "time" : 0.5
+        },
+        {
+          "progress" : 0,
+          "time" : 1
+        },
+        {
+          "progress" : 0.16666666666666682,
+          "time" : 1.1
+        },
+        {
+          "progress" : 0.3333333333333333,
+          "time" : 1.2
+        },
+        {
+          "progress" : 0.375,
+          "time" : 1.25
+        },
+        {
+          "progress" : 0.6666666666666666,
+          "time" : 1.6
+        },
+        {
+          "progress" : 1,
+          "time" : 2
+        },
+        {
+          "progress" : 1,
+          "time" : 2.5
+        }
+      ],
+      "word" : {
+        "duration" : 1,
+        "start" : 1,
+        "syllables" : [
+          {
+            "duration" : 0.2,
+            "start" : 1,
+            "text" : "mo"
+          },
+          {
+            "duration" : 0.8,
+            "start" : 1.2,
+            "text" : "stro"
+          }
+        ],
+        "text" : "mostro"
+      }
+    },
+    {
+      "samples" : [
+        {
+          "progress" : 0,
+          "time" : 0.5
+        },
+        {
+          "progress" : 0,
+          "time" : 1
+        },
+        {
+          "progress" : 0,
+          "time" : 1.1
+        },
+        {
+          "progress" : 0,
+          "time" : 1.2
+        },
+        {
+          "progress" : 0,
+          "time" : 1.25
+        },
+        {
+          "progress" : 0,
+          "time" : 1.6
+        },
+        {
+          "progress" : 0,
+          "time" : 2
+        },
+        {
+          "progress" : 1,
+          "time" : 2.5
+        }
+      ],
+      "word" : {
+        "duration" : 0,
+        "start" : 2,
+        "text" : "zero"
+      }
+    }
+  ]
+}

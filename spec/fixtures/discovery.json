@@ -1,0 +1,1954 @@
+{
+  "header" : {
+    "about" : "PlayerCore.Discovery on a fake catalogue (id prefix `dz`). `more(after:)` scenarios are built so that no list longer than one element is ever shuffled, so results do not depend on the random generator. `requests` is the exact sequence of catalogue calls (budget 18 per `more`, 10 per becauseYouListen, 8 per mix and similarArtists; answers are cached for an hour per actor). The fake catalogue: radio of dz:1 = `radioOfSeedArtist`, top tracks of dz:2 = `topOfRelated`, related(dz:1) = [dz:2 I Sassi], related(dz:2) = [dz:4 Brace], top(dz:4) = `topOfSecondRelated`, radio of dz:8 (Tuono) = `radioOfTasteArtist`, charts = [dz:999], search finds artists dz:8 Tuono, dz:10 Le Ondine, dz:1 Le Onde by folded substring. Failing catalogue: every call throws.",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "exact keys and order"
+  },
+  "home" : {
+    "becauseYouListen" : {
+      "artist" : {
+        "id" : "dz:1",
+        "name" : "Le Onde"
+      },
+      "avoiding" : [
+        "ciottoli|isassi"
+      ],
+      "count" : 12,
+      "requests" : [
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10",
+        "artistTopTracks dz:3 10",
+        "artistTopTracks dz:4 10"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:204",
+          "title" : "Ghiaia"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:303",
+          "title" : "Soffio"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:403",
+          "title" : "Scintilla"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:206",
+          "title" : "Roccia"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:404",
+          "title" : "Fiamma"
+        }
+      ]
+    },
+    "catalogue" : {
+      "radio" : {
+        "dz:1" : [
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:1",
+                "name" : "Le Onde"
+              }
+            ],
+            "key" : "dz:101",
+            "title" : "Luce bianca (Live)"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:1",
+                "name" : "Le Onde"
+              }
+            ],
+            "key" : "dz:102",
+            "title" : "Notte nera"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:1",
+                "name" : "Le Onde"
+              }
+            ],
+            "key" : "dz:103",
+            "title" : "Mare d'inverno"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:201",
+            "title" : "Sassi al sole"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:202",
+            "title" : "Sassi al sole - Remastered 2011"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:203",
+            "title" : "Ponte di legno"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:3",
+                "name" : "Aria"
+              }
+            ],
+            "key" : "dz:301",
+            "title" : "Vento"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:3",
+                "name" : "Aria feat. Brezza"
+              }
+            ],
+            "key" : "dz:302",
+            "title" : "Vento forte"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:4",
+                "name" : "Brace"
+              }
+            ],
+            "key" : "dz:401",
+            "title" : "Fuoco"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:4",
+                "name" : "Brace"
+              }
+            ],
+            "key" : "dz:402",
+            "title" : "Cenere"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:5",
+                "name" : "Campi"
+              }
+            ],
+            "key" : "dz:501",
+            "title" : "Terra"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:1",
+                "name" : "Le Onde"
+              }
+            ],
+            "key" : "dz:104",
+            "title" : "Stelle"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:6",
+                "name" : "Cielo"
+              }
+            ],
+            "key" : "dz:601",
+            "title" : "Nuvola"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:6",
+                "name" : "Cielo"
+              }
+            ],
+            "key" : "dz:602",
+            "title" : "Pioggia"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:7",
+                "name" : "Bosco"
+              }
+            ],
+            "key" : "dz:701",
+            "title" : "Sentiero"
+          }
+        ],
+        "dz:8" : [
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:8",
+                "name" : "Tuono"
+              }
+            ],
+            "key" : "dz:801",
+            "title" : "Lampo"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:8",
+                "name" : "Tuono"
+              }
+            ],
+            "key" : "dz:802",
+            "title" : "Eco"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:9",
+                "name" : "Gelo"
+              }
+            ],
+            "key" : "dz:901",
+            "title" : "Neve"
+          }
+        ]
+      },
+      "related" : {
+        "dz:1" : [
+          "dz:2 I Sassi",
+          "dz:1 Le Onde",
+          "dz:3 Aria",
+          "dz:4 Brace"
+        ],
+        "dz:8" : [
+          "dz:3 Aria",
+          "dz:9 Gelo"
+        ]
+      },
+      "searchArtists" : [
+        "dz:8 Tuono"
+      ],
+      "topTracks" : {
+        "dz:2" : [
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:204",
+            "title" : "Ghiaia"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:205",
+            "title" : "Ciottoli"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:206",
+            "title" : "Roccia"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:207",
+            "title" : "Pietra"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:2",
+                "name" : "I Sassi"
+              }
+            ],
+            "key" : "dz:208",
+            "title" : "Masso"
+          }
+        ],
+        "dz:3" : [
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:3",
+                "name" : "Aria"
+              }
+            ],
+            "key" : "dz:303",
+            "title" : "Soffio"
+          }
+        ],
+        "dz:4" : [
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:4",
+                "name" : "Brace"
+              }
+            ],
+            "key" : "dz:403",
+            "title" : "Scintilla"
+          },
+          {
+            "album" : null,
+            "artists" : [
+              {
+                "id" : "dz:4",
+                "name" : "Brace"
+              }
+            ],
+            "key" : "dz:404",
+            "title" : "Fiamma"
+          }
+        ]
+      }
+    },
+    "mix" : {
+      "count" : 16,
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:101",
+          "title" : "Luce bianca (Live)"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:8",
+              "name" : "Tuono"
+            }
+          ],
+          "key" : "dz:801",
+          "title" : "Lampo"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:9",
+              "name" : "Gelo"
+            }
+          ],
+          "key" : "dz:901",
+          "title" : "Neve"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:301",
+          "title" : "Vento"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:8",
+              "name" : "Tuono"
+            }
+          ],
+          "key" : "dz:802",
+          "title" : "Eco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:203",
+          "title" : "Ponte di legno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria feat. Brezza"
+            }
+          ],
+          "key" : "dz:302",
+          "title" : "Vento forte"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:402",
+          "title" : "Cenere"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:103",
+          "title" : "Mare d'inverno"
+        }
+      ],
+      "taste" : [
+        "Le Onde (dz:1)",
+        "Tuono (no id)"
+      ]
+    },
+    "similarArtists" : {
+      "count" : 12,
+      "excluding" : [
+        "dz:4",
+        "aria"
+      ],
+      "result" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        },
+        {
+          "id" : "dz:1",
+          "name" : "Le Onde"
+        },
+        {
+          "id" : "dz:9",
+          "name" : "Gelo"
+        }
+      ],
+      "to" : [
+        "Le Onde (dz:1)",
+        "Tuono (no id)"
+      ]
+    }
+  },
+  "more" : [
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 10,
+      "name" : "radio of the seed artist plus four tracks of a related artist; same song never twice, never the seed song",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:301",
+          "title" : "Vento"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:601",
+          "title" : "Nuvola"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:7",
+              "name" : "Bosco"
+            }
+          ],
+          "key" : "dz:701",
+          "title" : "Sentiero"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:103",
+          "title" : "Mare d'inverno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:203",
+          "title" : "Ponte di legno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria feat. Brezza"
+            }
+          ],
+          "key" : "dz:302",
+          "title" : "Vento forte"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+        "nottenera|leonde",
+        "vento|aria"
+      ],
+      "catalogueFails" : false,
+      "count" : 10,
+      "name" : "songs to avoid are never returned",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:103",
+          "title" : "Mare d'inverno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria feat. Brezza"
+            }
+          ],
+          "key" : "dz:302",
+          "title" : "Vento forte"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:601",
+          "title" : "Nuvola"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:7",
+              "name" : "Bosco"
+            }
+          ],
+          "key" : "dz:701",
+          "title" : "Sentiero"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:203",
+          "title" : "Ponte di legno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:402",
+          "title" : "Cenere"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:104",
+          "title" : "Stelle"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 10,
+      "name" : "recent artists only when nothing else is left",
+      "recentArtists" : [
+        "aria",
+        "isassi"
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:601",
+          "title" : "Nuvola"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:7",
+              "name" : "Bosco"
+            }
+          ],
+          "key" : "dz:701",
+          "title" : "Sentiero"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:103",
+          "title" : "Mare d'inverno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:402",
+          "title" : "Cenere"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:602",
+          "title" : "Pioggia"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:203",
+          "title" : "Ponte di legno"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 12,
+      "name" : "one taste artist woven in every four tracks",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10",
+        "search Tuono",
+        "artistRadio dz:8 40"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:8",
+              "name" : "Tuono"
+            }
+          ],
+          "key" : "dz:801",
+          "title" : "Lampo"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:301",
+          "title" : "Vento"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:9",
+              "name" : "Gelo"
+            }
+          ],
+          "key" : "dz:901",
+          "title" : "Neve"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:601",
+          "title" : "Nuvola"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:7",
+              "name" : "Bosco"
+            }
+          ],
+          "key" : "dz:701",
+          "title" : "Sentiero"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:103",
+          "title" : "Mare d'inverno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:203",
+          "title" : "Ponte di legno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria feat. Brezza"
+            }
+          ],
+          "key" : "dz:302",
+          "title" : "Vento forte"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+        {
+          "id" : null,
+          "name" : "Tuono"
+        }
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 6,
+      "name" : "taste artist equal to the seed artist is skipped",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:301",
+          "title" : "Vento"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:601",
+          "title" : "Nuvola"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+        {
+          "id" : "dz:1",
+          "name" : "Le Onde"
+        }
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 30,
+      "name" : "asking for more than the radio has: widen to the neighbours of the neighbours, then the charts",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10",
+        "relatedArtists dz:2",
+        "artistTopTracks dz:4 10",
+        "charts"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:301",
+          "title" : "Vento"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:5",
+              "name" : "Campi"
+            }
+          ],
+          "key" : "dz:501",
+          "title" : "Terra"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:601",
+          "title" : "Nuvola"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:7",
+              "name" : "Bosco"
+            }
+          ],
+          "key" : "dz:701",
+          "title" : "Sentiero"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : null,
+              "name" : "Hit"
+            }
+          ],
+          "key" : "dz:999",
+          "title" : "Classifica"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:103",
+          "title" : "Mare d'inverno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:203",
+          "title" : "Ponte di legno"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria feat. Brezza"
+            }
+          ],
+          "key" : "dz:302",
+          "title" : "Vento forte"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:402",
+          "title" : "Cenere"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:6",
+              "name" : "Cielo"
+            }
+          ],
+          "key" : "dz:602",
+          "title" : "Pioggia"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:104",
+          "title" : "Stelle"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:204",
+          "title" : "Ghiaia"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:403",
+          "title" : "Scintilla"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 4,
+      "name" : "seed artist without a catalogue id: found by exact name",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "search Le Onde",
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "artistTopTracks dz:2 10"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:1",
+              "name" : "Le Onde"
+            }
+          ],
+          "key" : "dz:102",
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:2",
+              "name" : "I Sassi"
+            }
+          ],
+          "key" : "dz:201",
+          "title" : "Sassi al sole"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:3",
+              "name" : "Aria"
+            }
+          ],
+          "key" : "dz:301",
+          "title" : "Vento"
+        },
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : "dz:4",
+              "name" : "Brace"
+            }
+          ],
+          "key" : "dz:401",
+          "title" : "Fuoco"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : null,
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "x:1",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 4,
+      "name" : "seed artist whose name only resembles catalogue artists: no radio, charts only",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "search Le Ond",
+        "charts"
+      ],
+      "result" : [
+        {
+          "album" : null,
+          "artists" : [
+            {
+              "id" : null,
+              "name" : "Hit"
+            }
+          ],
+          "key" : "dz:999",
+          "title" : "Classifica"
+        }
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : null,
+            "name" : "Le Ond"
+          }
+        ],
+        "key" : "x:2",
+        "title" : "Canzone"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : false,
+      "count" : 0,
+      "name" : "count zero",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+
+      ],
+      "result" : [
+
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    },
+    {
+      "avoiding" : [
+
+      ],
+      "catalogueFails" : true,
+      "count" : 10,
+      "name" : "catalogue failing everywhere",
+      "recentArtists" : [
+
+      ],
+      "requests" : [
+        "artistRadio dz:1 40",
+        "relatedArtists dz:1",
+        "relatedArtists dz:1",
+        "charts"
+      ],
+      "result" : [
+
+      ],
+      "seed" : {
+        "album" : null,
+        "artists" : [
+          {
+            "id" : "dz:1",
+            "name" : "Le Onde"
+          }
+        ],
+        "key" : "dz:100",
+        "title" : "Luce bianca"
+      },
+      "taste" : [
+
+      ]
+    }
+  ],
+  "radioOfSeedArtist" : [
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:1",
+          "name" : "Le Onde"
+        }
+      ],
+      "key" : "dz:101",
+      "title" : "Luce bianca (Live)"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:1",
+          "name" : "Le Onde"
+        }
+      ],
+      "key" : "dz:102",
+      "title" : "Notte nera"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:1",
+          "name" : "Le Onde"
+        }
+      ],
+      "key" : "dz:103",
+      "title" : "Mare d'inverno"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:201",
+      "title" : "Sassi al sole"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:202",
+      "title" : "Sassi al sole - Remastered 2011"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:203",
+      "title" : "Ponte di legno"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:3",
+          "name" : "Aria"
+        }
+      ],
+      "key" : "dz:301",
+      "title" : "Vento"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:3",
+          "name" : "Aria feat. Brezza"
+        }
+      ],
+      "key" : "dz:302",
+      "title" : "Vento forte"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:4",
+          "name" : "Brace"
+        }
+      ],
+      "key" : "dz:401",
+      "title" : "Fuoco"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:4",
+          "name" : "Brace"
+        }
+      ],
+      "key" : "dz:402",
+      "title" : "Cenere"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:5",
+          "name" : "Campi"
+        }
+      ],
+      "key" : "dz:501",
+      "title" : "Terra"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:1",
+          "name" : "Le Onde"
+        }
+      ],
+      "key" : "dz:104",
+      "title" : "Stelle"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:6",
+          "name" : "Cielo"
+        }
+      ],
+      "key" : "dz:601",
+      "title" : "Nuvola"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:6",
+          "name" : "Cielo"
+        }
+      ],
+      "key" : "dz:602",
+      "title" : "Pioggia"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:7",
+          "name" : "Bosco"
+        }
+      ],
+      "key" : "dz:701",
+      "title" : "Sentiero"
+    }
+  ],
+  "radioOfTasteArtist" : [
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:8",
+          "name" : "Tuono"
+        }
+      ],
+      "key" : "dz:801",
+      "title" : "Lampo"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:8",
+          "name" : "Tuono"
+        }
+      ],
+      "key" : "dz:802",
+      "title" : "Eco"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:9",
+          "name" : "Gelo"
+        }
+      ],
+      "key" : "dz:901",
+      "title" : "Neve"
+    }
+  ],
+  "topOfRelated" : [
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:204",
+      "title" : "Ghiaia"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:205",
+      "title" : "Ciottoli"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:206",
+      "title" : "Roccia"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:207",
+      "title" : "Pietra"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:2",
+          "name" : "I Sassi"
+        }
+      ],
+      "key" : "dz:208",
+      "title" : "Masso"
+    }
+  ],
+  "topOfSecondRelated" : [
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:4",
+          "name" : "Brace"
+        }
+      ],
+      "key" : "dz:403",
+      "title" : "Scintilla"
+    },
+    {
+      "album" : null,
+      "artists" : [
+        {
+          "id" : "dz:4",
+          "name" : "Brace"
+        }
+      ],
+      "key" : "dz:404",
+      "title" : "Fiamma"
+    }
+  ]
+}

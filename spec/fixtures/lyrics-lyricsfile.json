@@ -1,0 +1,293 @@
+{
+  "cases" : [
+    {
+      "file" : "version: '1.0'\nmetadata:\n  title: Luce bianca\n  artist: Le Onde\nlines:\n- text: Resta ancora un minuto qui\n  start_ms: 1200\n  end_ms: 3600\n  words:\n  - text: 'Resta '\n    start_ms: 1200\n  - text: 'ancora '\n    start_ms: 1650\n  - text: 'un '\n    start_ms: 2300\n  - text: 'minuto '\n    start_ms: 2500\n  - text: qui\n    start_ms: 3100\n- text: Non fermarti\n  start_ms: 8000\n  end_ms: 9000\n  words:\n  - text: 'Non '\n    start_ms: 8000\n  - text: \"fermarti\"\n    start_ms: 8500\n- text: Dopo un attimo\n  start_ms: 9200\n  end_ms: 9400\n  words:\n  - text: 'Dopo '\n    start_ms: 9200\n  - text: 'un '\n    start_ms: 9250\n  - text: attimo\n    start_ms: 9300\nplain: |\n  Resta ancora un minuto qui\n  Non fermarti",
+      "lrc" : "[00:01.20] <00:01.20>Resta <00:01.65>ancora <00:02.30>un <00:02.50>minuto <00:03.10>qui\n[00:03.60]\n[00:08.00] <00:08.00>Non <00:08.50>fermarti\n[00:09.20] <00:09.20>Dopo <00:09.25>un <00:09.30>attimo\n[00:09.40]",
+      "name" : "lines at column 0, words at the indent of `words:`; quoted values; closing stamp only when silence follows",
+      "parsed" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "closed" : 3.6,
+            "end" : 3.6000000000000005,
+            "start" : 1.2,
+            "text" : "Resta ancora un minuto qui",
+            "words" : [
+              {
+                "duration" : 0.44999999999999996,
+                "start" : 1.2,
+                "text" : "Resta"
+              },
+              {
+                "duration" : 0.6499999999999999,
+                "start" : 1.65,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 0.20000000000000018,
+                "start" : 2.3,
+                "text" : "un"
+              },
+              {
+                "duration" : 0.6000000000000001,
+                "start" : 2.5,
+                "text" : "minuto"
+              },
+              {
+                "duration" : 0.5000000000000004,
+                "start" : 3.1,
+                "text" : "qui"
+              }
+            ]
+          },
+          {
+            "end" : 9.2,
+            "start" : 8,
+            "text" : "Non fermarti",
+            "words" : [
+              {
+                "duration" : 0.5,
+                "start" : 8,
+                "text" : "Non"
+              },
+              {
+                "duration" : 0.6999999999999993,
+                "start" : 8.5,
+                "text" : "fermarti"
+              }
+            ]
+          },
+          {
+            "closed" : 9.4,
+            "end" : 9.5,
+            "start" : 9.2,
+            "text" : "Dopo un attimo",
+            "words" : [
+              {
+                "duration" : 0.08,
+                "start" : 9.2,
+                "text" : "Dopo"
+              },
+              {
+                "duration" : 0.08,
+                "start" : 9.25,
+                "text" : "un"
+              },
+              {
+                "duration" : 0.1999999999999993,
+                "start" : 9.3,
+                "text" : "attimo"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : true
+      },
+      "wordsRequired" : true
+    },
+    {
+      "file" : "lines:\n  - text: Primo verso qui\n    start_ms: 1000\n    end_ms: 2500\n    words:\n      - text: 'Primo '\n        start_ms: 1000\n      - text: 'verso '\n        start_ms: 1400\n      - text: qui\n        start_ms: 2000\n  - text: Secondo verso\n    start_ms: 3000\n    end_ms: 4000\n    words:\n      - text: 'Secondo '\n        start_ms: 3000\n      - text: verso\n        start_ms: 3500",
+      "lrc" : "[00:01.00] <00:01.00>Primo <00:01.40>verso <00:02.00>qui\n[00:02.50]\n[00:03.00] <00:03.00>Secondo <00:03.50>verso\n[00:04.00]",
+      "name" : "everything two spaces right",
+      "parsed" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "closed" : 2.5,
+            "end" : 2.5,
+            "start" : 1,
+            "text" : "Primo verso qui",
+            "words" : [
+              {
+                "duration" : 0.3999999999999999,
+                "start" : 1,
+                "text" : "Primo"
+              },
+              {
+                "duration" : 0.6000000000000001,
+                "start" : 1.4,
+                "text" : "verso"
+              },
+              {
+                "duration" : 0.5,
+                "start" : 2,
+                "text" : "qui"
+              }
+            ]
+          },
+          {
+            "closed" : 4,
+            "end" : 4,
+            "start" : 3,
+            "text" : "Secondo verso",
+            "words" : [
+              {
+                "duration" : 0.5,
+                "start" : 3,
+                "text" : "Secondo"
+              },
+              {
+                "duration" : 0.5,
+                "start" : 3.5,
+                "text" : "verso"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : true
+      },
+      "wordsRequired" : true
+    },
+    {
+      "file" : "lines:\n- text: Un mostro qui\n  start_ms: 500\n  end_ms: 2000\n  words:\n  - text: 'Un '\n    start_ms: 500\n  - text: mon\n    start_ms: 800\n  - text: 'stro! '\n    start_ms: 1100\n  - text: 'l''ultimo '\n    start_ms: 1400\n  - text: \"c\\u00e8 [sì]\"\n    start_ms: 1700",
+      "lrc" : "[00:00.50] <00:00.50>Un <00:00.80>monstro! <00:01.40>l'ultimo <00:01.70>cè sì\n[00:02.00]",
+      "name" : "syllables without a trailing space glue to the next piece; brackets removed; JSON escapes",
+      "parsed" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "closed" : 2,
+            "end" : 2,
+            "start" : 0.5,
+            "text" : "Un monstro! l'ultimo cè sì",
+            "words" : [
+              {
+                "duration" : 0.30000000000000004,
+                "start" : 0.5,
+                "text" : "Un"
+              },
+              {
+                "duration" : 0.5999999999999999,
+                "start" : 0.8,
+                "text" : "monstro!"
+              },
+              {
+                "duration" : 0.30000000000000004,
+                "start" : 1.4,
+                "text" : "l'ultimo"
+              },
+              {
+                "duration" : 0.13043478260869568,
+                "start" : 1.7,
+                "text" : "cè"
+              },
+              {
+                "duration" : 0.1695652173913044,
+                "start" : 1.8304347826086955,
+                "text" : "sì"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : true
+      },
+      "wordsRequired" : true
+    },
+    {
+      "file" : "lines:\n- text: Prima riga\n  start_ms: 1000\n  end_ms: 2000\n- text: Seconda riga\n  start_ms: 4000\n  end_ms: 5000\n- text: Terza riga\n  start_ms: 5100",
+      "lrc" : null,
+      "name" : "no words: nil when words are required",
+      "parsed" : null,
+      "wordsRequired" : true
+    },
+    {
+      "file" : "lines:\n- text: Prima riga\n  start_ms: 1000\n  end_ms: 2000\n- text: Seconda riga\n  start_ms: 4000\n  end_ms: 5000\n- text: Terza riga\n  start_ms: 5100",
+      "lrc" : "[00:01.00] Prima riga\n[00:02.00]\n[00:04.00] Seconda riga\n[00:05.10] Terza riga",
+      "name" : "no words, words not required",
+      "parsed" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "closed" : 2,
+            "end" : 1.8800000000000001,
+            "start" : 1,
+            "text" : "Prima riga",
+            "words" : [
+              {
+                "duration" : 0.3826086956521739,
+                "start" : 1,
+                "text" : "Prima"
+              },
+              {
+                "duration" : 0.4973913043478262,
+                "start" : 1.382608695652174,
+                "text" : "riga"
+              }
+            ]
+          },
+          {
+            "end" : 4.98,
+            "start" : 4,
+            "text" : "Seconda riga",
+            "words" : [
+              {
+                "duration" : 0.5249999999999999,
+                "start" : 4,
+                "text" : "Seconda"
+              },
+              {
+                "duration" : 0.4549999999999999,
+                "start" : 4.525,
+                "text" : "riga"
+              }
+            ]
+          },
+          {
+            "end" : 6.124,
+            "start" : 5.1,
+            "text" : "Terza riga",
+            "words" : [
+              {
+                "duration" : 0.4452173913043478,
+                "start" : 5.1,
+                "text" : "Terza"
+              },
+              {
+                "duration" : 0.5787826086956521,
+                "start" : 5.545217391304347,
+                "text" : "riga"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "wordsRequired" : false
+    },
+    {
+      "file" : "lines:\n- text: Solo due parole\n  start_ms: 1000\n  words:\n  - text: 'Solo '\n    start_ms: 1000\n  - text: due\n    start_ms: 1300",
+      "lrc" : null,
+      "name" : "fewer than three timed words",
+      "parsed" : null,
+      "wordsRequired" : true
+    },
+    {
+      "file" : "plain: |\n  ciao\n",
+      "lrc" : null,
+      "name" : "no `lines:` key",
+      "parsed" : null,
+      "wordsRequired" : true
+    }
+  ],
+  "header" : {
+    "about" : "PlayerCore.LyricsFile.lrc (the `lyricsfile` field of lrclib records) and LRC.parse of its output",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "lrc string exact; times 1e-9 absolute"
+  }
+}

@@ -1,0 +1,1433 @@
+{
+  "estimate" : [
+    {
+      "available" : 4,
+      "pace" : null,
+      "start" : 10,
+      "texts" : [
+        "luce",
+        "bianca"
+      ],
+      "words" : [
+        {
+          "duration" : 0.7791304347826087,
+          "start" : 10,
+          "text" : "luce"
+        },
+        {
+          "duration" : 1.0128695652173911,
+          "start" : 10.779130434782608,
+          "text" : "bianca"
+        }
+      ]
+    },
+    {
+      "available" : 1.5,
+      "pace" : null,
+      "start" : 10,
+      "texts" : [
+        "luce",
+        "bianca",
+        "sopra",
+        "i",
+        "tetti"
+      ],
+      "words" : [
+        {
+          "duration" : 0.2875,
+          "start" : 10,
+          "text" : "luce"
+        },
+        {
+          "duration" : 0.2875,
+          "start" : 10.2875,
+          "text" : "bianca"
+        },
+        {
+          "duration" : 0.2875,
+          "start" : 10.575,
+          "text" : "sopra"
+        },
+        {
+          "duration" : 0.14375,
+          "start" : 10.862499999999999,
+          "text" : "i"
+        },
+        {
+          "duration" : 0.37374999999999997,
+          "start" : 11.00625,
+          "text" : "tetti"
+        }
+      ]
+    },
+    {
+      "available" : 8,
+      "pace" : null,
+      "start" : 10,
+      "texts" : [
+        "luce",
+        "bianca",
+        "sopra",
+        "i",
+        "tetti"
+      ],
+      "words" : [
+        {
+          "duration" : 0.7670833333333335,
+          "start" : 10,
+          "text" : "luce"
+        },
+        {
+          "duration" : 0.7670833333333335,
+          "start" : 10.767083333333334,
+          "text" : "bianca"
+        },
+        {
+          "duration" : 0.7670833333333335,
+          "start" : 11.534166666666668,
+          "text" : "sopra"
+        },
+        {
+          "duration" : 0.3835416666666667,
+          "start" : 12.301250000000001,
+          "text" : "i"
+        },
+        {
+          "duration" : 0.9972083333333336,
+          "start" : 12.684791666666667,
+          "text" : "tetti"
+        }
+      ]
+    },
+    {
+      "available" : 8,
+      "pace" : 0.2,
+      "start" : 10,
+      "texts" : [
+        "luce",
+        "bianca",
+        "sopra",
+        "i",
+        "tetti"
+      ],
+      "words" : [
+        {
+          "duration" : 0.4145833333333334,
+          "start" : 10,
+          "text" : "luce"
+        },
+        {
+          "duration" : 0.4145833333333334,
+          "start" : 10.414583333333333,
+          "text" : "bianca"
+        },
+        {
+          "duration" : 0.4145833333333334,
+          "start" : 10.829166666666666,
+          "text" : "sopra"
+        },
+        {
+          "duration" : 0.2072916666666667,
+          "start" : 11.243749999999999,
+          "text" : "i"
+        },
+        {
+          "duration" : 0.5389583333333334,
+          "start" : 11.451041666666665,
+          "text" : "tetti"
+        }
+      ]
+    },
+    {
+      "available" : 0.2,
+      "pace" : null,
+      "start" : 0,
+      "texts" : [
+        "corto"
+      ],
+      "words" : [
+        {
+          "duration" : 0.3,
+          "start" : 0,
+          "text" : "corto"
+        }
+      ]
+    },
+    {
+      "available" : 30,
+      "pace" : 0.45,
+      "start" : 3,
+      "texts" : [
+        "una",
+        "parola",
+        "più"
+      ],
+      "words" : [
+        {
+          "duration" : 0.8088888888888889,
+          "start" : 3,
+          "text" : "una"
+        },
+        {
+          "duration" : 1.2133333333333334,
+          "start" : 3.8088888888888888,
+          "text" : "parola"
+        },
+        {
+          "duration" : 0.5257777777777778,
+          "start" : 5.022222222222222,
+          "text" : "più"
+        }
+      ]
+    }
+  ],
+  "header" : {
+    "about" : "PlayerCore.LRC.parse, WordTiming.weight / estimate / pace. Line `end` is the end of its last word; `closed` is the time of the following blank timed line.",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "times 1e-9 absolute; texts and flags exact"
+  },
+  "pace" : [
+    {
+      "index" : 2,
+      "lines" : [
+        {
+          "available" : 2,
+          "weight" : 10
+        },
+        {
+          "available" : 2,
+          "weight" : 10
+        },
+        {
+          "available" : 9,
+          "weight" : 10
+        },
+        {
+          "available" : 2,
+          "weight" : 10
+        },
+        {
+          "available" : 2.2,
+          "weight" : 10
+        }
+      ],
+      "pace" : 0.2
+    },
+    {
+      "index" : 0,
+      "lines" : [
+        {
+          "available" : 3,
+          "weight" : 6
+        }
+      ],
+      "pace" : 0.45
+    },
+    {
+      "index" : 0,
+      "lines" : [
+
+      ],
+      "pace" : null
+    },
+    {
+      "index" : 0,
+      "lines" : [
+        {
+          "available" : 4,
+          "weight" : 1
+        },
+        {
+          "available" : 4,
+          "weight" : 1.5
+        },
+        {
+          "available" : 5,
+          "weight" : 8
+        }
+      ],
+      "pace" : 0.45
+    },
+    {
+      "index" : 3,
+      "lines" : [
+        {
+          "available" : 1,
+          "weight" : 20
+        },
+        {
+          "available" : 1,
+          "weight" : 20
+        },
+        {
+          "available" : 1,
+          "weight" : 20
+        },
+        {
+          "available" : 30,
+          "weight" : 4
+        }
+      ],
+      "pace" : 0.11
+    },
+    {
+      "index" : 5,
+      "lines" : [
+        {
+          "available" : 2,
+          "weight" : 4
+        }
+      ],
+      "pace" : null
+    }
+  ],
+  "parse" : [
+    {
+      "name" : "tags, blank timed line closes the phrase",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 8.882000000000001,
+            "start" : 5.2,
+            "text" : "Luce bianca sopra i tetti",
+            "words" : [
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 5.2,
+                "text" : "Luce"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 5.967083333333334,
+                "text" : "bianca"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 6.734166666666668,
+                "text" : "sopra"
+              },
+              {
+                "duration" : 0.3835416666666667,
+                "start" : 7.5012500000000015,
+                "text" : "i"
+              },
+              {
+                "duration" : 0.9972083333333336,
+                "start" : 7.884791666666668,
+                "text" : "tetti"
+              }
+            ]
+          },
+          {
+            "closed" : 14.1,
+            "end" : 13.104000000000001,
+            "start" : 9.8,
+            "text" : "la città si spegne piano",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 9.8,
+                "text" : "la"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 10.184186046511629,
+                "text" : "città"
+              },
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 10.952558139534885,
+                "text" : "si"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 11.336744186046513,
+                "text" : "spegne"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 12.105116279069769,
+                "text" : "piano"
+              }
+            ]
+          },
+          {
+            "end" : 25.1923,
+            "start" : 21,
+            "text" : "resta ancora un minuto qui,",
+            "words" : [
+              {
+                "duration" : 0.7796001859600186,
+                "start" : 21,
+                "text" : "resta"
+              },
+              {
+                "duration" : 1.169400278940028,
+                "start" : 21.779600185960017,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 0.3898000929800093,
+                "start" : 22.949000464900045,
+                "text" : "un"
+              },
+              {
+                "duration" : 1.169400278940028,
+                "start" : 23.338800557880056,
+                "text" : "minuto"
+              },
+              {
+                "duration" : 0.6840991631799164,
+                "start" : 24.508200836820084,
+                "text" : "qui,"
+              }
+            ]
+          },
+          {
+            "end" : 29.214300000000005,
+            "start" : 25.4,
+            "text" : "corro dietro alle tue scarpe!",
+            "words" : [
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 25.4,
+                "text" : "corro"
+              },
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 26.158687220288414,
+                "text" : "dietro"
+              },
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 26.91737444057683,
+                "text" : "alle"
+              },
+              {
+                "duration" : 0.3793436101442069,
+                "start" : 27.676061660865244,
+                "text" : "tue"
+              },
+              {
+                "duration" : 1.1588947289905522,
+                "start" : 28.05540527100945,
+                "text" : "scarpe!"
+              }
+            ]
+          },
+          {
+            "end" : 34.303999999999995,
+            "start" : 31,
+            "text" : "nel silenzio della sera",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 31,
+                "text" : "nel"
+              },
+              {
+                "duration" : 1.1525581395348838,
+                "start" : 31.384186046511626,
+                "text" : "silenzio"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 32.53674418604651,
+                "text" : "della"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 33.305116279069765,
+                "text" : "sera"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[ar:Le Onde]\n[ti:Luce bianca]\n[length: 03:20]\n[00:05.20] Luce bianca sopra i tetti\n[00:09.80] la città si spegne piano\n[00:14.10]\n[00:21.00] resta ancora un minuto qui,\n[00:25.40] corro dietro alle tue scarpe!\n[00:31.00] nel silenzio della sera",
+      "trackDuration" : null
+    },
+    {
+      "name" : "same with track duration",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 8.882000000000001,
+            "start" : 5.2,
+            "text" : "Luce bianca sopra i tetti",
+            "words" : [
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 5.2,
+                "text" : "Luce"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 5.967083333333334,
+                "text" : "bianca"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 6.734166666666668,
+                "text" : "sopra"
+              },
+              {
+                "duration" : 0.3835416666666667,
+                "start" : 7.5012500000000015,
+                "text" : "i"
+              },
+              {
+                "duration" : 0.9972083333333336,
+                "start" : 7.884791666666668,
+                "text" : "tetti"
+              }
+            ]
+          },
+          {
+            "closed" : 14.1,
+            "end" : 13.104000000000001,
+            "start" : 9.8,
+            "text" : "la città si spegne piano",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 9.8,
+                "text" : "la"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 10.184186046511629,
+                "text" : "città"
+              },
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 10.952558139534885,
+                "text" : "si"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 11.336744186046513,
+                "text" : "spegne"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 12.105116279069769,
+                "text" : "piano"
+              }
+            ]
+          },
+          {
+            "end" : 25.1923,
+            "start" : 21,
+            "text" : "resta ancora un minuto qui,",
+            "words" : [
+              {
+                "duration" : 0.7796001859600186,
+                "start" : 21,
+                "text" : "resta"
+              },
+              {
+                "duration" : 1.169400278940028,
+                "start" : 21.779600185960017,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 0.3898000929800093,
+                "start" : 22.949000464900045,
+                "text" : "un"
+              },
+              {
+                "duration" : 1.169400278940028,
+                "start" : 23.338800557880056,
+                "text" : "minuto"
+              },
+              {
+                "duration" : 0.6840991631799164,
+                "start" : 24.508200836820084,
+                "text" : "qui,"
+              }
+            ]
+          },
+          {
+            "end" : 29.214300000000005,
+            "start" : 25.4,
+            "text" : "corro dietro alle tue scarpe!",
+            "words" : [
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 25.4,
+                "text" : "corro"
+              },
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 26.158687220288414,
+                "text" : "dietro"
+              },
+              {
+                "duration" : 0.7586872202884138,
+                "start" : 26.91737444057683,
+                "text" : "alle"
+              },
+              {
+                "duration" : 0.3793436101442069,
+                "start" : 27.676061660865244,
+                "text" : "tue"
+              },
+              {
+                "duration" : 1.1588947289905522,
+                "start" : 28.05540527100945,
+                "text" : "scarpe!"
+              }
+            ]
+          },
+          {
+            "end" : 34.303999999999995,
+            "start" : 31,
+            "text" : "nel silenzio della sera",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 31,
+                "text" : "nel"
+              },
+              {
+                "duration" : 1.1525581395348838,
+                "start" : 31.384186046511626,
+                "text" : "silenzio"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 32.53674418604651,
+                "text" : "della"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 33.305116279069765,
+                "text" : "sera"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[ar:Le Onde]\n[ti:Luce bianca]\n[length: 03:20]\n[00:05.20] Luce bianca sopra i tetti\n[00:09.80] la città si spegne piano\n[00:14.10]\n[00:21.00] resta ancora un minuto qui,\n[00:25.40] corro dietro alle tue scarpe!\n[00:31.00] nel silenzio della sera",
+      "trackDuration" : 200
+    },
+    {
+      "name" : "several timestamps on one line",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 12.925999999999998,
+            "start" : 10,
+            "text" : "questo torna due volte",
+            "words" : [
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 10,
+                "text" : "questo"
+              },
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 10.77,
+                "text" : "torna"
+              },
+              {
+                "duration" : 0.38500000000000006,
+                "start" : 11.54,
+                "text" : "due"
+              },
+              {
+                "duration" : 1.0010000000000001,
+                "start" : 11.924999999999999,
+                "text" : "volte"
+              }
+            ]
+          },
+          {
+            "end" : 23.304,
+            "start" : 20,
+            "text" : "nel silenzio della sera",
+            "words" : [
+              {
+                "duration" : 0.38418604651162797,
+                "start" : 20,
+                "text" : "nel"
+              },
+              {
+                "duration" : 1.1525581395348838,
+                "start" : 20.384186046511626,
+                "text" : "silenzio"
+              },
+              {
+                "duration" : 0.7683720930232559,
+                "start" : 21.53674418604651,
+                "text" : "della"
+              },
+              {
+                "duration" : 0.9988837209302327,
+                "start" : 22.305116279069765,
+                "text" : "sera"
+              }
+            ]
+          },
+          {
+            "end" : 42.926,
+            "start" : 40,
+            "text" : "questo torna due volte",
+            "words" : [
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 40,
+                "text" : "questo"
+              },
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 40.77,
+                "text" : "torna"
+              },
+              {
+                "duration" : 0.38500000000000006,
+                "start" : 41.540000000000006,
+                "text" : "due"
+              },
+              {
+                "duration" : 1.0010000000000001,
+                "start" : 41.925000000000004,
+                "text" : "volte"
+              }
+            ]
+          },
+          {
+            "end" : 54.181999999999995,
+            "start" : 50.5,
+            "text" : "dimmi dove vanno i treni",
+            "words" : [
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 50.5,
+                "text" : "dimmi"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 51.26708333333333,
+                "text" : "dove"
+              },
+              {
+                "duration" : 0.7670833333333335,
+                "start" : 52.034166666666664,
+                "text" : "vanno"
+              },
+              {
+                "duration" : 0.3835416666666667,
+                "start" : 52.801249999999996,
+                "text" : "i"
+              },
+              {
+                "duration" : 0.9972083333333336,
+                "start" : 53.18479166666666,
+                "text" : "treni"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[00:10.00][00:40.00] questo torna due volte\n[00:20.00] nel silenzio della sera\n[00:50.50] dimmi dove vanno i treni",
+      "trackDuration" : 60
+    },
+    {
+      "name" : "time formats and invalid tags",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 2.036,
+            "start" : 1,
+            "text" : "uno",
+            "words" : [
+              {
+                "duration" : 1.036,
+                "start" : 1,
+                "text" : "uno"
+              }
+            ]
+          },
+          {
+            "end" : 3.0725,
+            "start" : 2.5,
+            "text" : "due",
+            "words" : [
+              {
+                "duration" : 0.5725,
+                "start" : 2.5,
+                "text" : "due"
+              }
+            ]
+          },
+          {
+            "end" : 3.8225,
+            "start" : 3.25,
+            "text" : "tre",
+            "words" : [
+              {
+                "duration" : 0.5725,
+                "start" : 3.25,
+                "text" : "tre"
+              }
+            ]
+          },
+          {
+            "end" : 5.786,
+            "start" : 4.75,
+            "text" : "quattro",
+            "words" : [
+              {
+                "duration" : 1.036,
+                "start" : 4.75,
+                "text" : "quattro"
+              }
+            ]
+          },
+          {
+            "end" : 67.926,
+            "start" : 65,
+            "text" : "cinque minuti dopo",
+            "words" : [
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 65,
+                "text" : "cinque"
+              },
+              {
+                "duration" : 1.155,
+                "start" : 65.77,
+                "text" : "minuti"
+              },
+              {
+                "duration" : 1.0010000000000001,
+                "start" : 66.925,
+                "text" : "dopo"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[0:01] uno\n[00:02.5] due\n[00:03.250] tre\n[00:04:75] quattro\n[01:05.00] cinque minuti dopo\n[xx:yy] non un tempo\n[00:-1.00] negativo\nsenza tempo",
+      "trackDuration" : null
+    },
+    {
+      "name" : "word timed (enhanced LRC)",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 4.1,
+            "start" : 1,
+            "text" : "Res ta ancora un minuto",
+            "words" : [
+              {
+                "duration" : 0.3999999999999999,
+                "start" : 1,
+                "text" : "Res"
+              },
+              {
+                "duration" : 0.25,
+                "start" : 1.4,
+                "text" : "ta"
+              },
+              {
+                "duration" : 0.6499999999999999,
+                "start" : 1.65,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 0.20000000000000018,
+                "start" : 2.3,
+                "text" : "un"
+              },
+              {
+                "duration" : 1.5999999999999996,
+                "start" : 2.5,
+                "text" : "minuto"
+              }
+            ]
+          },
+          {
+            "closed" : 8,
+            "end" : 7.6,
+            "start" : 4.7,
+            "text" : "la città si spegne",
+            "words" : [
+              {
+                "duration" : 0.39999999999999947,
+                "start" : 4.7,
+                "text" : "la"
+              },
+              {
+                "duration" : 0.9000000000000004,
+                "start" : 5.1,
+                "text" : "città"
+              },
+              {
+                "duration" : 0.4444444444444443,
+                "start" : 6,
+                "text" : "si"
+              },
+              {
+                "duration" : 1.1555555555555552,
+                "start" : 6.444444444444445,
+                "text" : "spegne"
+              }
+            ]
+          },
+          {
+            "end" : 11.6,
+            "start" : 9,
+            "text" : "due parole tre",
+            "words" : [
+              {
+                "duration" : 0.25,
+                "start" : 9,
+                "text" : "due"
+              },
+              {
+                "duration" : 0.75,
+                "start" : 9.25,
+                "text" : "parole"
+              },
+              {
+                "duration" : 1.5999999999999996,
+                "start" : 10,
+                "text" : "tre"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : true
+      },
+      "text" : "[00:01.00] <00:01.00>Res<00:01.40>ta <00:01.65>ancora <00:02.30>un <00:02.50>minuto\n[00:04.70] <00:04.70>la <00:05.10>città <00:06.00>si spegne\n[00:08.00]\n[00:09.00] <00:09.00>due parole <00:10.00>tre",
+      "trackDuration" : 12
+    },
+    {
+      "name" : "some lines word timed, some not",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 3.1,
+            "start" : 1,
+            "text" : "con parole",
+            "words" : [
+              {
+                "duration" : 0.5,
+                "start" : 1,
+                "text" : "con"
+              },
+              {
+                "duration" : 1.6,
+                "start" : 1.5,
+                "text" : "parole"
+              }
+            ]
+          },
+          {
+            "end" : 7.879999999999999,
+            "start" : 4,
+            "text" : "senza i tempi delle parole",
+            "words" : [
+              {
+                "duration" : 0.7119266055045871,
+                "start" : 4,
+                "text" : "senza"
+              },
+              {
+                "duration" : 0.35596330275229354,
+                "start" : 4.711926605504587,
+                "text" : "i"
+              },
+              {
+                "duration" : 0.7119266055045871,
+                "start" : 5.0678899082568805,
+                "text" : "tempi"
+              },
+              {
+                "duration" : 0.7119266055045871,
+                "start" : 5.779816513761467,
+                "text" : "delle"
+              },
+              {
+                "duration" : 1.388256880733945,
+                "start" : 6.491743119266054,
+                "text" : "parole"
+              }
+            ]
+          },
+          {
+            "end" : 10,
+            "start" : 8,
+            "text" : "ancora con",
+            "words" : [
+              {
+                "duration" : 0.5999999999999996,
+                "start" : 8,
+                "text" : "ancora"
+              },
+              {
+                "duration" : 1.4000000000000004,
+                "start" : 8.6,
+                "text" : "con"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[00:01.00] <00:01.00>con <00:01.50>parole\n[00:04.00] senza i tempi delle parole\n[00:08.00] <00:08.00>ancora <00:08.60>con",
+      "trackDuration" : 10
+    },
+    {
+      "name" : "non Latin scripts",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 2.230769230769231,
+            "start" : 1,
+            "text" : "東京の夜は長い",
+            "words" : [
+              {
+                "duration" : 1.230769230769231,
+                "start" : 1,
+                "text" : "東京の夜は長い"
+              }
+            ]
+          },
+          {
+            "end" : 4.907692307692308,
+            "start" : 4,
+            "text" : "ありがとう",
+            "words" : [
+              {
+                "duration" : 0.9076923076923079,
+                "start" : 4,
+                "text" : "ありがとう"
+              }
+            ]
+          },
+          {
+            "end" : 7.9884615384615385,
+            "start" : 7,
+            "text" : "MTV OK",
+            "words" : [
+              {
+                "duration" : 0.47446153846153855,
+                "start" : 7,
+                "text" : "MTV"
+              },
+              {
+                "duration" : 0.5140000000000001,
+                "start" : 7.474461538461538,
+                "text" : "OK"
+              }
+            ]
+          },
+          {
+            "end" : 11.879999999999999,
+            "start" : 10,
+            "text" : "Привет как дела",
+            "words" : [
+              {
+                "duration" : 0.7943661971830985,
+                "start" : 10,
+                "text" : "Привет"
+              },
+              {
+                "duration" : 0.39718309859154927,
+                "start" : 10.794366197183098,
+                "text" : "как"
+              },
+              {
+                "duration" : 0.6884507042253522,
+                "start" : 11.191549295774648,
+                "text" : "дела"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[00:01.00] 東京の夜は長い\n[00:04.00] ありがとう\n[00:07.00] MTV OK\n[00:10.00] Привет как дела",
+      "trackDuration" : 12
+    },
+    {
+      "name" : "CRLF line ends, leading tabs and spaces",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 2.7800000000000002,
+            "start" : 1,
+            "text" : "prima riga",
+            "words" : [
+              {
+                "duration" : 0.7739130434782611,
+                "start" : 1,
+                "text" : "prima"
+              },
+              {
+                "duration" : 1.0060869565217394,
+                "start" : 1.773913043478261,
+                "text" : "riga"
+              }
+            ]
+          },
+          {
+            "end" : 4.88,
+            "start" : 3,
+            "text" : "seconda riga",
+            "words" : [
+              {
+                "duration" : 1.0071428571428571,
+                "start" : 3,
+                "text" : "seconda"
+              },
+              {
+                "duration" : 0.8728571428571429,
+                "start" : 4.007142857142857,
+                "text" : "riga"
+              }
+            ]
+          },
+          {
+            "end" : 7.926000000000001,
+            "start" : 5,
+            "text" : "terza riga con spazi",
+            "words" : [
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 5,
+                "text" : "terza"
+              },
+              {
+                "duration" : 0.7700000000000001,
+                "start" : 5.7700000000000005,
+                "text" : "riga"
+              },
+              {
+                "duration" : 0.38500000000000006,
+                "start" : 6.540000000000001,
+                "text" : "con"
+              },
+              {
+                "duration" : 1.0010000000000001,
+                "start" : 6.925000000000001,
+                "text" : "spazi"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[00:01.00] prima riga\r\n[00:03.00] seconda riga\r\n\t [00:05.00]   terza riga con spazi   \r\n",
+      "trackDuration" : null
+    },
+    {
+      "name" : "pace from neighbouring lines",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+          {
+            "end" : 11.55384615384615,
+            "start" : 10,
+            "text" : "uno due tre quattro cinque sei",
+            "words" : [
+              {
+                "duration" : 0.33416046319272125,
+                "start" : 10,
+                "text" : "uno"
+              },
+              {
+                "duration" : 0.16708023159636062,
+                "start" : 10.33416046319272,
+                "text" : "due"
+              },
+              {
+                "duration" : 0.16708023159636062,
+                "start" : 10.50124069478908,
+                "text" : "tre"
+              },
+              {
+                "duration" : 0.33416046319272125,
+                "start" : 10.66832092638544,
+                "text" : "quattro"
+              },
+              {
+                "duration" : 0.33416046319272125,
+                "start" : 11.002481389578161,
+                "text" : "cinque"
+              },
+              {
+                "duration" : 0.2172043010752688,
+                "start" : 11.336641852770882,
+                "text" : "sei"
+              }
+            ]
+          },
+          {
+            "end" : 13.880000000000003,
+            "start" : 12,
+            "text" : "sette otto nove dieci undici",
+            "words" : [
+              {
+                "duration" : 0.31596638655462184,
+                "start" : 12,
+                "text" : "sette"
+              },
+              {
+                "duration" : 0.31596638655462184,
+                "start" : 12.315966386554623,
+                "text" : "otto"
+              },
+              {
+                "duration" : 0.31596638655462184,
+                "start" : 12.631932773109245,
+                "text" : "nove"
+              },
+              {
+                "duration" : 0.31596638655462184,
+                "start" : 12.947899159663868,
+                "text" : "dieci"
+              },
+              {
+                "duration" : 0.6161344537815125,
+                "start" : 13.26386554621849,
+                "text" : "undici"
+              }
+            ]
+          },
+          {
+            "end" : 14.481818181818182,
+            "start" : 14,
+            "text" : "corto",
+            "words" : [
+              {
+                "duration" : 0.4818181818181818,
+                "start" : 14,
+                "text" : "corto"
+              }
+            ]
+          },
+          {
+            "end" : 23.88,
+            "start" : 22,
+            "text" : "dodici tredici quattordici quindici",
+            "words" : [
+              {
+                "duration" : 0.4057553956834532,
+                "start" : 22,
+                "text" : "dodici"
+              },
+              {
+                "duration" : 0.4057553956834532,
+                "start" : 22.405755395683453,
+                "text" : "tredici"
+              },
+              {
+                "duration" : 0.5410071942446043,
+                "start" : 22.811510791366906,
+                "text" : "quattordici"
+              },
+              {
+                "duration" : 0.5274820143884892,
+                "start" : 23.35251798561151,
+                "text" : "quindici"
+              }
+            ]
+          },
+          {
+            "end" : 25.88,
+            "start" : 24,
+            "text" : "sedici diciassette diciotto",
+            "words" : [
+              {
+                "duration" : 0.5174311926605504,
+                "start" : 24,
+                "text" : "sedici"
+              },
+              {
+                "duration" : 0.6899082568807339,
+                "start" : 24.51743119266055,
+                "text" : "diciassette"
+              },
+              {
+                "duration" : 0.6726605504587155,
+                "start" : 25.207339449541283,
+                "text" : "diciotto"
+              }
+            ]
+          },
+          {
+            "end" : 27.06923076923077,
+            "start" : 26,
+            "text" : "diciannove venti",
+            "words" : [
+              {
+                "duration" : 0.6480186480186482,
+                "start" : 26,
+                "text" : "diciannove"
+              },
+              {
+                "duration" : 0.4212121212121213,
+                "start" : 26.64801864801865,
+                "text" : "venti"
+              }
+            ]
+          }
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "[00:10.00] uno due tre quattro cinque sei\n[00:12.00] sette otto nove dieci undici\n[00:14.00] corto\n[00:22.00] dodici tredici quattordici quindici\n[00:24.00] sedici diciassette diciotto\n[00:26.00] diciannove venti",
+      "trackDuration" : 30
+    },
+    {
+      "name" : "empty text",
+      "result" : {
+        "credit" : null,
+        "hasSeveralVoices" : false,
+        "lines" : [
+
+        ],
+        "stanzaStarts" : [
+
+        ],
+        "wordTimingIsReal" : false
+      },
+      "text" : "",
+      "trackDuration" : null
+    }
+  ],
+  "weight" : [
+    {
+      "weight" : 1,
+      "word" : "ciao"
+    },
+    {
+      "weight" : 1,
+      "word" : "a"
+    },
+    {
+      "weight" : 1,
+      "word" : "rhythm"
+    },
+    {
+      "weight" : 1,
+      "word" : "strength"
+    },
+    {
+      "weight" : 1.2,
+      "word" : "MTV"
+    },
+    {
+      "weight" : 1,
+      "word" : "東京"
+    },
+    {
+      "weight" : 2.35,
+      "word" : "hello,"
+    },
+    {
+      "weight" : 1.35,
+      "word" : "yeah!"
+    },
+    {
+      "weight" : 1,
+      "word" : "..."
+    },
+    {
+      "weight" : 1,
+      "word" : "è"
+    },
+    {
+      "weight" : 2,
+      "word" : "aiuola"
+    },
+    {
+      "weight" : 1,
+      "word" : "queue"
+    },
+    {
+      "weight" : 1.2,
+      "word" : "123"
+    },
+    {
+      "weight" : 1,
+      "word" : "don't"
+    },
+    {
+      "weight" : 1,
+      "word" : ""
+    },
+    {
+      "weight" : 1,
+      "word" : "y"
+    },
+    {
+      "weight" : 2,
+      "word" : "über"
+    },
+    {
+      "weight" : 2.35,
+      "word" : "Città."
+    },
+    {
+      "weight" : 1,
+      "word" : "tschüss"
+    },
+    {
+      "weight" : 1.35,
+      "word" : "ok…"
+    }
+  ]
+}

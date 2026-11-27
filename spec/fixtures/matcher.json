@@ -1,0 +1,658 @@
+{
+  "accept" : 0.85,
+  "ask" : 0.65,
+  "best" : [
+    {
+      "bestIndex" : 2,
+      "bestScore" : 1,
+      "items" : [
+        {
+          "album" : null,
+          "artist" : "Le Onde",
+          "durationMs" : 230000,
+          "isrc" : null,
+          "title" : "Luce bianca (Live)"
+        },
+        {
+          "album" : null,
+          "artist" : "Le Onde",
+          "durationMs" : 207000,
+          "isrc" : null,
+          "title" : "Luce bianca"
+        },
+        {
+          "album" : "Tetti",
+          "artist" : "Le Onde",
+          "durationMs" : 200500,
+          "isrc" : null,
+          "title" : "Luce bianca"
+        },
+        {
+          "album" : null,
+          "artist" : "Altri",
+          "durationMs" : 200000,
+          "isrc" : null,
+          "title" : "Luce"
+        }
+      ],
+      "name" : "picks the closest",
+      "wanted" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      }
+    },
+    {
+      "bestIndex" : 0,
+      "bestScore" : 1,
+      "items" : [
+        {
+          "album" : null,
+          "artist" : "Le Onde",
+          "durationMs" : 201000,
+          "isrc" : null,
+          "title" : "Luce bianca"
+        },
+        {
+          "album" : null,
+          "artist" : "Le Onde",
+          "durationMs" : 199000,
+          "isrc" : null,
+          "title" : "Luce bianca"
+        }
+      ],
+      "name" : "first wins a tie",
+      "wanted" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      }
+    },
+    {
+      "bestIndex" : null,
+      "bestScore" : null,
+      "items" : [
+        {
+          "album" : null,
+          "artist" : "I Sassi",
+          "durationMs" : 100000,
+          "isrc" : null,
+          "title" : "Notte nera"
+        },
+        {
+          "album" : null,
+          "artist" : "Karaoke Band",
+          "durationMs" : 200000,
+          "isrc" : null,
+          "title" : "Luce bianca (Instrumental)"
+        }
+      ],
+      "name" : "none reaches the ask threshold",
+      "wanted" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      }
+    },
+    {
+      "bestIndex" : null,
+      "bestScore" : null,
+      "items" : [
+
+      ],
+      "name" : "empty list",
+      "wanted" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      }
+    }
+  ],
+  "header" : {
+    "about" : "PlayerModels.TrackMatcher.score / verdict / best",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "score: 1e-12 absolute; verdict and bestIndex exact"
+  },
+  "pairs" : [
+    {
+      "a" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "identical",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : null,
+        "isrc" : "ITABC2400001",
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Nobody",
+        "durationMs" : null,
+        "isrc" : "itabc2400001",
+        "title" : "Something else"
+      },
+      "name" : "same ISRC, different text",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : "ITABC24",
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : "ITABC24",
+        "title" : "Another song"
+      },
+      "name" : "ISRC shorter than 12 is ignored",
+      "score" : 0.5,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : "ITABC2400001",
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : "ITABC2400002",
+        "title" : "Luce bianca"
+      },
+      "name" : "different ISRC, same text",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : "Altro",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "album differs",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "no album on one side",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : null,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration unknown on one side",
+      "score" : 0.9500000000000001,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : "Tetti",
+        "artist" : "Le Onde",
+        "durationMs" : 0,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration zero",
+      "score" : 0.9500000000000001,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Daft Punk",
+        "durationMs" : 248000,
+        "isrc" : null,
+        "title" : "Get Lucky (feat. Pharrell Williams)"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Daft Punk",
+        "durationMs" : 248000,
+        "isrc" : null,
+        "title" : "Get Lucky"
+      },
+      "name" : "feat in title",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Daft Punk",
+        "durationMs" : 248000,
+        "isrc" : null,
+        "title" : "Get Lucky (Radio Edit)"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Daft Punk",
+        "durationMs" : 248000,
+        "isrc" : null,
+        "title" : "Get Lucky"
+      },
+      "name" : "radio edit against plain",
+      "score" : 0.6,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "The Weeknd",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Blinding Lights (Live)"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "The Weeknd",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Blinding Lights"
+      },
+      "name" : "live against studio",
+      "score" : 0.5099999999999999,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Artist",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Song (Remix)"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Artist",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Song - Remix"
+      },
+      "name" : "remix on both sides",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Glass Animals",
+        "durationMs" : 180000,
+        "isrc" : null,
+        "title" : "Heat Waves (Sped Up)"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Glass Animals",
+        "durationMs" : 180000,
+        "isrc" : null,
+        "title" : "Heat Waves (Slowed)"
+      },
+      "name" : "sped up against slowed",
+      "score" : 0.438,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "blink182",
+        "durationMs" : 168000,
+        "isrc" : null,
+        "title" : "All The Small Things"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "blink 182",
+        "durationMs" : 168000,
+        "isrc" : null,
+        "title" : "All The Small Things"
+      },
+      "name" : "artist written joined",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Calvin Harris feat. Dua Lipa",
+        "durationMs" : 214000,
+        "isrc" : null,
+        "title" : "One Kiss"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Calvin Harris",
+        "durationMs" : 214000,
+        "isrc" : null,
+        "title" : "One Kiss"
+      },
+      "name" : "artist with feat",
+      "score" : 0.9824999999999999,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Ke$ha",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Tik Tok"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Kesha",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Tik Tok"
+      },
+      "name" : "stage name letters",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "P!nk",
+        "durationMs" : 215000,
+        "isrc" : null,
+        "title" : "So What"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Pink",
+        "durationMs" : 215000,
+        "isrc" : null,
+        "title" : "So What"
+      },
+      "name" : "stage name letters 2",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Beyonce",
+        "durationMs" : 261000,
+        "isrc" : null,
+        "title" : "Halo"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Beyoncé",
+        "durationMs" : 261000,
+        "isrc" : null,
+        "title" : "Halo"
+      },
+      "name" : "accents",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Adele",
+        "durationMs" : 295000,
+        "isrc" : null,
+        "title" : "Ｈｅｌｌｏ"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Adele",
+        "durationMs" : 295000,
+        "isrc" : null,
+        "title" : "Hello"
+      },
+      "name" : "full width title",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Notte nera"
+      },
+      "name" : "title totally different",
+      "score" : 0.5,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "I Sassi",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "artist totally different",
+      "score" : 0.5,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca sopra i tetti"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "partial title",
+      "score" : 0.5,
+      "verdict" : "different"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 201000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration differs by 1000 ms",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 202000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration differs by 2000 ms",
+      "score" : 1,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 202500,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration differs by 2500 ms",
+      "score" : 0.9875,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 206000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration differs by 6000 ms",
+      "score" : 0.9,
+      "verdict" : "same"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 210000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration differs by 10000 ms",
+      "score" : 0.8,
+      "verdict" : "maybe"
+    },
+    {
+      "a" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 200000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "b" : {
+        "album" : null,
+        "artist" : "Le Onde",
+        "durationMs" : 211000,
+        "isrc" : null,
+        "title" : "Luce bianca"
+      },
+      "name" : "duration differs by 11000 ms",
+      "score" : 0.8,
+      "verdict" : "maybe"
+    }
+  ]
+}

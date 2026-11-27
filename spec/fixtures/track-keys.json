@@ -1,0 +1,185 @@
+{
+  "best" : [
+    {
+      "artist" : "Artist",
+      "durationMs" : 200000,
+      "isrc" : "USUM71703861",
+      "key" : "isrc:USUM71703861",
+      "provider" : {
+        "id" : "3135556",
+        "prefix" : "dz"
+      },
+      "title" : "Song"
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : 200000,
+      "isrc" : "USUM7170386",
+      "key" : "dz:3135556",
+      "provider" : {
+        "id" : "3135556",
+        "prefix" : "dz"
+      },
+      "title" : "Song"
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : 200000,
+      "isrc" : null,
+      "key" : "it:1440857781",
+      "provider" : {
+        "id" : "1440857781",
+        "prefix" : "it"
+      },
+      "title" : "Song"
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : 200000,
+      "isrc" : null,
+      "key" : "h:6f8fa5d294477161",
+      "provider" : null,
+      "title" : "Song"
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : null,
+      "isrc" : "",
+      "key" : "h:8c71ec7d1e102fb3",
+      "provider" : null,
+      "title" : "Song"
+    }
+  ],
+  "hashed" : [
+    {
+      "artist" : "Le Onde",
+      "durationMs" : 200000,
+      "key" : "h:1761f660d098c933",
+      "title" : "Luce bianca"
+    },
+    {
+      "artist" : "Le Onde",
+      "durationMs" : 201999,
+      "key" : "h:1761f660d098c933",
+      "title" : "Luce bianca"
+    },
+    {
+      "artist" : "Le Onde",
+      "durationMs" : 202000,
+      "key" : "h:1761f860d098cc99",
+      "title" : "Luce bianca"
+    },
+    {
+      "artist" : "Le Onde",
+      "durationMs" : 203999,
+      "key" : "h:1761f860d098cc99",
+      "title" : "Luce bianca"
+    },
+    {
+      "artist" : "Le Onde",
+      "durationMs" : null,
+      "key" : "h:45eb849540f19ba1",
+      "title" : "Luce bianca"
+    },
+    {
+      "artist" : "Le Onde",
+      "durationMs" : 200000,
+      "key" : "h:1761f660d098c933",
+      "title" : "Luce bianca (feat. Altro)"
+    },
+    {
+      "artist" : "le onde",
+      "durationMs" : 200000,
+      "key" : "h:1761f660d098c933",
+      "title" : "LUCE BIANCA"
+    },
+    {
+      "artist" : "Le Onde & I Sassi",
+      "durationMs" : 200000,
+      "key" : "h:8502b600ee2fcb0b",
+      "title" : "Luce bianca"
+    },
+    {
+      "artist" : "Beyoncé",
+      "durationMs" : 180000,
+      "key" : "h:210526ed574c3cfc",
+      "title" : "Café"
+    },
+    {
+      "artist" : "Ke$ha",
+      "durationMs" : 199000,
+      "key" : "h:720c6e9fac9f341f",
+      "title" : "Tik Tok"
+    },
+    {
+      "artist" : "",
+      "durationMs" : null,
+      "key" : "h:9be2c6196b51752f",
+      "title" : ""
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : 999,
+      "key" : "h:8c71ec7d1e102fb3",
+      "title" : "Song"
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : -1000,
+      "key" : "h:8c71ec7d1e102fb3",
+      "title" : "Song"
+    },
+    {
+      "artist" : "Artist",
+      "durationMs" : -3000,
+      "key" : "h:b6205f9a15cf2112",
+      "title" : "Song"
+    },
+    {
+      "artist" : "Ａｄｅｌｅ",
+      "durationMs" : 295000,
+      "key" : "h:aa9f306198c81e97",
+      "title" : "Ｈｅｌｌｏ"
+    },
+    {
+      "artist" : "Группа",
+      "durationMs" : 120000,
+      "key" : "h:113a02c686b94600",
+      "title" : "Привет"
+    }
+  ],
+  "header" : {
+    "about" : "PlayerModels.TrackKey: hashed (FNV-1a 64 of 'key(artist)|key(title)|seconds rounded down to 2'), isrc, best, provider",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "exact string equality"
+  },
+  "isrc" : [
+    {
+      "input" : "usum71703861",
+      "key" : "isrc:USUM71703861"
+    },
+    {
+      "input" : "US-UM7-17-03861",
+      "key" : "isrc:USUM71703861"
+    },
+    {
+      "input" : " gbaye0601498 ",
+      "key" : "isrc:GBAYE0601498"
+    },
+    {
+      "input" : "ITABC2400001",
+      "key" : "isrc:ITABC2400001"
+    },
+    {
+      "input" : "it.abc.24.00001",
+      "key" : "isrc:ITABC2400001"
+    }
+  ],
+  "provider" : [
+    {
+      "id" : "3135556",
+      "key" : "dz:3135556",
+      "prefix" : "dz"
+    }
+  ]
+}

@@ -1,0 +1,1302 @@
+{
+  "cases" : [
+    {
+      "cleanTitle" : "Get Lucky",
+      "firstArtist" : "Get Lucky (",
+      "fold" : "getluckyfeatpharrellwilliams",
+      "input" : "Get Lucky (feat. Pharrell Williams)",
+      "key" : "getlucky",
+      "tokens" : [
+        "get",
+        "lucky",
+        "feat",
+        "pharrell",
+        "williams"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Get Lucky",
+      "firstArtist" : "Get Lucky (Radio Edit)",
+      "fold" : "getluckyradioedit",
+      "input" : "Get Lucky (Radio Edit)",
+      "key" : "getlucky",
+      "tokens" : [
+        "get",
+        "lucky",
+        "radio",
+        "edit"
+      ],
+      "versionFlags" : [
+        "edit"
+      ]
+    },
+    {
+      "cleanTitle" : "Bohemian Rhapsody",
+      "firstArtist" : "Bohemian Rhapsody - Remastered 2011",
+      "fold" : "bohemianrhapsodyremastered2011",
+      "input" : "Bohemian Rhapsody - Remastered 2011",
+      "key" : "bohemianrhapsody",
+      "tokens" : [
+        "bohemian",
+        "rhapsody",
+        "remastered",
+        "2011"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Song Title",
+      "firstArtist" : "Song Title - 2011 Remaster",
+      "fold" : "songtitle2011remaster",
+      "input" : "Song Title - 2011 Remaster",
+      "key" : "songtitle",
+      "tokens" : [
+        "song",
+        "title",
+        "2011",
+        "remaster"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Smells Like Teen Spirit",
+      "firstArtist" : "Smells Like Teen Spirit [Deluxe Edition]",
+      "fold" : "smellsliketeenspiritdeluxeedition",
+      "input" : "Smells Like Teen Spirit [Deluxe Edition]",
+      "key" : "smellsliketeenspirit",
+      "tokens" : [
+        "smells",
+        "like",
+        "teen",
+        "spirit",
+        "deluxe",
+        "edition"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Blinding Lights (Live)",
+      "firstArtist" : "Blinding Lights (Live)",
+      "fold" : "blindinglightslive",
+      "input" : "Blinding Lights (Live)",
+      "key" : "blindinglightslive",
+      "tokens" : [
+        "blinding",
+        "lights",
+        "live"
+      ],
+      "versionFlags" : [
+        "live"
+      ]
+    },
+    {
+      "cleanTitle" : "Blinding Lights - Live at Wembley",
+      "firstArtist" : "Blinding Lights - Live at Wembley",
+      "fold" : "blindinglightsliveatwembley",
+      "input" : "Blinding Lights - Live at Wembley",
+      "key" : "blindinglightsliveatwembley",
+      "tokens" : [
+        "blinding",
+        "lights",
+        "live",
+        "at",
+        "wembley"
+      ],
+      "versionFlags" : [
+        "live"
+      ]
+    },
+    {
+      "cleanTitle" : "Levitating [Remix]",
+      "firstArtist" : "Levitating (",
+      "fold" : "levitatingfeatdababyremix",
+      "input" : "Levitating (feat. DaBaby) [Remix]",
+      "key" : "levitatingremix",
+      "tokens" : [
+        "levitating",
+        "feat",
+        "dababy",
+        "remix"
+      ],
+      "versionFlags" : [
+        "remix"
+      ]
+    },
+    {
+      "cleanTitle" : "Shape of You",
+      "firstArtist" : "Shape of You",
+      "fold" : "shapeofyouftstormzy",
+      "input" : "Shape of You ft. Stormzy",
+      "key" : "shapeofyou",
+      "tokens" : [
+        "shape",
+        "of",
+        "you",
+        "ft",
+        "stormzy"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Song",
+      "firstArtist" : "Song",
+      "fold" : "songfeaturingsomeoneelse",
+      "input" : "Song featuring Someone Else",
+      "key" : "song",
+      "tokens" : [
+        "song",
+        "featuring",
+        "someone",
+        "else"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Creep (Acoustic)",
+      "firstArtist" : "Creep (Acoustic)",
+      "fold" : "creepacoustic",
+      "input" : "Creep (Acoustic)",
+      "key" : "creepacoustic",
+      "tokens" : [
+        "creep",
+        "acoustic"
+      ],
+      "versionFlags" : [
+        "acoustic"
+      ]
+    },
+    {
+      "cleanTitle" : "Old Town Road (Remix)",
+      "firstArtist" : "Old Town Road (Remix) [",
+      "fold" : "oldtownroadremixfeatbillyraycyrus",
+      "input" : "Old Town Road (Remix) [feat. Billy Ray Cyrus]",
+      "key" : "oldtownroadremix",
+      "tokens" : [
+        "old",
+        "town",
+        "road",
+        "remix",
+        "feat",
+        "billy",
+        "ray",
+        "cyrus"
+      ],
+      "versionFlags" : [
+        "remix"
+      ]
+    },
+    {
+      "cleanTitle" : "Heat Waves (Sped Up)",
+      "firstArtist" : "Heat Waves (Sped Up)",
+      "fold" : "heatwavesspedup",
+      "input" : "Heat Waves (Sped Up)",
+      "key" : "heatwavesspedup",
+      "tokens" : [
+        "heat",
+        "waves",
+        "sped",
+        "up"
+      ],
+      "versionFlags" : [
+        "sped up"
+      ]
+    },
+    {
+      "cleanTitle" : "Heat Waves (Slowed)",
+      "firstArtist" : "Heat Waves (Slowed)",
+      "fold" : "heatwavesslowed",
+      "input" : "Heat Waves (Slowed)",
+      "key" : "heatwavesslowed",
+      "tokens" : [
+        "heat",
+        "waves",
+        "slowed"
+      ],
+      "versionFlags" : [
+        "slowed"
+      ]
+    },
+    {
+      "cleanTitle" : "Night Drive (Instrumental)",
+      "firstArtist" : "Night Drive (Instrumental)",
+      "fold" : "nightdriveinstrumental",
+      "input" : "Night Drive (Instrumental)",
+      "key" : "nightdriveinstrumental",
+      "tokens" : [
+        "night",
+        "drive",
+        "instrumental"
+      ],
+      "versionFlags" : [
+        "instrumental"
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track (Mono)",
+      "fold" : "trackmono",
+      "input" : "Track (Mono)",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "mono"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track - Stereo Mix",
+      "fold" : "trackstereomix",
+      "input" : "Track - Stereo Mix",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "stereo",
+        "mix"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track (Original Mix)",
+      "fold" : "trackoriginalmix",
+      "input" : "Track (Original Mix)",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "original",
+        "mix"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track - Single Version",
+      "fold" : "tracksingleversion",
+      "input" : "Track - Single Version",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "single",
+        "version"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track (Explicit)",
+      "fold" : "trackexplicit",
+      "input" : "Track (Explicit)",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "explicit"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track [Bonus Track]",
+      "fold" : "trackbonustrack",
+      "input" : "Track [Bonus Track]",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "bonus",
+        "track"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Track",
+      "firstArtist" : "Track (",
+      "fold" : "trackwithfriend",
+      "input" : "Track (with Friend)",
+      "key" : "track",
+      "tokens" : [
+        "track",
+        "with",
+        "friend"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Café del Mar",
+      "firstArtist" : "Café del Mar",
+      "fold" : "cafedelmar",
+      "input" : "Café del Mar",
+      "key" : "cafedelmar",
+      "tokens" : [
+        "cafe",
+        "del",
+        "mar"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Beyoncé",
+      "firstArtist" : "Beyoncé",
+      "fold" : "beyonce",
+      "input" : "Beyoncé",
+      "key" : "beyonce",
+      "tokens" : [
+        "beyonce"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Sigur Rós",
+      "firstArtist" : "Sigur Rós",
+      "fold" : "sigurros",
+      "input" : "Sigur Rós",
+      "key" : "sigurros",
+      "tokens" : [
+        "sigur",
+        "ros"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Mötley Crüe",
+      "firstArtist" : "Mötley Crüe",
+      "fold" : "motleycrue",
+      "input" : "Mötley Crüe",
+      "key" : "motleycrue",
+      "tokens" : [
+        "motley",
+        "crue"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Ça plane pour moi",
+      "firstArtist" : "Ça plane pour moi",
+      "fold" : "caplanepourmoi",
+      "input" : "Ça plane pour moi",
+      "key" : "caplanepourmoi",
+      "tokens" : [
+        "ca",
+        "plane",
+        "pour",
+        "moi"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Señorita",
+      "firstArtist" : "Señorita",
+      "fold" : "senorita",
+      "input" : "Señorita",
+      "key" : "senorita",
+      "tokens" : [
+        "senorita"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Ke$ha",
+      "firstArtist" : "Ke$ha",
+      "fold" : "kesha",
+      "input" : "Ke$ha",
+      "key" : "kesha",
+      "tokens" : [
+        "kesha"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Kesha",
+      "firstArtist" : "Kesha",
+      "fold" : "kesha",
+      "input" : "Kesha",
+      "key" : "kesha",
+      "tokens" : [
+        "kesha"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "P!nk",
+      "firstArtist" : "P!nk",
+      "fold" : "pink",
+      "input" : "P!nk",
+      "key" : "pink",
+      "tokens" : [
+        "pink"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Pink",
+      "firstArtist" : "Pink",
+      "fold" : "pink",
+      "input" : "Pink",
+      "key" : "pink",
+      "tokens" : [
+        "pink"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "A$AP Rocky",
+      "firstArtist" : "A$AP Rocky",
+      "fold" : "asaprocky",
+      "input" : "A$AP Rocky",
+      "key" : "asaprocky",
+      "tokens" : [
+        "asap",
+        "rocky"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "$uicideboy$",
+      "firstArtist" : "$uicideboy$",
+      "fold" : "uicideboy",
+      "input" : "$uicideboy$",
+      "key" : "uicideboy",
+      "tokens" : [
+        "uicideboy"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Ty Dolla $ign",
+      "firstArtist" : "Ty Dolla $ign",
+      "fold" : "tydollaign",
+      "input" : "Ty Dolla $ign",
+      "key" : "tydollaign",
+      "tokens" : [
+        "ty",
+        "dolla",
+        "ign"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Panic! At The Disco",
+      "firstArtist" : "Panic! At The Disco",
+      "fold" : "panicatthedisco",
+      "input" : "Panic! At The Disco",
+      "key" : "panicatthedisco",
+      "tokens" : [
+        "panic",
+        "at",
+        "the",
+        "disco"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "!!!",
+      "firstArtist" : "!!!",
+      "fold" : "",
+      "input" : "!!!",
+      "key" : "",
+      "tokens" : [
+
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "e@sy",
+      "firstArtist" : "@sy",
+      "fold" : "easy",
+      "input" : "e@sy",
+      "key" : "easy",
+      "tokens" : [
+        "easy"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "@home",
+      "firstArtist" : "@home",
+      "fold" : "home",
+      "input" : "@home",
+      "key" : "home",
+      "tokens" : [
+        "home"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "AC/DC",
+      "firstArtist" : "AC",
+      "fold" : "acdc",
+      "input" : "AC/DC",
+      "key" : "acdc",
+      "tokens" : [
+        "ac",
+        "dc"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Ｈｅｌｌｏ Ｗｏｒｌｄ",
+      "firstArtist" : "Ｈｅｌｌｏ Ｗｏｒｌｄ",
+      "fold" : "helloworld",
+      "input" : "Ｈｅｌｌｏ Ｗｏｒｌｄ",
+      "key" : "helloworld",
+      "tokens" : [
+        "hello",
+        "world"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "ＡＢＣ１２３",
+      "firstArtist" : "ＡＢＣ１２３",
+      "fold" : "abc123",
+      "input" : "ＡＢＣ１２３",
+      "key" : "abc123",
+      "tokens" : [
+        "abc123"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "ｶﾀｶﾅ",
+      "firstArtist" : "ｶﾀｶﾅ",
+      "fold" : "カタカナ",
+      "input" : "ｶﾀｶﾅ",
+      "key" : "カタカナ",
+      "tokens" : [
+        "カタカナ"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "カタカナ",
+      "firstArtist" : "カタカナ",
+      "fold" : "カタカナ",
+      "input" : "カタカナ",
+      "key" : "カタカナ",
+      "tokens" : [
+        "カタカナ"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "がっこう",
+      "firstArtist" : "がっこう",
+      "fold" : "がっこう",
+      "input" : "がっこう",
+      "key" : "がっこう",
+      "tokens" : [
+        "がっこう"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "ﬁnale",
+      "firstArtist" : "ﬁnale",
+      "fold" : "finale",
+      "input" : "ﬁnale",
+      "key" : "finale",
+      "tokens" : [
+        "finale"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Straße",
+      "firstArtist" : "Straße",
+      "fold" : "strasse",
+      "input" : "Straße",
+      "key" : "strasse",
+      "tokens" : [
+        "strasse"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Øresund",
+      "firstArtist" : "Øresund",
+      "fold" : "øresund",
+      "input" : "Øresund",
+      "key" : "øresund",
+      "tokens" : [
+        "øresund"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Łódź",
+      "firstArtist" : "Łódź",
+      "fold" : "łodz",
+      "input" : "Łódź",
+      "key" : "łodz",
+      "tokens" : [
+        "łodz"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "İstanbul",
+      "firstArtist" : "İstanbul",
+      "fold" : "istanbul",
+      "input" : "İstanbul",
+      "key" : "istanbul",
+      "tokens" : [
+        "istanbul"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "ıslak",
+      "firstArtist" : "ıslak",
+      "fold" : "ıslak",
+      "input" : "ıslak",
+      "key" : "ıslak",
+      "tokens" : [
+        "ıslak"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Йошкар-Ола",
+      "firstArtist" : "Йошкар-Ола",
+      "fold" : "иошкарола",
+      "input" : "Йошкар-Ола",
+      "key" : "иошкарола",
+      "tokens" : [
+        "иошкар",
+        "ола"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Привет мир",
+      "firstArtist" : "Привет мир",
+      "fold" : "приветмир",
+      "input" : "Привет мир",
+      "key" : "приветмир",
+      "tokens" : [
+        "привет",
+        "мир"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "blink-182",
+      "firstArtist" : "blink-182",
+      "fold" : "blink182",
+      "input" : "blink-182",
+      "key" : "blink182",
+      "tokens" : [
+        "blink",
+        "182"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "blink182",
+      "firstArtist" : "blink182",
+      "fold" : "blink182",
+      "input" : "blink182",
+      "key" : "blink182",
+      "tokens" : [
+        "blink182"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "blink 182",
+      "firstArtist" : "blink 182",
+      "fold" : "blink182",
+      "input" : "blink 182",
+      "key" : "blink182",
+      "tokens" : [
+        "blink",
+        "182"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Lil Nas X",
+      "firstArtist" : "Lil Nas",
+      "fold" : "lilnasx",
+      "input" : "Lil Nas X",
+      "key" : "lilnasx",
+      "tokens" : [
+        "lil",
+        "nas",
+        "x"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Florence and the Machine",
+      "firstArtist" : "Florence",
+      "fold" : "florenceandthemachine",
+      "input" : "Florence and the Machine",
+      "key" : "florenceandthemachine",
+      "tokens" : [
+        "florence",
+        "and",
+        "the",
+        "machine"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Tyler, The Creator",
+      "firstArtist" : "Tyler",
+      "fold" : "tylerthecreator",
+      "input" : "Tyler, The Creator",
+      "key" : "tylerthecreator",
+      "tokens" : [
+        "tyler",
+        "the",
+        "creator"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Simon & Garfunkel",
+      "firstArtist" : "Simon",
+      "fold" : "simongarfunkel",
+      "input" : "Simon & Garfunkel",
+      "key" : "simongarfunkel",
+      "tokens" : [
+        "simon",
+        "garfunkel"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Calvin Harris",
+      "firstArtist" : "Calvin Harris",
+      "fold" : "calvinharrisfeatdualipa",
+      "input" : "Calvin Harris feat. Dua Lipa",
+      "key" : "calvinharris",
+      "tokens" : [
+        "calvin",
+        "harris",
+        "feat",
+        "dua",
+        "lipa"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Calvin Harris x Dua Lipa",
+      "firstArtist" : "Calvin Harris",
+      "fold" : "calvinharrisxdualipa",
+      "input" : "Calvin Harris x Dua Lipa",
+      "key" : "calvinharrisxdualipa",
+      "tokens" : [
+        "calvin",
+        "harris",
+        "x",
+        "dua",
+        "lipa"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Daft Punk, Pharrell Williams",
+      "firstArtist" : "Daft Punk",
+      "fold" : "daftpunkpharrellwilliams",
+      "input" : "Daft Punk, Pharrell Williams",
+      "key" : "daftpunkpharrellwilliams",
+      "tokens" : [
+        "daft",
+        "punk",
+        "pharrell",
+        "williams"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Eros Ramazzotti e Tina Turner",
+      "firstArtist" : "Eros Ramazzotti",
+      "fold" : "erosramazzottietinaturner",
+      "input" : "Eros Ramazzotti e Tina Turner",
+      "key" : "erosramazzottietinaturner",
+      "tokens" : [
+        "eros",
+        "ramazzotti",
+        "e",
+        "tina",
+        "turner"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Earth, Wind & Fire",
+      "firstArtist" : "Earth",
+      "fold" : "earthwindfire",
+      "input" : "Earth, Wind & Fire",
+      "key" : "earthwindfire",
+      "tokens" : [
+        "earth",
+        "wind",
+        "fire"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Hall + Oates",
+      "firstArtist" : "Hall",
+      "fold" : "halloates",
+      "input" : "Hall + Oates",
+      "key" : "halloates",
+      "tokens" : [
+        "hall",
+        "oates"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Silk Sonic; Bruno Mars",
+      "firstArtist" : "Silk Sonic",
+      "fold" : "silksonicbrunomars",
+      "input" : "Silk Sonic; Bruno Mars",
+      "key" : "silksonicbrunomars",
+      "tokens" : [
+        "silk",
+        "sonic",
+        "bruno",
+        "mars"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Artist A / Artist B",
+      "firstArtist" : "Artist A",
+      "fold" : "artistaartistb",
+      "input" : "Artist A / Artist B",
+      "key" : "artistaartistb",
+      "tokens" : [
+        "artist",
+        "a",
+        "artist",
+        "b"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Artist",
+      "firstArtist" : "Artist",
+      "fold" : "artistftother",
+      "input" : "Artist ft Other",
+      "key" : "artist",
+      "tokens" : [
+        "artist",
+        "ft",
+        "other"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Mumford & Sons with Friends",
+      "firstArtist" : "Mumford",
+      "fold" : "mumfordsonswithfriends",
+      "input" : "Mumford & Sons with Friends",
+      "key" : "mumfordsonswithfriends",
+      "tokens" : [
+        "mumford",
+        "sons",
+        "with",
+        "friends"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "(I Can't Get No) Satisfaction",
+      "firstArtist" : "(I Can't Get No) Satisfaction",
+      "fold" : "icantgetnosatisfaction",
+      "input" : "(I Can't Get No) Satisfaction",
+      "key" : "icantgetnosatisfaction",
+      "tokens" : [
+        "i",
+        "can",
+        "t",
+        "get",
+        "no",
+        "satisfaction"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Song (Live)",
+      "firstArtist" : "Song (Live) - Remastered",
+      "fold" : "songliveremastered",
+      "input" : "Song (Live) - Remastered",
+      "key" : "songlive",
+      "tokens" : [
+        "song",
+        "live",
+        "remastered"
+      ],
+      "versionFlags" : [
+        "live"
+      ]
+    },
+    {
+      "cleanTitle" : "Extended Play (Extended)",
+      "firstArtist" : "Extended Play (Extended)",
+      "fold" : "extendedplayextended",
+      "input" : "Extended Play (Extended)",
+      "key" : "extendedplayextended",
+      "tokens" : [
+        "extended",
+        "play",
+        "extended"
+      ],
+      "versionFlags" : [
+        "extended"
+      ]
+    },
+    {
+      "cleanTitle" : "Unplugged in New York",
+      "firstArtist" : "Unplugged in New York",
+      "fold" : "unpluggedinnewyork",
+      "input" : "Unplugged in New York",
+      "key" : "unpluggedinnewyork",
+      "tokens" : [
+        "unplugged",
+        "in",
+        "new",
+        "york"
+      ],
+      "versionFlags" : [
+        "unplugged"
+      ]
+    },
+    {
+      "cleanTitle" : "Demo Tape (Demo)",
+      "firstArtist" : "Demo Tape (Demo)",
+      "fold" : "demotapedemo",
+      "input" : "Demo Tape (Demo)",
+      "key" : "demotapedemo",
+      "tokens" : [
+        "demo",
+        "tape",
+        "demo"
+      ],
+      "versionFlags" : [
+        "demo"
+      ]
+    },
+    {
+      "cleanTitle" : "Karaoke Night (Karaoke Version)",
+      "firstArtist" : "Karaoke Night (Karaoke Version)",
+      "fold" : "karaokenightkaraokeversion",
+      "input" : "Karaoke Night (Karaoke Version)",
+      "key" : "karaokenightkaraokeversion",
+      "tokens" : [
+        "karaoke",
+        "night",
+        "karaoke",
+        "version"
+      ],
+      "versionFlags" : [
+        "karaoke"
+      ]
+    },
+    {
+      "cleanTitle" : "Cover Me (Cover)",
+      "firstArtist" : "Cover Me (Cover)",
+      "fold" : "covermecover",
+      "input" : "Cover Me (Cover)",
+      "key" : "covermecover",
+      "tokens" : [
+        "cover",
+        "me",
+        "cover"
+      ],
+      "versionFlags" : [
+        "cover"
+      ]
+    },
+    {
+      "cleanTitle" : "Song (Reprise)",
+      "firstArtist" : "Song (Reprise)",
+      "fold" : "songreprise",
+      "input" : "Song (Reprise)",
+      "key" : "songreprise",
+      "tokens" : [
+        "song",
+        "reprise"
+      ],
+      "versionFlags" : [
+        "reprise"
+      ]
+    },
+    {
+      "cleanTitle" : "Song - Edit",
+      "firstArtist" : "Song - Edit",
+      "fold" : "songedit",
+      "input" : "Song - Edit",
+      "key" : "songedit",
+      "tokens" : [
+        "song",
+        "edit"
+      ],
+      "versionFlags" : [
+        "edit"
+      ]
+    },
+    {
+      "cleanTitle" : "spaced   out",
+      "firstArtist" : "spaced   out",
+      "fold" : "spacedout",
+      "input" : "  spaced   out  ",
+      "key" : "spacedout",
+      "tokens" : [
+        "spaced",
+        "out"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "",
+      "firstArtist" : "",
+      "fold" : "",
+      "input" : "",
+      "key" : "",
+      "tokens" : [
+
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Mr. Brightside",
+      "firstArtist" : "Mr. Brightside",
+      "fold" : "mrbrightside",
+      "input" : "Mr. Brightside",
+      "key" : "mrbrightside",
+      "tokens" : [
+        "mr",
+        "brightside"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "don't stop me now",
+      "firstArtist" : "don't stop me now",
+      "fold" : "dontstopmenow",
+      "input" : "don't stop me now",
+      "key" : "dontstopmenow",
+      "tokens" : [
+        "don",
+        "t",
+        "stop",
+        "me",
+        "now"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "4:44",
+      "firstArtist" : "4:44",
+      "fold" : "444",
+      "input" : "4:44",
+      "key" : "444",
+      "tokens" : [
+        "4",
+        "44"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "1999",
+      "firstArtist" : "1999",
+      "fold" : "1999",
+      "input" : "1999",
+      "key" : "1999",
+      "tokens" : [
+        "1999"
+      ],
+      "versionFlags" : [
+
+      ]
+    },
+    {
+      "cleanTitle" : "Song\u2014Live",
+      "firstArtist" : "Song\u2014Live",
+      "fold" : "songlive",
+      "input" : "Song\u2014Live",
+      "key" : "songlive",
+      "tokens" : [
+        "song",
+        "live"
+      ],
+      "versionFlags" : [
+        "live"
+      ]
+    },
+    {
+      "cleanTitle" : "Song \u2013 Edit",
+      "firstArtist" : "Song \u2013 Edit",
+      "fold" : "songedit",
+      "input" : "Song \u2013 Edit",
+      "key" : "songedit",
+      "tokens" : [
+        "song",
+        "edit"
+      ],
+      "versionFlags" : [
+        "edit"
+      ]
+    }
+  ],
+  "header" : {
+    "about" : "PlayerModels.Normalize: key, fold, tokens, firstArtist, versionFlags (sorted), cleanTitle",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "exact string equality"
+  },
+  "versionWords" : [
+    "live",
+    "acoustic",
+    "remix",
+    "instrumental",
+    "karaoke",
+    "demo",
+    "cover",
+    "sped up",
+    "slowed",
+    "reprise",
+    "edit",
+    "extended",
+    "unplugged"
+  ]
+}

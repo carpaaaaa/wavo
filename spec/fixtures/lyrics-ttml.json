@@ -1,0 +1,509 @@
+{
+  "cases" : [
+    {
+      "name" : "duet with agents, syllables, background vocals, a skipped translation, two divs, time formats",
+      "result" : {
+        "bodyDuration" : 190,
+        "lyrics" : {
+          "credit" : null,
+          "hasSeveralVoices" : true,
+          "lines" : [
+            {
+              "end" : 4.4,
+              "start" : 2,
+              "text" : "Corro dietro alle scarpe",
+              "voice" : "v1",
+              "words" : [
+                {
+                  "duration" : 0.7000000000000002,
+                  "start" : 2,
+                  "syllables" : [
+                    {
+                      "duration" : 0.2999999999999998,
+                      "start" : 2,
+                      "text" : "Cor"
+                    },
+                    {
+                      "duration" : 0.40000000000000036,
+                      "start" : 2.3,
+                      "text" : "ro"
+                    }
+                  ],
+                  "text" : "Corro"
+                },
+                {
+                  "duration" : 0.3999999999999999,
+                  "start" : 2.7,
+                  "text" : "dietro"
+                },
+                {
+                  "duration" : 0.19999999999999973,
+                  "start" : 3.1,
+                  "text" : "alle"
+                },
+                {
+                  "duration" : 1.1000000000000005,
+                  "start" : 3.3,
+                  "text" : "scarpe"
+                }
+              ]
+            },
+            {
+              "background" : {
+                "end" : 8.2,
+                "start" : 7.1,
+                "words" : [
+                  {
+                    "duration" : 0.5,
+                    "start" : 7.1,
+                    "text" : "(sera,"
+                  },
+                  {
+                    "duration" : 0.5999999999999996,
+                    "start" : 7.6,
+                    "text" : "sera)"
+                  }
+                ]
+              },
+              "end" : 7,
+              "start" : 5,
+              "text" : "nel silenzio della sera",
+              "voice" : "v2",
+              "words" : [
+                {
+                  "duration" : 0.40000000000000036,
+                  "start" : 5,
+                  "text" : "nel"
+                },
+                {
+                  "duration" : 0.7999999999999998,
+                  "start" : 5.4,
+                  "text" : "silenzio"
+                },
+                {
+                  "duration" : 0.39999999999999947,
+                  "start" : 6.2,
+                  "text" : "della"
+                },
+                {
+                  "duration" : 0.40000000000000036,
+                  "start" : 6.6,
+                  "text" : "sera"
+                }
+              ]
+            },
+            {
+              "end" : 22.5,
+              "start" : 20,
+              "text" : "dimmi dove vanno",
+              "voice" : "group",
+              "words" : [
+                {
+                  "duration" : 0.6999999999999993,
+                  "start" : 20,
+                  "text" : "dimmi"
+                },
+                {
+                  "duration" : 0.5,
+                  "start" : 20.7,
+                  "text" : "dove"
+                },
+                {
+                  "duration" : 1.3000000000000007,
+                  "start" : 21.2,
+                  "text" : "vanno"
+                }
+              ]
+            },
+            {
+              "end" : 25,
+              "start" : 23,
+              "text" : "i treni",
+              "voice" : "v1",
+              "words" : [
+                {
+                  "duration" : 0.5,
+                  "start" : 23,
+                  "text" : "i"
+                },
+                {
+                  "duration" : 1.5,
+                  "start" : 23.5,
+                  "text" : "treni"
+                }
+              ]
+            }
+          ],
+          "stanzaStarts" : [
+            0,
+            2
+          ],
+          "wordTimingIsReal" : true
+        }
+      },
+      "trackDuration" : null,
+      "ttml" : "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" xml:lang=\"it\">\n  <head>\n    <metadata>\n      <ttm:agent type=\"person\" xml:id=\"v1\"/>\n      <ttm:agent type=\"person\" xml:id=\"v2\"/>\n      <ttm:agent type=\"group\" xml:id=\"v1000\"/>\n    </metadata>\n  </head>\n  <body dur=\"3:10.000\">\n    <div begin=\"2.000\" end=\"10.000\">\n      <p begin=\"2.000\" end=\"4.400\" ttm:agent=\"v1\"><span begin=\"2.000\" end=\"2.300\">Cor</span><span begin=\"2.300\" end=\"2.700\">ro</span> <span begin=\"2.700\" end=\"3.100\">dietro</span> <span begin=\"3.100\" end=\"3.300\">alle</span> <span begin=\"3.300\" end=\"4.400\">scarpe</span></p>\n      <p begin=\"5.000\" end=\"8.500\" ttm:agent=\"v2\"><span begin=\"5.000\" end=\"5.400\">nel</span> <span begin=\"5.400\" end=\"6.200\">silenzio</span> <span begin=\"6.200\" end=\"7.000\">della sera</span> <span ttm:role=\"x-bg\"><span begin=\"7.100\" end=\"7.600\">(sera,</span> <span begin=\"7.600\" end=\"8.200\">sera)</span></span></p>\n    </div>\n    <div begin=\"20.000\" end=\"26.000\">\n      <p begin=\"20.000\" end=\"22.500\" ttm:agent=\"v1000\"><span begin=\"20.000\" end=\"20.700\">dimmi</span> <span begin=\"20.700\" end=\"21.200\">dove</span> <span begin=\"21.200\" end=\"22.500\">vanno</span></p>\n      <p begin=\"00:23.000\" end=\"00:25.000\" ttm:agent=\"v1\"><span begin=\"23s\" end=\"23500ms\">i</span> <span ttm:role=\"x-translation\" xml:lang=\"en\">the <span begin=\"1\" end=\"2\">trains</span></span><span begin=\"00:00:23.500\" end=\"00:00:25.000\">treni</span></p>\n    </div>\n  </body>\n</tt>"
+    },
+    {
+      "name" : "same, with a playback duration",
+      "result" : {
+        "bodyDuration" : 190,
+        "lyrics" : {
+          "credit" : null,
+          "hasSeveralVoices" : true,
+          "lines" : [
+            {
+              "end" : 4.4,
+              "start" : 2,
+              "text" : "Corro dietro alle scarpe",
+              "voice" : "v1",
+              "words" : [
+                {
+                  "duration" : 0.7000000000000002,
+                  "start" : 2,
+                  "syllables" : [
+                    {
+                      "duration" : 0.2999999999999998,
+                      "start" : 2,
+                      "text" : "Cor"
+                    },
+                    {
+                      "duration" : 0.40000000000000036,
+                      "start" : 2.3,
+                      "text" : "ro"
+                    }
+                  ],
+                  "text" : "Corro"
+                },
+                {
+                  "duration" : 0.3999999999999999,
+                  "start" : 2.7,
+                  "text" : "dietro"
+                },
+                {
+                  "duration" : 0.19999999999999973,
+                  "start" : 3.1,
+                  "text" : "alle"
+                },
+                {
+                  "duration" : 1.1000000000000005,
+                  "start" : 3.3,
+                  "text" : "scarpe"
+                }
+              ]
+            },
+            {
+              "background" : {
+                "end" : 8.2,
+                "start" : 7.1,
+                "words" : [
+                  {
+                    "duration" : 0.5,
+                    "start" : 7.1,
+                    "text" : "(sera,"
+                  },
+                  {
+                    "duration" : 0.5999999999999996,
+                    "start" : 7.6,
+                    "text" : "sera)"
+                  }
+                ]
+              },
+              "end" : 7,
+              "start" : 5,
+              "text" : "nel silenzio della sera",
+              "voice" : "v2",
+              "words" : [
+                {
+                  "duration" : 0.40000000000000036,
+                  "start" : 5,
+                  "text" : "nel"
+                },
+                {
+                  "duration" : 0.7999999999999998,
+                  "start" : 5.4,
+                  "text" : "silenzio"
+                },
+                {
+                  "duration" : 0.39999999999999947,
+                  "start" : 6.2,
+                  "text" : "della"
+                },
+                {
+                  "duration" : 0.40000000000000036,
+                  "start" : 6.6,
+                  "text" : "sera"
+                }
+              ]
+            },
+            {
+              "end" : 22.5,
+              "start" : 20,
+              "text" : "dimmi dove vanno",
+              "voice" : "group",
+              "words" : [
+                {
+                  "duration" : 0.6999999999999993,
+                  "start" : 20,
+                  "text" : "dimmi"
+                },
+                {
+                  "duration" : 0.5,
+                  "start" : 20.7,
+                  "text" : "dove"
+                },
+                {
+                  "duration" : 1.3000000000000007,
+                  "start" : 21.2,
+                  "text" : "vanno"
+                }
+              ]
+            },
+            {
+              "end" : 25,
+              "start" : 23,
+              "text" : "i treni",
+              "voice" : "v1",
+              "words" : [
+                {
+                  "duration" : 0.5,
+                  "start" : 23,
+                  "text" : "i"
+                },
+                {
+                  "duration" : 1.5,
+                  "start" : 23.5,
+                  "text" : "treni"
+                }
+              ]
+            }
+          ],
+          "stanzaStarts" : [
+            0,
+            2
+          ],
+          "wordTimingIsReal" : true
+        }
+      },
+      "trackDuration" : 200,
+      "ttml" : "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" xml:lang=\"it\">\n  <head>\n    <metadata>\n      <ttm:agent type=\"person\" xml:id=\"v1\"/>\n      <ttm:agent type=\"person\" xml:id=\"v2\"/>\n      <ttm:agent type=\"group\" xml:id=\"v1000\"/>\n    </metadata>\n  </head>\n  <body dur=\"3:10.000\">\n    <div begin=\"2.000\" end=\"10.000\">\n      <p begin=\"2.000\" end=\"4.400\" ttm:agent=\"v1\"><span begin=\"2.000\" end=\"2.300\">Cor</span><span begin=\"2.300\" end=\"2.700\">ro</span> <span begin=\"2.700\" end=\"3.100\">dietro</span> <span begin=\"3.100\" end=\"3.300\">alle</span> <span begin=\"3.300\" end=\"4.400\">scarpe</span></p>\n      <p begin=\"5.000\" end=\"8.500\" ttm:agent=\"v2\"><span begin=\"5.000\" end=\"5.400\">nel</span> <span begin=\"5.400\" end=\"6.200\">silenzio</span> <span begin=\"6.200\" end=\"7.000\">della sera</span> <span ttm:role=\"x-bg\"><span begin=\"7.100\" end=\"7.600\">(sera,</span> <span begin=\"7.600\" end=\"8.200\">sera)</span></span></p>\n    </div>\n    <div begin=\"20.000\" end=\"26.000\">\n      <p begin=\"20.000\" end=\"22.500\" ttm:agent=\"v1000\"><span begin=\"20.000\" end=\"20.700\">dimmi</span> <span begin=\"20.700\" end=\"21.200\">dove</span> <span begin=\"21.200\" end=\"22.500\">vanno</span></p>\n      <p begin=\"00:23.000\" end=\"00:25.000\" ttm:agent=\"v1\"><span begin=\"23s\" end=\"23500ms\">i</span> <span ttm:role=\"x-translation\" xml:lang=\"en\">the <span begin=\"1\" end=\"2\">trains</span></span><span begin=\"00:00:23.500\" end=\"00:00:25.000\">treni</span></p>\n    </div>\n  </body>\n</tt>"
+    },
+    {
+      "name" : "lines only: words are estimated, `closed` from the paragraph end",
+      "result" : {
+        "bodyDuration" : null,
+        "lyrics" : {
+          "credit" : null,
+          "hasSeveralVoices" : false,
+          "lines" : [
+            {
+              "closed" : 3,
+              "end" : 2.88,
+              "start" : 1,
+              "text" : "Prima riga senza parole",
+              "words" : [
+                {
+                  "duration" : 0.37979797979797975,
+                  "start" : 1,
+                  "text" : "Prima"
+                },
+                {
+                  "duration" : 0.37979797979797975,
+                  "start" : 1.3797979797979798,
+                  "text" : "riga"
+                },
+                {
+                  "duration" : 0.37979797979797975,
+                  "start" : 1.7595959595959596,
+                  "text" : "senza"
+                },
+                {
+                  "duration" : 0.7406060606060606,
+                  "start" : 2.139393939393939,
+                  "text" : "parole"
+                }
+              ]
+            },
+            {
+              "closed" : 9.5,
+              "end" : 9.266666666666667,
+              "start" : 8,
+              "text" : "seconda riga",
+              "words" : [
+                {
+                  "duration" : 0.6785714285714287,
+                  "start" : 8,
+                  "text" : "seconda"
+                },
+                {
+                  "duration" : 0.5880952380952382,
+                  "start" : 8.678571428571429,
+                  "text" : "riga"
+                }
+              ]
+            },
+            {
+              "end" : 13.966666666666669,
+              "start" : 12,
+              "text" : "terza riga senza fine",
+              "words" : [
+                {
+                  "duration" : 0.45736434108527135,
+                  "start" : 12,
+                  "text" : "terza"
+                },
+                {
+                  "duration" : 0.45736434108527135,
+                  "start" : 12.457364341085272,
+                  "text" : "riga"
+                },
+                {
+                  "duration" : 0.45736434108527135,
+                  "start" : 12.914728682170544,
+                  "text" : "senza"
+                },
+                {
+                  "duration" : 0.5945736434108528,
+                  "start" : 13.372093023255816,
+                  "text" : "fine"
+                }
+              ]
+            }
+          ],
+          "stanzaStarts" : [
+
+          ],
+          "wordTimingIsReal" : false
+        }
+      },
+      "trackDuration" : 20,
+      "ttml" : "<tt xmlns=\"http://www.w3.org/ns/ttml\">\n  <body>\n    <div>\n      <p begin=\"00:01.000\" end=\"00:03.000\">Prima riga senza parole</p>\n      <p begin=\"00:08.000\" end=\"00:09.500\">seconda riga</p>\n      <p begin=\"00:12.000\">terza riga senza fine</p>\n    </div>\n  </body>\n</tt>"
+    },
+    {
+      "name" : "several words in one span, untimed text between spans, spans without end, br; undeclared agents",
+      "result" : {
+        "bodyDuration" : null,
+        "lyrics" : {
+          "credit" : null,
+          "hasSeveralVoices" : true,
+          "lines" : [
+            {
+              "end" : 3,
+              "start" : 1,
+              "text" : "tre parole qui fine",
+              "voice" : "v1",
+              "words" : [
+                {
+                  "duration" : 0.19999999999999996,
+                  "start" : 1,
+                  "text" : "tre"
+                },
+                {
+                  "duration" : 0.5999999999999999,
+                  "start" : 1.2,
+                  "text" : "parole"
+                },
+                {
+                  "duration" : 0.19999999999999996,
+                  "start" : 1.7999999999999998,
+                  "text" : "qui"
+                },
+                {
+                  "duration" : 1,
+                  "start" : 2,
+                  "text" : "fine"
+                }
+              ]
+            },
+            {
+              "end" : 6,
+              "start" : 4,
+              "text" : "uno due tre",
+              "voice" : "v2",
+              "words" : [
+                {
+                  "duration" : 0.5,
+                  "start" : 4,
+                  "text" : "uno"
+                },
+                {
+                  "duration" : 1,
+                  "start" : 4.5,
+                  "text" : "due"
+                },
+                {
+                  "duration" : 0.5,
+                  "start" : 5.5,
+                  "text" : "tre"
+                }
+              ]
+            },
+            {
+              "end" : 10,
+              "start" : 8,
+              "text" : "a b",
+              "words" : [
+                {
+                  "duration" : 1,
+                  "start" : 8,
+                  "text" : "a"
+                },
+                {
+                  "duration" : 1,
+                  "start" : 9,
+                  "text" : "b"
+                }
+              ]
+            },
+            {
+              "end" : 13,
+              "start" : 11,
+              "text" : "prima dopo",
+              "words" : [
+                {
+                  "duration" : 1,
+                  "start" : 11,
+                  "text" : "prima"
+                },
+                {
+                  "duration" : 1,
+                  "start" : 12,
+                  "text" : "dopo"
+                }
+              ]
+            }
+          ],
+          "stanzaStarts" : [
+
+          ],
+          "wordTimingIsReal" : true
+        }
+      },
+      "trackDuration" : null,
+      "ttml" : "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\">\n  <body>\n    <div>\n      <p begin=\"1.0\" end=\"3.0\" ttm:agent=\"v2\"><span begin=\"1.0\" end=\"2.0\">tre parole qui</span> <span begin=\"2.0\" end=\"3.0\">fine</span></p>\n      <p begin=\"4.0\" end=\"7.0\" ttm:agent=\"v1\"><span begin=\"4.0\" end=\"4.5\">uno</span> due <span begin=\"5.5\" end=\"6.0\">tre</span></p>\n      <p begin=\"8.0\" end=\"10.0\"><span begin=\"8.0\">a</span> <span begin=\"9.0\">b</span></p>\n      <p begin=\"11.0\" end=\"13.0\"><span begin=\"11.0\" end=\"12.0\">prima</span><br/><span begin=\"12.0\" end=\"13.0\">dopo</span></p>\n    </div>\n  </body>\n</tt>"
+    },
+    {
+      "name" : "truncated document",
+      "result" : null,
+      "trackDuration" : null,
+      "ttml" : "<tt><body><div><p begin=\"1\">abc"
+    },
+    {
+      "name" : "no paragraphs",
+      "result" : null,
+      "trackDuration" : null,
+      "ttml" : "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div></div></body></tt>"
+    },
+    {
+      "name" : "not XML",
+      "result" : null,
+      "trackDuration" : null,
+      "ttml" : "{\"ttml\": 1}"
+    }
+  ],
+  "header" : {
+    "about" : "PlayerCore.TTML.document: lines, words with syllables, voices (v1/v2/group), background vocals, stanza starts, body duration",
+    "generator" : "spec/genera (swift run --package-path spec/genera)",
+    "tolerance" : "times 1e-9 absolute; texts, voices and flags exact"
+  }
+}
