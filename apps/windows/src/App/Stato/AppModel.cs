@@ -169,8 +169,8 @@ public sealed class AppModel : Osservabile
             var gusti = Taste.TopArtists(Cronologia.Ascolti, limit: 6).Select(w => w.Artist).ToList();
             return nucleo.Consigli.MoreAsync(dopo, evitando, quanti, gusti, recenti);
         };
-        // le sorgenti vere stanno nel lettore; l'importazione resta quella di prova finché PlayerImport non c'è
-        Servizi.Impostazioni = new ImpostazioniVere(Lettore, Servizi.Impostazioni);
+        // le sorgenti vere stanno nel lettore; l'importazione scrive nella libreria di questa app
+        Servizi.Impostazioni = new ImpostazioniVere(Lettore, Servizi.Impostazioni, this);
         Lettore.Cartella = Path.Combine(cartella, "Sorgenti");
         Directory.CreateDirectory(Lettore.Cartella);
         Lettore.SorgentiAperte = nucleo.SorgentiAperte;

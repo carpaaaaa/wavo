@@ -1,15 +1,37 @@
-// Traduzione di apps/mac/Sources/App/Stato/ImpostazioniVere.swift, senza l'importazione: quella resta al servizio di
-// prova finché PlayerImport non è portato (si collegherà qui, al posto di `dentro`).
+// Traduzione di apps/mac/Sources/App/Stato/ImpostazioniVere.swift, con l'importazione vera (Importazione.cs). Apple
+// Music non si collega: su Windows non c'è MusicKit, la sua libreria arriva dal file XML (la strada dei file).
+using PlayerImport;
 using PlayerModels;
 
 namespace App.Stato;
 
 /// <summary>
 /// Le impostazioni vere delle sorgenti: quali chiedere e in che ordine, la pubblicità del lettore web, l'accesso a
-/// YouTube. L'importazione passa ancora al servizio di prova.
+/// YouTube, e l'importazione vera (<see cref="Importazione"/>).
 /// </summary>
-public sealed class ImpostazioniVere(Lettore lettore, IServizioImpostazioni dentro) : IServizioImpostazioni
+public sealed class ImpostazioniVere : IServizioImpostazioni
 {
+    readonly Lettore lettore;
+    readonly IServizioImpostazioni dentro;
+    /// <summary>L'app in cui scrivere; null solo dove non si importa (allora resta la prova).</summary>
+    readonly AppModel? app;
+    /// <summary>Vero quando l'ultima anteprima è quella finta dei fogli di prova: allora anche l'importazione resta lì.</summary>
+    bool provaInCorso;
+    readonly AccessoSpotify spotify;
+
+    public ImpostazioniVere(Lettore lettore, IServizioImpostazioni dentro, AppModel? app = null)
+    {
+        this.lettore = lettore;
+        this.dentro = dentro;
+        this.app = app;
+        // la pagina di Spotify vive nell'ambiente del lettore web, che c'è solo su Windows
+        spotify = new AccessoSpotify(() => Sito is { } sito ? sito.ApriPaginaSpotify() : throw new Avviso("Spotify can't be connected here."));
+        if (app is not null) RegistroImport.Cartella ??= Path.Combine(Nucleo.Cartella(), "RegistroImport");
+    }
+
+    /// <summary>Il lettore web, per quello che serve all'importazione; null dove non c'è.</summary>
+    ISitoImportazione? Sito => lettore.MotoreWeb as ISitoImportazione;
+
     /// <summary>Una riga di spiegazione per ogni sorgente conosciuta.</summary>
     static readonly Dictionary<string, string> Spiegazioni = new()
     {
@@ -64,19 +86,117 @@ public sealed class ImpostazioniVere(Lettore lettore, IServizioImpostazioni dent
         if (accessoFatto) await web.Entra(); else await web.Esci();
     }
 
-    // L'importazione: ancora quella di prova (PlayerImport arriva dopo).
+    // MARK: Importazione
+
+    /// <summary>Il link finto dei fogli di prova (<c>PROVA_IMPORTA</c>, solo nelle build di sviluppo) resta a quella di prova.</summary>
+    static bool DiProva(IReadOnlyList<Uri> file, string? link) =>
+#if DEBUG
+        file.Count == 0 && link == Importazione.LinkDiProva && Environment.GetEnvironmentVariable("PROVA_IMPORTA") is { Length: > 0 };
+#else
+        false;
+#endif
+
+    AppModel AppPronta => app ?? throw new Avviso("The library isn't ready yet. Try again in a moment.");
 
     public Task<EsitoImportazione> Importa(IReadOnlyList<Uri> file, string? link, Action<double, string> avanzamento, CancellationToken annulla = default) =>
-        dentro.Importa(file, link, avanzamento, annulla);
+        DiProva(file, link) ? dentro.Importa(file, link, avanzamento, annulla) : Importazione.ImportaNellApp(AppPronta, file, link, avanzamento, annulla);
 
-    public Task<AnteprimaImportazione> AnteprimaImportazione(IReadOnlyList<Uri> file, string? link, CancellationToken annulla = default) =>
-        dentro.AnteprimaImportazione(file, link, annulla);
+    public Task<AnteprimaImportazione> AnteprimaImportazione(IReadOnlyList<Uri> file, string? link, CancellationToken annulla = default)
+    {
+        provaInCorso = DiProva(file, link);
+        return provaInCorso ? dentro.AnteprimaImportazione(file, link, annulla) : Importazione.AnteprimaNellApp(AppPronta, file, link, annulla);
+    }
 
     public Task<EsitoImportazione> Importa(IReadOnlySet<string> scelte, Action<double, string> avanzamento, CancellationToken annulla = default) =>
-        dentro.Importa(scelte, avanzamento, annulla);
+        provaInCorso ? dentro.Importa(scelte, avanzamento, annulla) : Importazione.ImportaNellApp(AppPronta, scelte, avanzamento, annulla);
 
-    public Task Collega(ServizioMusica musica) => dentro.Collega(musica);
-    public Task Scollega(ServizioMusica musica) => dentro.Scollega(musica);
-    public bool Collegato(ServizioMusica musica) => dentro.Collegato(musica);
-    public Task Risolvi(string incerto, Track? brano) => dentro.Risolvi(incerto, brano);
+    public async Task Collega(ServizioMusica musica, CancellationToken annulla = default)
+    {
+        switch (musica)
+        {
+            case ServizioMusica.Spotify:
+                Importazione.Imposta(spotify: await spotify.Collega(annulla));
+                break;
+            case ServizioMusica.Youtube:
+                if (Sito is not { } sito) throw new Avviso("YouTube Music can't be connected here.");
+                Importazione.Imposta(youtube: await CollegaYouTube(sito, annulla));
+                break;
+            default:
+                throw new Avviso("Apple Music can't be connected on Windows. Use your library file instead.");
+        }
+    }
+
+    /// <summary>Lo stesso accesso del lettore: se c'è si legge subito, se no si entra nella pagina del sito e si aspetta.</summary>
+    public static async Task<YouTubeMusicWebLibrary> CollegaYouTube(ISitoImportazione sito, CancellationToken annulla, TimeSpan? pausa = null)
+    {
+        var trasporto = new TrasportoYouTube(sito) { Pausa = pausa ?? TimeSpan.FromSeconds(1.5) };
+        RegistroImport.Pulisci("youtube");
+        if (sito.Entrato != true)
+        {
+            var letta = true;
+            try { await trasporto.BrowseJsonAsync("FEmusic_liked_playlists", null, annulla); }
+            catch (Exception) when (!annulla.IsCancellationRequested) { letta = false; }
+            annulla.ThrowIfCancellationRequested();
+            if (!letta) await sito.EntraEAspetta(annulla);
+        }
+        return new YouTubeMusicWebLibrary(trasporto);
+    }
+
+    public Task Scollega(ServizioMusica musica)
+    {
+        switch (musica)
+        {
+            case ServizioMusica.Spotify:
+                spotify.Scollega();
+                Importazione.Imposta(spotify: null);
+                break;
+            // l'accesso a YouTube resta al lettore (serve per Premium): qui si smette solo di leggere la libreria
+            case ServizioMusica.Youtube:
+                Importazione.Imposta(youtube: null);
+                break;
+        }
+        return Task.CompletedTask;
+    }
+
+    public bool Collegato(ServizioMusica musica) => musica switch
+    {
+        ServizioMusica.Spotify => Importazione.Comune.Spotify is not null,
+        ServizioMusica.Youtube => Importazione.Comune.YouTube is not null,
+        _ => false,
+    };
+
+    public async Task Risolvi(string incerto, Track? brano)
+    {
+        if (app is not null && await Importazione.RisolviNellApp(app, incerto, brano)) return;
+        await dentro.Risolvi(incerto, brano);
+    }
+}
+
+/// <summary>
+/// Le pagine della libreria chieste dentro la pagina di YouTube Music del lettore. Subito dopo l'accesso le piastre
+/// si ricaricano: un rifiuto in quel momento si riprova due volte prima di dire che l'accesso manca.
+/// </summary>
+public sealed class TrasportoYouTube(ISitoImportazione sito) : IYouTubeMusicBrowsing
+{
+    public TimeSpan Pausa { get; init; } = TimeSpan.FromSeconds(1.5);
+
+    public async Task<byte[]> BrowseJsonAsync(string? browseId, string? continuation, CancellationToken cancellationToken = default)
+    {
+        var giri = 0;
+        while (true)
+        {
+            try
+            {
+                var dati = await sito.SfogliaLibreria(browseId, continuation, cancellationToken);
+                RegistroImport.Salva("youtube", browseId ?? "seguito", dati);
+                return dati;
+            }
+            catch (ImportException e) when (e.Error is ImportError.UnauthorizedCase)
+            {
+                giri++;
+                if (giri > 2) throw;
+                await Task.Delay(Pausa, cancellationToken);
+            }
+        }
+    }
 }

@@ -62,6 +62,25 @@ public interface IMotoreWeb
     Action? Cambiato { get; set; }
 }
 
+/// <summary>
+/// Quello che l'importazione chiede al lettore web: le pagine della libreria di YouTube Music di chi ha fatto
+/// l'accesso, l'accesso stesso, e la pagina di Spotify (che vive nello stesso ambiente WebView2, su un profilo suo).
+/// </summary>
+public interface ISitoImportazione
+{
+    /// <summary>Se il sito dice che c'è un account dentro; null finché non si sa.</summary>
+    bool? Entrato { get; }
+    /// <summary>
+    /// Una pagina della libreria, chiesta dalla pagina del sito: il JSON com'è. Un rifiuto arriva come
+    /// <c>ImportException</c> (401 e 403 <c>Unauthorized</c>, 404 <c>NotFound</c>) o come <see cref="Avviso"/>.
+    /// </summary>
+    Task<byte[]> SfogliaLibreria(string? browseId, string? continuation, CancellationToken annulla);
+    /// <summary>Apre la finestra per entrare su YouTube e aspetta l'accesso; chiuderla o annullare ferma l'attesa.</summary>
+    Task EntraEAspetta(CancellationToken annulla);
+    /// <summary>La pagina di Spotify, nascosta finché non serve.</summary>
+    Task<IPaginaSpotify> ApriPaginaSpotify();
+}
+
 #if WINDOWS
 /// <summary>
 /// Il lettore web vero: <see cref="WebEngine"/> sul filo dell'interfaccia (<see cref="WebDispatcher.FromCurrent"/>),
@@ -69,7 +88,7 @@ public interface IMotoreWeb
 /// allora i comandi aspettano o non fanno niente, e la sorgente aspetta il motore.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-public sealed class MotoreWebVero : IMotoreWeb, IWebSearchTransport
+public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
 {
     readonly Task<WebEngine> pronto;
     WebEngine? motore;

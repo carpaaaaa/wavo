@@ -360,9 +360,10 @@ public interface IServizioImpostazioni
     Task<EsitoImportazione> Importa(IReadOnlySet<string> scelte, Action<double, string> avanzamento, CancellationToken annulla = default);
     /// <summary>
     /// Collega l'account di un servizio di musica per importare da lì: si entra nella pagina vera del servizio
-    /// (Spotify, YouTube Music) o si dà il permesso del sistema. Nessuna credenziale passa dall'app.
+    /// (Spotify, YouTube Music). Nessuna credenziale passa dall'app. <c>annulla</c> ferma l'attesa e chiude la finestra
+    /// d'accesso («Cancel» nel foglio, o il foglio chiuso).
     /// </summary>
-    Task Collega(ServizioMusica musica);
+    Task Collega(ServizioMusica musica, CancellationToken annulla = default);
     /// <summary>Esce dall'account del servizio, per questa importazione e per le prossime.</summary>
     Task Scollega(ServizioMusica musica);
     /// <summary>Vero se da quel servizio si può già leggere la libreria.</summary>

@@ -150,7 +150,6 @@ public sealed class Guscio : UserControl
 
     /// <summary>
     /// I fogli (sul Mac finestre che scendono sopra la finestra) e le domande: un velo sopra tutto e una scheda al centro.
-    /// L'importazione arriva dopo: per ora la sua scheda dice cosa ci sarà.
     /// </summary>
     void MostraSopra()
     {

@@ -72,4 +72,12 @@ scatta accesso-crea accesso PROVA_ACCESSO=crea
 scatta accesso-codice accesso PROVA_ACCESSO=codice
 scatta sceltahandle sceltaHandle
 scatta impostazioni impostazioni
+# l'importazione: i tre account, la strada dei file aperta, la scelta (anche lunga), a metà strada, com'è andata
+scatta importa foglio:importa
+scatta importa-account foglio:importa PROVA_IMPORTA=account
+scatta importa-altri foglio:importa PROVA_IMPORTA=altri
+scatta importa-scelta foglio:importa PROVA_IMPORTA=scelta
+scatta importa-tutto foglio:importa PROVA_IMPORTA=scelta PROVA_IMPORTA_TUTTO=1
+scatta importa-avanzamento foglio:importa PROVA_IMPORTA=avanzamento PROVA_IMPORTA_TUTTO=1
+scatta importa-esito foglio:importa PROVA_IMPORTA=esito
 echo "scatti in $OUT"

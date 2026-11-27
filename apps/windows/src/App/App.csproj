@@ -37,6 +37,7 @@
     <ProjectReference Include="../PlayerCloud/PlayerCloud.csproj" />
     <ProjectReference Include="../PlayerDSP/PlayerDSP.csproj" />
     <ProjectReference Include="../PlayerAudio/PlayerAudio.csproj" />
+    <ProjectReference Include="../PlayerImport/PlayerImport.csproj" />
   </ItemGroup>
   <!-- il lettore web (WebView2) e l'integrazione col sistema: solo Windows -->
   <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">

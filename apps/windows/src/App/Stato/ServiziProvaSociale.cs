@@ -685,9 +685,9 @@ public sealed class ProvaImpostazioni(MondoProva mondo) : IServizioImpostazioni
         }
     }
 
-    public async Task Collega(ServizioMusica musica)
+    public async Task Collega(ServizioMusica musica, CancellationToken annulla = default)
     {
-        await Task.Delay(600);
+        await Task.Delay(600, annulla);
         collegati.Add(musica);
     }
 
