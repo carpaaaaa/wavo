@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- L'app Windows (Avalonia). Gira anche sul Mac (net10.0) per costruire e fotografare l'interfaccia senza
+       un PC; il bersaglio vero è quello Windows, con WebView2, audio WASAPI e integrazione col sistema. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFrameworks>net10.0;$(WindowsTfm)</TargetFrameworks>
+    <TargetFramework></TargetFramework>
+    <RootNamespace>App</RootNamespace>
+    <AssemblyName>$(AppNome)</AssemblyName>
+    <AssemblyName Condition="'$(AssemblyName)' == ''">Player</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <Version>$(AppVersione)</Version>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
+    <ApplicationIcon Condition="Exists('Assets/AppIcon.ico')">Assets/AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/**" />
+    <!-- le curve dell'equalizzatore: lo stesso file su ogni piattaforma -->
+    <EmbeddedResource Include="../../../../spec/eq-presets.json" LogicalName="eq-presets.json" Link="Assets/eq-presets.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="App.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PlayerModels/PlayerModels.csproj" />
+    <!-- riattivati all'integrazione: oggi altri agenti li stanno portando e possono non compilare.
+    <ProjectReference Include="../PlayerCore/PlayerCore.csproj" />
+    <ProjectReference Include="../PlayerCloud/PlayerCloud.csproj" />
+    <ProjectReference Include="../PlayerDSP/PlayerDSP.csproj" />
+    <ProjectReference Include="../PlayerAudio/PlayerAudio.csproj" />
+    -->
+  </ItemGroup>
+  <!-- riattivati all'integrazione (solo Windows):
+  <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <ProjectReference Include="../PlayerWeb/PlayerWeb.csproj" />
+    <ProjectReference Include="../PlayerWindows/PlayerWindows.csproj" />
+  </ItemGroup>
+  -->
+</Project>

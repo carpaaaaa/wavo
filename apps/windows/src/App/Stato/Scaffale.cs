@@ -1,0 +1,110 @@
+// Traduzione di apps/mac/Sources/App/Stato/Scaffale.swift. Sul Mac è uno solo (`Scaffale.comune`); qui sta dentro
+// l'AppModel, così ogni finestra di prova ha il suo.
+using PlayerModels;
+
+namespace App.Stato;
+
+/// <summary>
+/// Quello che le pagine di libreria e catalogo tengono in comune: le playlist, per il menu «Add to playlist», e due
+/// contatori che dicono alle pagine aperte di rileggere quando la libreria cambia.
+/// </summary>
+public sealed class Scaffale(AppModel app) : Osservabile
+{
+    public enum Scheda { Playlist, Brani, Album, Artisti }
+
+    IReadOnlyList<Raccolta> playlist = [];
+    int versione;
+    int cuori;
+    Scheda scheda = Scheda.Playlist;
+    Task? prima;
+
+    public IReadOnlyList<Raccolta> PlaylistLette => playlist;
+    /// <summary>Cresce quando cambiano le playlist, gli album salvati o gli artisti seguiti.</summary>
+    public int Versione { get => versione; private set => Imposta(ref versione, value); }
+    /// <summary>Cresce quando cambia un cuore.</summary>
+    public int Cuori { get => cuori; private set => Imposta(ref cuori, value); }
+    /// <summary>La scheda aperta in Libreria: resta quella anche tornando indietro da un'altra pagina.</summary>
+    public Scheda SchedaAperta { get => scheda; set => Imposta(ref scheda, value); }
+    /// <summary>L'ultima ricerca fatta, per ritrovarla tornando alla pagina.</summary>
+    public (string Testo, RisultatiRicerca Risultati)? UltimaRicerca { get; set; }
+
+    /// <summary>Le playlist in cui posso mettere brani.</summary>
+    public IReadOnlyList<Raccolta> Mie => playlist.Where(p => p.Mia).ToList();
+
+    /// <summary>La prima lettura: le playlist, e i brani col cuore che il lettore deve conoscere per disegnarlo pieno.</summary>
+    public Task Prepara() => prima ??= Lavori.Segui(PrimaLettura());
+
+    async Task PrimaLettura()
+    {
+        await Leggi();
+        try
+        {
+            var amati = await app.Servizi.Libreria.Preferiti();
+            foreach (var b in amati) app.Lettore.Preferiti.Add(b.Key);
+            app.Lettore.PreferitiCambiati();
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Dopo un cambiamento: rilegge le playlist e avvisa le pagine aperte.</summary>
+    public async Task Cambiata()
+    {
+        await Leggi();
+        Versione++;
+    }
+
+    async Task Leggi()
+    {
+        try
+        {
+            playlist = await app.Servizi.Libreria.Playlist();
+            // la fila a sinistra mostra le stesse playlist
+            app.Playlist = playlist.Select(p => new PlaylistBreve(p.Id, p.Titolo, p.Figura)).ToList();
+            Avvisa(nameof(PlaylistLette));
+        }
+        catch (Exception) { }
+    }
+
+    // MARK: Azioni
+
+    public void AlternaPreferito(Track brano)
+    {
+        var piace = !app.Lettore.Preferiti.Contains(brano.Key);
+        if (piace) app.Lettore.Preferiti.Add(brano.Key); else app.Lettore.Preferiti.Remove(brano.Key);
+        app.Lettore.PreferitiCambiati();
+        Lavori.Avvia(async () =>
+        {
+            await app.Servizi.Libreria.ImpostaPreferito(piace, brano);
+            Cuori++;
+        });
+    }
+
+    public void Aggiungi(IReadOnlyList<Track> brani, string id) => Lavori.Avvia(async () =>
+    {
+        await app.Servizi.Libreria.Aggiungi(brani, id);
+        await Cambiata();
+    });
+
+    /// <summary>Fa partire una lista: dal primo brano, o mescolata.</summary>
+    public void Suona(IReadOnlyList<Track> brani, bool casuale = false)
+    {
+        var lista = casuale ? brani.OrderBy(_ => Random.Shared.Next()).ToList() : brani.ToList();
+        if (lista.Count == 0) return;
+        app.Lettore.Casuale = casuale;
+        app.Lettore.Suona(lista[0], lista);
+    }
+
+    /// <summary>Fa partire un album preso dal catalogo.</summary>
+    public void SuonaAlbum(string id) => Lavori.Avvia(async () =>
+    {
+        var disco = await app.Servizi.Catalogo.Album(id);
+        Suona(disco.Voci.Select(v => v.Brano).ToList());
+    });
+
+    /// <summary>Fa partire una playlist della libreria.</summary>
+    public void SuonaPlaylist(string id) => Lavori.Avvia(async () =>
+    {
+        var lista = await app.Servizi.Libreria.Playlist(id);
+        Suona(lista.Voci.Select(v => v.Brano).ToList());
+    });
+}

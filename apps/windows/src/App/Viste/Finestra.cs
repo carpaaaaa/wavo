@@ -1,0 +1,336 @@
+// Traduzione di apps/mac/Sources/App/Viste/Finestra.swift.
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using App.Design;
+using App.Stato;
+using PlayerModels;
+using static App.Design.Pezzi;
+using static App.Design.Ui;
+
+namespace App.Viste;
+
+/// <summary>
+/// La finestra. Su Windows restano i tre pulsanti di sistema in alto a destra (il contenuto arriva fin sotto di loro);
+/// tutto il resto è nostro.
+/// </summary>
+public sealed class Finestra : Window
+{
+    public AppModel Modello { get; }
+
+    public Finestra(AppModel modello)
+    {
+        Modello = modello;
+        Title = global::App.Marchio.Nome;
+        Width = 1280; Height = 800;
+        MinWidth = 1080; MinHeight = 680;
+        ExtendClientAreaToDecorationsHint = true;
+        FontFamily = Tema.Jakarta;
+        this.Colore(BackgroundProperty, "Fondo");
+        Content = new Guscio(modello);
+        RequestedThemeVariant = modello.Aspetto.Variante;
+        modello.Aspetto.PropertyChanged += (_, _) => RequestedThemeVariant = modello.Aspetto.Variante;
+        KeyDown += (_, e) =>
+        {
+            // i comandi del menu Playback del Mac: spazio, ctrl+frecce, ctrl+L
+            // Esc chiude il foglio o la domanda aperti
+            if (e.Key == Key.Escape && (modello.Foglio is not null || modello.Domanda is not null)) { modello.Foglio = null; modello.Domanda = null; e.Handled = true; return; }
+            if (e.Source is TextBox) return;
+            if (e.Key == Key.Space) { modello.Lettore.Alterna(); e.Handled = true; }
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Right) modello.Lettore.Avanti();
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Left) modello.Lettore.Indietro();
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.L && modello.Lettore.HaBrano) modello.TestoAperto = !modello.TestoAperto;
+        };
+    }
+}
+
+/// <summary>
+/// Il contenuto della finestra: una fila di icone a sinistra, i contenuti su un piano unico, la barra del lettore in
+/// basso, larga quanto la finestra e piena: i contenuti finiscono sopra di lei.
+/// </summary>
+public sealed class Guscio : UserControl
+{
+    readonly AppModel app;
+    readonly Panel posto = new();
+    readonly Panel lastraAmici = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 70, 16, 0) };
+    readonly Panel testo = new();
+    readonly Panel pannello = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 16, Tema.LettoreAltezza + 12) };
+    /// <summary>Sopra a tutto: i fogli e le domande.</summary>
+    readonly Panel sopra = new();
+    Pagina? mostrata;
+
+    public Guscio(AppModel app)
+    {
+        this.app = app;
+        var barraAlta = new BarraAlta(app);
+        var contenuti = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        contenuti.Children.Add(barraAlta);
+        Grid.SetRow(posto, 1);
+        contenuti.Children.Add(posto);
+        var colonna = new Panel { Children = { contenuti, lastraAmici, testo } };
+        var fila = new Grid { ColumnDefinitions = new ColumnDefinitions($"{Tema.Binario},*") };
+        fila.Children.Add(new Binario(app));
+        Grid.SetColumn(colonna, 1);
+        fila.Children.Add(colonna);
+        var barra = new LettoreBarra(app) { VerticalAlignment = VerticalAlignment.Bottom };
+        Content = new Panel { Children = { fila, pannello, barra, sopra } };
+        this.Fondo("Fondo");
+
+        Mostra();
+        this.Osserva(app, Mostra, nameof(AppModel.PaginaAperta), nameof(AppModel.TestoAperto), nameof(AppModel.AmiciAperti), nameof(AppModel.Pannello));
+        this.Osserva(app, MostraSopra, nameof(AppModel.Foglio), nameof(AppModel.Domanda));
+    }
+
+    void Mostra()
+    {
+        if (mostrata != app.PaginaAperta)
+        {
+            mostrata = app.PaginaAperta;
+            posto.Children.Clear();
+            posto.Children.Add(PaginaPer(app.PaginaAperta));
+        }
+        // una lastra alla volta: con la coda o la jam aperte, quella degli amici si fa da parte
+        lastraAmici.Children.Clear();
+        if (app.PaginaAperta.Tipo == TipoPagina.Home && app.AmiciAperti && !app.TestoAperto && app.Pannello is null)
+            lastraAmici.Children.Add(new LastraAmici(app));
+        testo.Children.Clear();
+        if (app.TestoAperto) testo.Children.Add(new VistaTesto(app));
+        pannello.Children.Clear();
+        if (app.Pannello is { } p)
+            pannello.Children.Add(p switch
+            {
+                Pannello.Coda => new PannelloCoda(app),
+                Pannello.Versioni => new PannelloVersioni(app),
+                _ => PannelloInArrivo("Jam"),
+            });
+    }
+
+    /// <summary>Una lastra che non c'è ancora (la jam arriva con le pagine sociali).</summary>
+    static Control PannelloInArrivo(string titolo)
+    {
+        var t = Testo(titolo, 14, Peso.Grassetto);
+        t.Margin = new Thickness(4, 0, 4, 6);
+        var nota = Testo("In the works", 13, Peso.Medio, "Inchiostro2");
+        nota.HorizontalAlignment = HorizontalAlignment.Center;
+        nota.Margin = new Thickness(0, 24);
+        return new Decorator { Child = new Lastra(Pila(0, t, nota).Margine(12, 12, 12, 12).Misura(larghezza: 340 - 24), 22, galleggia: true) };
+    }
+
+    /// <summary>
+    /// I fogli (sul Mac finestre che scendono sopra la finestra) e le domande: un velo sopra tutto e una scheda al centro.
+    /// I fogli veri (playlist, profilo, importazione) arrivano con le loro parti: per ora la scheda dice cosa ci sarà.
+    /// </summary>
+    void MostraSopra()
+    {
+        sopra.Children.Clear();
+        if (app.Foglio is null && app.Domanda is null) return;
+        var velo = new Border { Background = new SolidColorBrush(Color.FromArgb(0x4D, 0, 0, 0)) };
+        velo.PointerPressed += (_, _) => { app.Foglio = null; app.Domanda = null; };
+        sopra.Children.Add(velo);
+        Control contenuto;
+        if (app.Foglio is { } foglio)
+        {
+            var titolo = foglio.Tipo switch
+            {
+                "modificaProfilo" => "Edit profile", "importa" => "Import", "nuovaPlaylist" => "New playlist", _ => "Edit playlist",
+            };
+            contenuto = Pila(6, Testo(titolo, 17, Peso.Grassetto), Testo("In the works", 13, Peso.Medio, "Inchiostro2"),
+                             new Pillola("Close", () => app.Foglio = null, quieta: true) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) });
+            contenuto.Width = 520 - 48;
+        }
+        else
+        {
+            var d = app.Domanda!;
+            var testo = Testo(d.Testo, 12, Peso.Medio, "Inchiostro2", righe: 4);
+            testo.TextAlignment = TextAlignment.Center;
+            var titolo = Testo(d.Titolo, 14, Peso.Grassetto, righe: 2);
+            titolo.TextAlignment = TextAlignment.Center;
+            var annulla = new Pillola("Cancel", () => app.Domanda = null, quieta: true);
+            var fai = new Pillola(d.Conferma, () => { app.Domanda = null; d.Fai(); });
+            var tasti = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8, Margin = new Thickness(0, 12, 0, 0) };
+            annulla.HorizontalAlignment = fai.HorizontalAlignment = HorizontalAlignment.Stretch;
+            ((Border)annulla.Content!).HorizontalAlignment = ((Border)fai.Content!).HorizontalAlignment = HorizontalAlignment.Stretch;
+            ((TextBlock)((Border)annulla.Content!).Child!).HorizontalAlignment = HorizontalAlignment.Center;
+            ((TextBlock)((Border)fai.Content!).Child!).HorizontalAlignment = HorizontalAlignment.Center;
+            tasti.Children.Add(annulla);
+            Grid.SetColumn(fai, 1);
+            tasti.Children.Add(fai);
+            contenuto = Pila(6, titolo, testo, tasti);
+            contenuto.Width = 260 - 40;
+        }
+        var scheda = new Border
+        {
+            Child = contenuto, Padding = new Thickness(app.Foglio is null ? 20 : 24), CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            BoxShadow = BoxShadows.Parse("0 18 40 0 #33000000"),
+        }.Fondo("Fondo").Colore(Border.BorderBrushProperty, "Filo");
+        sopra.Children.Add(scheda);
+    }
+
+    Control PaginaPer(Pagina pagina) => pagina.Tipo switch
+    {
+        TipoPagina.Home => new VistaHome(app),
+        TipoPagina.Cerca => new VistaCerca(app),
+        TipoPagina.Libreria => new VistaLibreria(app),
+        TipoPagina.Suono => new VistaSuono(app),
+        TipoPagina.Playlist => new VistaRaccolta(app, TipoRaccolta.Playlist, pagina.Id!),
+        TipoPagina.Album => new VistaRaccolta(app, TipoRaccolta.Album, pagina.Id!),
+        TipoPagina.Artista => new VistaArtista(app, pagina.Id!),
+        TipoPagina.Genere => new VistaGenere(app, pagina.Genere!),
+        TipoPagina.Amici => new InArrivo("Friends"),
+        TipoPagina.Classifica => new InArrivo("Leaderboard"),
+        TipoPagina.Profilo => new InArrivo("Profile"),
+        TipoPagina.Persona => new InArrivo("Profile"),
+        _ => new InArrivo("Settings"),
+    };
+}
+
+/// <summary>Una pagina non ancora costruita: dice cosa ci sarà.</summary>
+public class InArrivo : UserControl
+{
+    public InArrivo(string titolo)
+    {
+        var pila = Pila(6, Testo(titolo, 21, Peso.Grassetto, stretto: -0.02), Testo("In the works", 13, Peso.Medio, "Inchiostro2"));
+        foreach (var c in pila.Children) c.HorizontalAlignment = HorizontalAlignment.Center;
+        pila.HorizontalAlignment = HorizontalAlignment.Center;
+        pila.VerticalAlignment = VerticalAlignment.Center;
+        Content = pila;
+    }
+}
+
+/// <summary>La fila di icone a sinistra: le pagine, poi le playlist come copertine.</summary>
+public sealed class Binario : UserControl
+{
+    readonly AppModel app;
+    static readonly (Pagina Pagina, string Icona, string Etichetta)[] Voci =
+    [
+        (Pagina.Home, "house", "Home"), (Pagina.Cerca, "magnifyingglass", "Search"), (Pagina.Libreria, "rectangle.stack", "Library"),
+        (Pagina.Amici, "person.2", "Friends"), (Pagina.Classifica, "trophy", "Leaderboard"),
+    ];
+
+    public Binario(AppModel app)
+    {
+        this.app = app;
+        Width = Tema.Binario;
+        Disegna();
+        this.Osserva(app, Disegna, nameof(AppModel.PaginaAperta), nameof(AppModel.TestoAperto), nameof(AppModel.Playlist));
+    }
+
+    void Disegna()
+    {
+        var alto = Pila(6);
+        alto.HorizontalAlignment = HorizontalAlignment.Center;
+        // lo spazio dei tre pulsanti della finestra
+        alto.Children.Add(new Panel { Height = 44 });
+        foreach (var (pagina, icona, etichetta) in Voci)
+            alto.Children.Add(Voce(icona, etichetta, app.PaginaAperta == pagina && !app.TestoAperto, () => app.Vai(pagina)));
+        alto.Children.Add(Filo(24).Margine(0, 6, 0, 6));
+
+        var liste = Pila(8);
+        foreach (var lista in app.Playlist)
+        {
+            var aperta = app.PaginaAperta == Pagina.Playlist(lista.Id) && !app.TestoAperto;
+            var figura = new Panel { Width = 36, Height = 36, Children = { new Copertina(app.Rete, lista.Copertina, 10, pixel: 120) } };
+            // un filo attorno a quella aperta
+            if (aperta) figura.Children.Add(new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1.5), Margin = new Thickness(-3) }
+                .Colore(Border.BorderBrushProperty, "Inchiostro"));
+            liste.Children.Add(Premi(figura, () => app.Vai(Pagina.Playlist(lista.Id)), lista.Nome));
+        }
+        var scorre = new ScrollViewer { Content = liste, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden, Margin = new Thickness(0, 6, 0, 0) };
+        var impostazioni = Voce("gearshape", "Settings", app.PaginaAperta == Pagina.Impostazioni && !app.TestoAperto, () => app.Vai(Pagina.Impostazioni));
+        // sopra la barra del lettore
+        impostazioni.Margin = new Thickness(0, 6, 0, Tema.LettoreAltezza + 12);
+        var griglia = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), HorizontalAlignment = HorizontalAlignment.Center };
+        griglia.Children.Add(alto);
+        Grid.SetRow(scorre, 1);
+        griglia.Children.Add(scorre);
+        Grid.SetRow(impostazioni, 2);
+        griglia.Children.Add(impostazioni);
+        Content = griglia;
+    }
+
+    static Button Voce(string icona, string etichetta, bool attiva, Action azione)
+    {
+        var simbolo = new Icona { Nome = icona, Misura = 15 }.Colore(Icona.ColoreProperty, attiva ? "Inchiostro" : "Inchiostro2");
+        var riquadro = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Child = simbolo, Background = Brushes.Transparent };
+        if (attiva) riquadro.Fondo("Piano");
+        var b = Premi(riquadro, azione, etichetta);
+        b.HorizontalAlignment = HorizontalAlignment.Center;
+        if (!attiva)
+        {
+            b.PointerEntered += (_, _) => riquadro.Fondo("Piano");
+            b.PointerExited += (_, _) => riquadro.Background = Brushes.Transparent;
+        }
+        return b;
+    }
+}
+
+/// <summary>In alto: indietro e avanti, il campo di ricerca al centro, il profilo a destra.</summary>
+public sealed class BarraAlta : UserControl
+{
+    readonly AppModel app;
+    readonly Panel sinistra = new();
+    readonly Panel destra = new();
+    readonly TextBox campo;
+
+    public BarraAlta(AppModel app)
+    {
+        this.app = app;
+        campo = new TextBox
+        {
+            Theme = Application.Current?.FindResource("CampoNudo") as Avalonia.Styling.ControlTheme,
+            PlaceholderText = "Songs, artists, playlists, @friends", FontSize = 13, FontWeight = FontWeight.Medium, FontFamily = Tema.Jakarta,
+            Text = app.Ricerca, VerticalAlignment = VerticalAlignment.Center,
+            // il campo di testo del Mac ha un filo di margine suo prima del testo
+            Margin = new Thickness(3, 0, 0, 0),
+        };
+        campo.Colore(TextBox.ForegroundProperty, "Inchiostro").Colore(TextBox.PlaceholderForegroundProperty, "Segnaposto").Colore(TextBox.CaretBrushProperty, "Inchiostro");
+        campo.TextChanged += (_, _) => app.Ricerca = campo.Text ?? "";
+        campo.KeyDown += (_, e) => { if (e.Key == Key.Enter) app.Vai(Pagina.Cerca); };
+        var lente = new Icona { Nome = "magnifyingglass", Misura = 13, VerticalAlignment = VerticalAlignment.Center }.Colore(Icona.ColoreProperty, "Inchiostro3");
+        var ricerca = new Border
+        {
+            Width = 420, Height = 38, CornerRadius = new CornerRadius(19), Padding = new Thickness(14, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, Child = FilaLarga(9, lente, campo.Allarga()),
+        }.Fondo("Piano");
+        sinistra.HorizontalAlignment = HorizontalAlignment.Left;
+        destra.HorizontalAlignment = HorizontalAlignment.Right;
+        // su Windows i tre pulsanti della finestra stanno in alto a destra: il profilo si sposta a sinistra di loro
+        if (OperatingSystem.IsWindows()) destra.Margin = new Thickness(0, 0, 138, 0);
+        var riga = new Panel { Children = { sinistra, ricerca, destra }, Margin = new Thickness(22, 14, 22, 8), Background = Brushes.Transparent };
+        WindowDecorationProperties.SetElementRole(riga, WindowDecorationsElementRole.TitleBar);
+        Content = riga;
+        Disegna();
+        this.Osserva(app, Disegna, nameof(AppModel.PuoIndietro), nameof(AppModel.PuoAvanti), nameof(AppModel.TestoAperto), nameof(AppModel.Profilo));
+        this.Osserva(app, () => { if (campo.Text != app.Ricerca) campo.Text = app.Ricerca; }, nameof(AppModel.Ricerca));
+    }
+
+    void Disegna()
+    {
+        sinistra.Children.Clear();
+        sinistra.Children.Add(Fila(8, Tondo("chevron.left", "Back", app.PuoIndietro || app.TestoAperto, app.Indietro),
+                                      Tondo("chevron.right", "Forward", app.PuoAvanti, app.Avanti)).Allinea(v: VerticalAlignment.Center));
+        var nome = Testo(app.Profilo?.Nome ?? "Profile", 13, Peso.Semi);
+        nome.VerticalAlignment = VerticalAlignment.Center;
+        var pillola = new Border
+        {
+            Height = 34, CornerRadius = new CornerRadius(17), Padding = new Thickness(3, 0, 12, 0),
+            Child = Fila(8, new Avatar(app.Rete, app.Profilo?.Foto, app.Profilo?.Nome ?? "", 28, Tema.AccentoBase), nome),
+        }.Fondo("Piano");
+        destra.Children.Clear();
+        destra.Children.Add(Premi(pillola, () => app.Vai(Pagina.Profilo), "Profile").Allinea(v: VerticalAlignment.Center));
+    }
+
+    static Button Tondo(string icona, string etichetta, bool attivo, Action azione)
+    {
+        var simbolo = new Icona { Nome = icona, Misura = 12, Peso = PesoIcona.Semi, Opacity = attivo ? 1 : 0.6 }
+            .Colore(Icona.ColoreProperty, attivo ? "Inchiostro2" : "Inchiostro3");
+        var cerchio = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Child = simbolo }.Fondo("Piano");
+        var b = Premi(cerchio, azione, etichetta);
+        b.IsEnabled = attivo;
+        return b;
+    }
+}

@@ -1,0 +1,390 @@
+// Traduzione di apps/mac/Sources/App/Stato/Servizi.swift: quello che le pagine chiedono al resto dell'app.
+// Le viste parlano solo con questi servizi: dietro possono esserci i dati di prova (per disegnare e provare) o quelli
+// veri (catalogo, server, sorgenti). Allineato al commit 09be766 (importazione entrando con l'account del servizio).
+using PlayerModels;
+
+namespace App.Stato;
+
+// MARK: - Tipi
+
+public enum StatoAmicizia { Nessuno, RichiestaInviata, RichiestaRicevuta, Amico, Io }
+
+/// <summary>Una persona come compare in ricerche, classifiche, jam.</summary>
+public sealed record Persona
+{
+    public required string Id { get; init; }
+    public required string Handle { get; init; }
+    public required string Nome { get; init; }
+    public Uri? Foto { get; init; }
+    /// <summary>Il colore piatto dietro l'iniziale quando non c'è la foto.</summary>
+    public uint Colore { get; init; } = Design.Tema.AccentoBase;
+    public StatoAmicizia Amicizia { get; init; } = StatoAmicizia.Nessuno;
+}
+
+public sealed record RisultatiRicerca
+{
+    public IReadOnlyList<Track> Brani { get; init; } = [];
+    public IReadOnlyList<Album> Album { get; init; } = [];
+    public IReadOnlyList<Artist> Artisti { get; init; } = [];
+    public IReadOnlyList<Persona> Persone { get; init; } = [];
+    /// <summary>Le playlist pubbliche, le più seguite prima. Senza brani: la pagina li legge quando si apre.</summary>
+    public IReadOnlyList<Raccolta> Playlist { get; init; } = [];
+    public bool Vuoti => Brani.Count == 0 && Album.Count == 0 && Artisti.Count == 0 && Persone.Count == 0 && Playlist.Count == 0;
+}
+
+/// <summary>Un brano dentro una raccolta: chi l'ha messo e quando (nelle playlist).</summary>
+public sealed record VoceRaccolta(string Id, Track Brano, Persona? AggiuntoDa = null, DateTimeOffset? AggiuntoIl = null);
+
+public enum TipoRaccolta { Playlist, Album }
+public enum Visibilita { Privata, Link, Pubblica }
+
+/// <summary>Una playlist o un album: la stessa pagina li mostra tutti e due.</summary>
+public sealed record Raccolta
+{
+    public required string Id { get; init; }
+    public required TipoRaccolta Tipo { get; init; }
+    public required string Titolo { get; init; }
+    /// <summary>L'artista per un album, chi l'ha fatta per una playlist.</summary>
+    public required string Sottotitolo { get; init; }
+    public string Descrizione { get; init; } = "";
+    /// <summary>Un'immagine scelta (anche animata) o la copertina del disco.</summary>
+    public Uri? Copertina { get; init; }
+    public Visibilita Visibilita { get; init; } = Visibilita.Privata;
+    public bool Collaborativa { get; init; }
+    public IReadOnlyList<Persona> Collaboratori { get; init; } = [];
+    /// <summary>Chi l'ha fatta (per le playlist degli altri).</summary>
+    public Persona? Proprietario { get; init; }
+    /// <summary>L'artista del disco, per aprire la sua pagina (per gli album).</summary>
+    public string? ArtistaId { get; init; }
+    /// <summary>Vero se è mia e la posso modificare.</summary>
+    public bool Mia { get; init; }
+    public bool Seguita { get; init; }
+    /// <summary>Quante persone la seguono; null dove non si sa.</summary>
+    public int? Seguaci { get; init; }
+    public IReadOnlyList<VoceRaccolta> Voci { get; init; } = [];
+
+    /// <summary>La figura da mostrare: l'immagine scelta, se no la copertina del primo brano.</summary>
+    public Uri? Figura => Copertina ?? (Voci.Count > 0 ? Voci[0].Brano.Artwork : null);
+}
+
+public static class VisibilitaTesti
+{
+    public static string Nome(this Visibilita v) => v switch { Visibilita.Privata => "Private", Visibilita.Link => "Link only", _ => "Public" };
+    public static string Icona(this Visibilita v) => v switch { Visibilita.Privata => "lock", Visibilita.Link => "link", _ => "globe" };
+    public static string Spiegazione(this Visibilita v) => v switch
+    {
+        Visibilita.Privata => "Only you can see it.",
+        Visibilita.Link => "Anyone with the link can open it.",
+        _ => "Shows on your profile and in search.",
+    };
+}
+
+public sealed record PaginaArtista(Artist Artista, IReadOnlyList<Track> Brani, IReadOnlyList<Album> Album, IReadOnlyList<Artist> Simili);
+
+public sealed record VoceClassifica(int Posto, Persona Persona, int Secondi)
+{
+    public string Id => Persona.Id;
+}
+
+/// <summary>Una stagione della classifica: un mese. I badge dei primi dieci si danno solo quando finisce.</summary>
+public sealed record Stagione(string Id, DateTimeOffset Fine, bool Definitiva, IReadOnlyList<VoceClassifica> Voci, VoceClassifica? Io);
+
+public sealed record RichiestaAmicizia(string Id, Persona Persona, bool Ricevuta);
+
+public enum Richieste { Tutti, AmiciDiAmici, Nessuno }
+
+/// <summary>Le scelte su cosa far vedere agli altri.</summary>
+public sealed record Riservatezza
+{
+    public bool CondividiAscolto { get; init; } = true;
+    public bool SessionePrivata { get; init; }
+    public bool InClassifica { get; init; } = true;
+    public bool MostraVisite { get; init; } = true;
+    public bool Trovabile { get; init; } = true;
+    public Richieste Richieste { get; init; } = Richieste.Tutti;
+}
+
+/// <summary>
+/// Quello che si può cambiare del proprio profilo. Le immagini sono file scelti dal disco (anche GIF animate): un file
+/// nuovo le sostituisce, <c>Togli…</c> le leva.
+/// </summary>
+public sealed record ModificaProfilo
+{
+    public required string Nome { get; init; }
+    public required string Handle { get; init; }
+    public string Bio { get; init; } = "";
+    public string Pronomi { get; init; } = "";
+    public string Luogo { get; init; } = "";
+    public required uint Accento { get; init; }
+    public IReadOnlyList<uint> Sfumatura { get; init; } = [];
+    public double Verso { get; init; } = 135;
+    public Uri? NuovaFoto { get; init; }
+    public bool TogliFoto { get; init; }
+    public Uri? NuovoBanner { get; init; }
+    public bool TogliBanner { get; init; }
+    public Uri? NuovoSfondo { get; init; }
+    public bool TogliSfondo { get; init; }
+    public double SchedaOpacita { get; init; } = 1;
+    public double SchedaSfocatura { get; init; }
+    public Profilo.EffettoNome Effetto { get; init; } = Profilo.EffettoNome.Nessuno;
+    public Profilo.CarattereNome Carattere { get; init; } = Profilo.CarattereNome.Jakarta;
+    public Profilo.Anello? Anello { get; init; }
+    /// <summary>Le canzoni del profilo, fino a 3.</summary>
+    public IReadOnlyList<Track> Inni { get; init; } = [];
+    public IReadOnlyList<Album> Vetrina { get; init; } = [];
+    public IReadOnlyList<Profilo.Legame> Legami { get; init; } = [];
+    /// <summary>Il nome su Discord, mostrato fra i legami; vuoto per non mostrarlo.</summary>
+    public string Discord { get; init; } = "";
+    /// <summary>I badge da mostrare per primi, nell'ordine scelto (al massimo sei).</summary>
+    public IReadOnlyList<Badge> BadgeInVista { get; init; } = [];
+}
+
+public enum EsitoHandleTipo { Libero, Occupato, Riservato, NonValido }
+public sealed record EsitoHandle(EsitoHandleTipo Tipo, string? Difetto = null);
+
+/// <summary>
+/// Le regole del nome con la chiocciola, uguali a quelle del server: fino a 24 caratteri fra lettere minuscole,
+/// numeri, punto e trattino basso; niente punto ai bordi, niente due punti di fila.
+/// </summary>
+public static class RegoleHandle
+{
+    public const string Spiegazione = "Up to 24 characters: lowercase letters, numbers, periods and underscores.";
+    public const string InBreve = "Up to 24: lowercase, digits, period and _. Two changes every 14 days.";
+
+    /// <summary>Cosa non va, in parole semplici; <c>null</c> se è scritto bene.</summary>
+    public static string? Difetto(string handle)
+    {
+        if (handle.Length == 0) return "Write a name";
+        if (handle.Length > 24) return "24 characters at most";
+        if (handle.Any(c => !"abcdefghijklmnopqrstuvwxyz0123456789_.".Contains(c))) return "Only lowercase letters, numbers, periods and underscores";
+        if (handle.StartsWith('.') || handle.EndsWith('.')) return "A period can't be first or last";
+        if (handle.Contains("..")) return "No two periods in a row";
+        return null;
+    }
+}
+
+public sealed record Account
+{
+    public required string Id { get; init; }
+    public required string Email { get; init; }
+    public required string Handle { get; init; }
+    public required string Nome { get; init; }
+    /// <summary>Vero per chi è entrato con Google o Discord e non ha ancora scelto il suo @nome.</summary>
+    public bool ScegliHandle { get; init; }
+    public bool Google { get; init; }
+    public string? Discord { get; init; }
+    public bool Password { get; init; }
+}
+
+/// <summary>Un account esterno che si può collegare a quello dell'app, per entrare anche da lì.</summary>
+public enum AccountEsterno { Google, Discord }
+
+/// <summary>Una jam: la stanza in cui si ascolta insieme.</summary>
+public sealed record StatoJam
+{
+    public required string Codice { get; init; }
+    public required Persona Padrone { get; init; }
+    public IReadOnlyList<Persona> Persone { get; init; } = [];
+    public IReadOnlyList<VoceRaccolta> Coda { get; init; } = [];
+    public Track? Corrente { get; init; }
+    public bool OspitiAggiungono { get; init; } = true;
+    public bool OspitiControllano { get; init; }
+    public bool SonoIlPadrone { get; init; }
+    /// <summary>Gli amici a cui è già partito l'invito.</summary>
+    public IReadOnlySet<string> Invitati { get; init; } = new HashSet<string>();
+}
+
+/// <summary>Una sorgente da cui può arrivare l'audio, com'è elencata nelle Impostazioni.</summary>
+public sealed record VoceSorgente
+{
+    public required string Id { get; init; }
+    public required string Nome { get; init; }
+    public required string Spiegazione { get; init; }
+    public bool Accesa { get; init; }
+    public bool ChiedeAccesso { get; init; }
+    public bool AccessoFatto { get; init; }
+    /// <summary>Solo per la sorgente che passa dal lettore web: se le pubblicità vengono bloccate.</summary>
+    public bool? BloccaPubblicita { get; init; }
+}
+
+/// <summary>Com'è andata un'importazione da un altro servizio.</summary>
+public sealed record EsitoImportazione(IReadOnlyList<EsitoImportazione.Lista> Liste, IReadOnlyList<string> Avvisi, IReadOnlyList<EsitoImportazione.Incerto> Incerti)
+{
+    /// <param name="DiBrani">Falso per gli album salvati e gli artisti seguiti: non sono brani e non si contano nel titolo.</param>
+    public sealed record Lista(string Id, string Nome, int Trovati, int Incerti, int Mancanti, bool DiBrani = true);
+
+    /// <summary>Un brano trovato senza certezza: chi importa sceglie quello giusto o lo salta.</summary>
+    /// <param name="Cercato">Com'era scritto nel file o nella pagina d'origine.</param>
+    public sealed record Incerto(string Id, string Lista, string Cercato, IReadOnlyList<Track> Candidati);
+}
+
+/// <summary>Quello che una lettura ha trovato, prima di scrivere: ogni raccolta è una riga da scegliere.</summary>
+public sealed record AnteprimaImportazione(IReadOnlyList<AnteprimaImportazione.Voce> Voci, IReadOnlyList<string>? Avvisi = null)
+{
+    public enum Tipo { Playlist, Preferiti, Album, Artisti }
+
+    /// <param name="Quanti">Brani, album o artisti, secondo il tipo.</param>
+    /// <param name="Bloccata">Perché non si può portare (detto in chiaro); null se si può.</param>
+    public sealed record Voce(string Id, Tipo Tipo, string Nome, int Quanti, Uri? Copertina = null, string? Bloccata = null);
+
+    /// <summary>Le righe che si possono scegliere.</summary>
+    public IReadOnlyList<Voce> Sceglibili => Voci.Where(v => v.Bloccata is null).ToList();
+}
+
+/// <summary>I servizi di musica da cui si importa entrando con il proprio account.</summary>
+public enum ServizioMusica { Spotify, Youtube, Apple }
+
+public static class ServizioMusicaTesti
+{
+    public static string Id(this ServizioMusica m) => m switch { ServizioMusica.Spotify => "spotify", ServizioMusica.Youtube => "youtube", _ => "apple" };
+    public static string Nome(this ServizioMusica m) => m switch { ServizioMusica.Spotify => "Spotify", ServizioMusica.Youtube => "YouTube Music", _ => "Apple Music" };
+    /// <summary>Cosa si porta da lì, detto in breve.</summary>
+    public static string Cosa(this ServizioMusica m) => m switch
+    {
+        ServizioMusica.Spotify => "Playlists, liked songs, albums and artists",
+        ServizioMusica.Youtube => "Playlists and liked music",
+        _ => "Playlists in your library",
+    };
+}
+
+/// <summary>Un amico e quello che sta ascoltando.</summary>
+public sealed record AmicoInAscolto(string Id, string Nome, string Handle, Uri? Foto, uint Colore, Track? Brano, bool Suona);
+
+/// <summary>Una playlist come compare nella barra laterale.</summary>
+public sealed record PlaylistBreve(string Id, string Nome, Uri? Copertina);
+
+/// <summary>Un errore da mostrare così com'è, già in parole semplici.</summary>
+public sealed class Avviso(string testo) : Exception(testo)
+{
+    public string Testo => Message;
+}
+
+// MARK: - Servizi
+
+public interface IServizioCatalogo
+{
+    Task<RisultatiRicerca> Cerca(string testo, CancellationToken annulla = default);
+    Task<Raccolta> Album(string id);
+    Task<PaginaArtista> Artista(string id);
+}
+
+public interface IServizioLibreria
+{
+    Task<IReadOnlyList<Raccolta>> Playlist();
+    Task<Raccolta> Playlist(string id);
+    /// <summary>Le playlist pubbliche (anche degli altri) per pezzo del nome o della descrizione, le più seguite prima.</summary>
+    Task<IReadOnlyList<Raccolta>> CercaPlaylist(string testo);
+    /// <summary>Le playlist pubbliche più seguite degli altri, con almeno un brano (la fila sulla Home).</summary>
+    Task<IReadOnlyList<Raccolta>> PlaylistPopolari();
+    Task<Raccolta> Crea(string nome);
+    /// <summary>Nome, descrizione, visibilità, collaborativa: quello che cambia nella raccolta passata.</summary>
+    Task Salva(Raccolta raccolta);
+    Task<Uri?> ImpostaCopertina(string id, Uri? file);
+    Task Elimina(string id);
+    Task Aggiungi(IReadOnlyList<Track> brani, string id);
+    Task Togli(IReadOnlyList<string> voci, string id);
+    Task Sposta(string voce, string? dopo, string id);
+    Task<IReadOnlyList<Track>> Preferiti();
+    Task ImpostaPreferito(bool preferito, Track brano);
+    Task<IReadOnlyList<Album>> AlbumSalvati();
+    Task<IReadOnlyList<Artist>> ArtistiSeguiti();
+    Task ImpostaSalvato(bool salvato, Album album);
+    Task ImpostaSeguito(bool seguito, Artist artista);
+    /// <summary>Gli amici che possono cambiare i brani di una mia playlist a più mani.</summary>
+    Task ImpostaCollaboratori(IReadOnlyList<Persona> collaboratori, string id);
+}
+
+public interface IServizioSociale
+{
+    Task<IReadOnlyList<AmicoInAscolto>> AmiciInAscolto();
+    Task<IReadOnlyList<Persona>> Amici();
+    Task<IReadOnlyList<RichiestaAmicizia>> Richieste();
+    Task ChiediAmicizia(string handle);
+    Task Rispondi(string richiesta, bool accetta);
+    /// <summary>Ritira una richiesta che ho mandato io.</summary>
+    Task Annulla(string richiesta);
+    Task RimuoviAmico(string id);
+    Task<IReadOnlyList<Persona>> CercaPersone(string testo);
+    Task<Profilo> Profilo(string? handle);
+    Task<Profilo> Salva(ModificaProfilo modifica);
+    Task<Riservatezza> Riservatezza();
+    Task SalvaRiservatezza(Riservatezza riservatezza);
+    /// <summary><c>stagione</c> null è quella in corso.</summary>
+    Task<Stagione> Classifica(string? stagione, bool soloAmici);
+    Task<IReadOnlyList<string>> StagioniPassate();
+}
+
+public interface IServizioAccount
+{
+    Account? Account { get; }
+    Task Registra(string email, string password, string handle, string nome);
+    Task Verifica(string email, string codice);
+    Task RimandaCodice(string email);
+    Task Entra(string login, string password);
+    Task EntraConDiscord();
+    Task EntraConGoogle();
+    /// <summary>Il primo @nome di chi è entrato con Google o Discord.</summary>
+    Task ScegliHandle(string handle);
+    Task Collega(AccountEsterno esterno);
+    Task Scollega(AccountEsterno esterno);
+    Task Esci();
+    Task Elimina();
+    Task<EsitoHandle> HandleLibero(string handle);
+}
+
+public interface IServizioJam
+{
+    StatoJam? Stato { get; }
+    Task Apri();
+    Task Entra(string codice);
+    Task Esci();
+    Task Aggiungi(IReadOnlyList<Track> brani);
+    Task Togli(string voce);
+    Task Imposta(bool ospitiAggiungono, bool ospitiControllano);
+    Task Invita(IReadOnlyList<string> persone);
+}
+
+/// <summary>Le sorgenti e l'importazione. <c>avanzamento</c> riceve la parte fatta (da 0 a 1) e cosa si sta leggendo.</summary>
+public interface IServizioImpostazioni
+{
+    Task<IReadOnlyList<VoceSorgente>> Sorgenti();
+    Task ImpostaSorgente(string id, bool accesa);
+    Task OrdinaSorgenti(IReadOnlyList<string> ids);
+    Task ImpostaBloccaPubblicita(string id, bool bloccaPubblicita);
+    Task ImpostaAccessoFatto(string id, bool accessoFatto);
+    /// <summary>Legge file esportati o un link pubblico e porta playlist e preferiti nella libreria.</summary>
+    Task<EsitoImportazione> Importa(IReadOnlyList<Uri> file, string? link, Action<double, string> avanzamento, CancellationToken annulla = default);
+    /// <summary>Legge file esportati, un link o l'account collegato e dice cosa c'è, senza scrivere niente.</summary>
+    Task<AnteprimaImportazione> AnteprimaImportazione(IReadOnlyList<Uri> file, string? link, CancellationToken annulla = default);
+    /// <summary>Porta nella libreria solo le righe scelte dell'ultima anteprima.</summary>
+    Task<EsitoImportazione> Importa(IReadOnlySet<string> scelte, Action<double, string> avanzamento, CancellationToken annulla = default);
+    /// <summary>
+    /// Collega l'account di un servizio di musica per importare da lì: si entra nella pagina vera del servizio
+    /// (Spotify, YouTube Music) o si dà il permesso del sistema. Nessuna credenziale passa dall'app.
+    /// </summary>
+    Task Collega(ServizioMusica musica);
+    /// <summary>Esce dall'account del servizio, per questa importazione e per le prossime.</summary>
+    Task Scollega(ServizioMusica musica);
+    /// <summary>Vero se da quel servizio si può già leggere la libreria.</summary>
+    bool Collegato(ServizioMusica musica);
+    /// <summary>Chiude un brano incerto dell'ultima importazione: con quello giusto, o saltandolo (null).</summary>
+    Task Risolvi(string incerto, Track? brano);
+}
+
+/// <summary>Tutti i servizi insieme, come li riceve l'app.</summary>
+public sealed class Servizi
+{
+    public required IServizioCatalogo Catalogo { get; set; }
+    public required IServizioLibreria Libreria { get; set; }
+    public required IServizioSociale Sociale { get; set; }
+    public required IServizioAccount Account { get; set; }
+    public required IServizioJam Jam { get; set; }
+    public required IServizioImpostazioni Impostazioni { get; set; }
+    /// <summary>
+    /// Le domande al catalogo pubblico che la Home e la pagina di un genere fanno oltre ai servizi del Mac
+    /// (sul Mac le fa direttamente <c>PlayerCore</c>: classifiche, generi, consigli).
+    /// </summary>
+    public required IServizioScoperta Scoperta { get; set; }
+    /// <summary>Il mondo di prova dietro ai servizi di prova (null con quelli veri): la dimostrazione gli passa le classifiche.</summary>
+    public MondoProva? Mondo { get; init; }
+}

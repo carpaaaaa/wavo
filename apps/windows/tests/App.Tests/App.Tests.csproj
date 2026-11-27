@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Prove dell'interfaccia senza finestre (Avalonia headless con Skia): girano sul Mac e su Windows. Gli scatti delle
+       pagine vanno fuori dal progetto: sul Mac in ~/Library/Caches/player-windows/scatti/win (SCATTI_CARTELLA per
+       sceglierne un'altra). Il catalogo arriva da risposte registrate; REGISTRA=1 le scarica dalla rete. -->
+  <PropertyGroup>
+    <RootNamespace>App.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/App/App.csproj" SetTargetFramework="TargetFramework=net10.0" />
+  </ItemGroup>
+</Project>

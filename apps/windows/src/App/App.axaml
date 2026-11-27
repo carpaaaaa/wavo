@@ -1,0 +1,18 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="App.App"
+             RequestedThemeVariant="Default">
+  <!-- Il tema Fluent sotto, per i controlli di sistema che restano (campi di testo, menu); sopra i nostri pezzi.
+       I colori stanno in Design/Tema.cs, i simboli in Design/Icone.axaml, i pezzi rifatti in Design/Stili.axaml. -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="/Design/Icone.axaml" />
+        <ResourceInclude Source="/Design/Stili.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+</Application>
