@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerWeb.Tests</RootNamespace>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <!-- le prove portate da Swift non passano il gettone di annullamento: non serve -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerWeb/PlayerWeb.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Le risposte vere del sito usate dalle prove Swift: le stesse, collegate. -->
+    <None Include="../../../../Packages/PlayerWeb/Tests/PlayerWebTests/Fixtures/*.json" Link="Fixtures/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <!-- Il sito finto e il tono della prova della Fase 0, per le prove dal vivo su Windows. -->
+    <Compile Include="../../tools/Probe/Sito/*.cs" Link="Sito/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- come in PlayerWeb: gli involucri WPF e WinForms del pacchetto non servono -->
+  <Target Name="SenzaInvolucriWebView2" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- L'integrazione con Windows: controlli multimediali, tasti sotto l'anteprima nella barra, gestione credenziali,
+       presenza su Discord, ritardo dell'uscita audio. Il protocollo di Discord e la memoria dei ritardi sono codice
+       puro (le prove girano anche sul Mac); il resto è solo Windows. -->
+  <PropertyGroup>
+    <RootNamespace>PlayerWindows</RootNamespace>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PlayerModels/PlayerModels.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PlayerWindows.Tests" />
+  </ItemGroup>
+</Project>

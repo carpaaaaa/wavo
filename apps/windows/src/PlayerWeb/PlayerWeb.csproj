@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Il lettore web: la pagina vera del sito in due viste WebView2 nascoste, guidate da qui. Solo Windows per la
+       parte WebView2; parser, ricerca, curve e memoria sono codice puro e le loro prove girano anche sul Mac. -->
+  <PropertyGroup>
+    <RootNamespace>PlayerWeb</RootNamespace>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PlayerModels/PlayerModels.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Gli script della piastra sono quelli del pacchetto Swift, identici: si collegano, non si copiano. -->
+    <EmbeddedResource Include="../../../../Packages/PlayerWeb/Sources/PlayerWeb/Resources/*.js"
+                      Link="Resources/%(Filename)%(Extension)"
+                      LogicalName="PlayerWeb.Resources.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- Il pacchetto aggiunge anche gli involucri per WPF e WinForms, che qui non servono e tirano dentro WindowsBase. -->
+  <Target Name="SenzaInvolucriWebView2" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PlayerWeb.Tests" />
+    <InternalsVisibleTo Include="Probe" />
+  </ItemGroup>
+</Project>

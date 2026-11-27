@@ -1,0 +1,107 @@
+# Il client Windows su Windows vero: prove di tutta la soluzione, la prova della Fase 0 del motore web (tools/Probe,
+# con un sito finto: nessuna richiesta va a YouTube) e l'app pubblicata, per x64 e per ARM.
+name: Windows client
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+    inputs:
+      pause_seconds:
+        description: 'Seconds a deck stays paused and hidden before the probe resumes it'
+        required: false
+        default: '20'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+            rid: win-x64
+          - runner: windows-11-arm
+            arch: arm64
+            rid: win-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # Windows 11 ha già il runtime di WebView2; se manca (alcune immagini server) si installa quello ufficiale.
+      - name: WebView2 runtime
+        shell: pwsh
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id",
+            "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$id",
+            "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id")
+          $pv = $keys | ForEach-Object { (Get-ItemProperty -Path $_ -Name pv -ErrorAction SilentlyContinue).pv } |
+            Where-Object { $_ -and $_ -ne '0.0.0.0' } | Select-Object -First 1
+          if ($pv) {
+            Write-Host "WebView2 runtime $pv"
+          } else {
+            Write-Host 'WebView2 runtime missing: installing the Evergreen runtime'
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            Start-Process $setup -ArgumentList '/silent', '/install' -Wait
+          }
+
+      - name: Tests
+        run: dotnet test apps/windows/Player.slnx -c Release --logger "trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.arch }}
+          path: TestResults
+          if-no-files-found: ignore
+
+      # La prova della Fase 0: due piastre nascoste sul sito finto, grafo audio, autoplay, pausa lunga, rifiuto.
+      - name: Probe
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $pause = '${{ github.event.inputs.pause_seconds }}'
+          if (-not $pause) { $pause = '20' }
+          dotnet run --project apps/windows/tools/Probe -c Release -- --out "probe-report-${{ matrix.arch }}.json" --pause-seconds $pause
+
+      - name: Upload probe report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-report-${{ matrix.arch }}
+          path: probe-report-${{ matrix.arch }}.json
+          if-no-files-found: warn
+
+      - name: Publish app
+        run: dotnet publish apps/windows/src/App -c Release -f net10.0-windows10.0.19041.0 -r ${{ matrix.rid }} --self-contained -o publish/${{ matrix.rid }}
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.rid }}
+          path: publish/${{ matrix.rid }}
