@@ -326,6 +326,10 @@ public class TapeRingTests
                     for (var i = 0; i < 480; i++) chunk[i] = next + i;
                     next += 480;
                     ring.Write(chunk, default, 480, next);
+                    // Come il thread audio vero, che scrive un blocco ogni pochi millisecondi: una piccola pausa fra
+                    // un blocco e l'altro. Senza, sui server veloci chi scrive finisce in 16 ms e chi legge non trova
+                    // mai un tratto fermo (nessuna fotografia sbagliata, ma nemmeno una buona).
+                    Thread.SpinWait(400);
                 }
                 done.Value = true;
             }, TestContext.Current.CancellationToken);
