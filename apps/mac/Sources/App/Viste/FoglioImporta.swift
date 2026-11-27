@@ -3,8 +3,9 @@ import PlayerModels
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Portare qui la musica da un altro servizio: si scelgono i file esportati, un link o l'account Spotify, si guarda
-/// cosa c'è e si sceglie cosa portare, si aspetta, si legge com'è andata.
+/// Portare qui la musica da un altro servizio: si entra con l'account (Spotify, YouTube Music, Apple Music), si
+/// guarda cosa c'è e si sceglie cosa portare, si aspetta, si legge com'è andata. File esportati e link restano come
+/// altra strada, chiusi sotto.
 struct FoglioImporta: View {
     private enum Passo { case scelta, lettura, anteprima, corsa, esito }
 
@@ -24,23 +25,18 @@ struct FoglioImporta: View {
     @State private var lavoro: Task<Void, Never>?
     @State private var anteprima: AnteprimaImportazione?
     @State private var scelte: Set<String> = []
-    // Spotify, con l'app registrata da chi importa
-    private enum Account { case spotify, youtube }
-    @State private var aperto: Account?
-    @State private var clientID = UserDefaults.standard.string(forKey: "spotifyClientID") ?? ""
-    @State private var clientIDGoogle = UserDefaults.standard.string(forKey: "youtubeClientID") ?? ""
-    @State private var segretoGoogle = UserDefaults.standard.string(forKey: "youtubeClientSecret") ?? ""
-    @State private var collegando = false
-    @State private var spotifyCollegato = false
-    @State private var youtubeCollegato = false
+    // gli account: quelli collegati, quello che si sta collegando, la strada dei file aperta o chiusa
+    @State private var collegati: Set<ServizioMusica> = []
+    @State private var inCorso: ServizioMusica?
     @State private var avvisoAccount: String?
     @State private var collegamento: Task<Void, Never>?
+    @State private var altriModi = false
 
     /// Cosa si può portare da ogni servizio.
     private let accettati: [(String, String)] = [
-        ("Spotify", "Your data export, a CSV file, a public playlist link, or your account below"),
+        ("Spotify", "Your data export, a CSV file, or a public playlist link"),
         ("Apple Music", "The library XML file, from File, Library, Export Library"),
-        ("YouTube Music", "The Takeout archive, or your account below"),
+        ("YouTube Music", "The Takeout archive"),
         ("Deezer", "A public playlist or profile link"),
         ("Others", "A CSV or text file, one song per line"),
     ]
@@ -61,14 +57,14 @@ struct FoglioImporta: View {
         .onAppear {
             // l'importazione scrive nella libreria di questa app
             Importazione.app = app
-            spotifyCollegato = app.servizi.impostazioni.spotifyCollegato
-            youtubeCollegato = app.servizi.impostazioni.youtubeCollegato
+            collegati = Set(ServizioMusica.allCases.filter { app.servizi.impostazioni.collegato($0) })
             // per provare il foglio in uno stato preciso; con `PROVA_IMPORTA_DA=<file>[:<file>…]` su file veri.
             // `scelta` si ferma sull'elenco, `avanzamento` ed `esito` portano tutto (o tutto meno le righe di
-            // `PROVA_IMPORTA_TOGLI=<nome>[,<nome>…]`), `spotify` e `youtube` aprono il collegamento all'account.
+            // `PROVA_IMPORTA_TOGLI=<nome>[,<nome>…]`); `account` mostra la prima schermata con Spotify collegato e
+            // YouTube Music che aspetta l'accesso, `altri` con la strada dei file aperta.
             if let prova = Prova.valore("PROVA_IMPORTA") {
-                if prova == "spotify" { aperto = .spotify; return }
-                if prova == "youtube" { aperto = .youtube; return }
+                if prova == "account" { collegati = [.spotify]; inCorso = .youtube; return }
+                if prova == "altri" { altriModi = true; return }
                 if let da = Prova.valore("PROVA_IMPORTA_DA") {
                     file = da.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
                 } else {
@@ -97,19 +93,10 @@ struct FoglioImporta: View {
 
     private var scelta: some View {
         VStack(alignment: .leading, spacing: 18) {
-            titolo("Import", "Bring your playlists and liked songs here. Each song is looked up in the catalog, one by one.")
-            zona
-            Campo(titolo: "Or paste a public playlist link", testo: $link, icona: "link", altezza: 40, invio: { leggi() })
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(accettati, id: \.0) { voce in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(voce.0).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro).frame(width: 104, alignment: .leading)
-                        Text(voce.1).carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .padding(.horizontal, 4)
+            titolo("Import", "Sign in where your music is, then pick what to bring. Each song is looked up in the catalog, one by one.")
             account
+            if let avvisoAccount { RigaAvviso(avvisoAccount) }
+            altri
             if let avviso { RigaAvviso(avviso) }
             HStack(spacing: 8) {
                 Spacer()
@@ -117,6 +104,124 @@ struct FoglioImporta: View {
                 Pillola(titolo: "Continue") { leggi() }
                     .disabled(!puoLeggere)
                     .opacity(puoLeggere ? 1 : 0.45)
+            }
+        }
+    }
+
+    /// Gli account: una riga per servizio. Si entra nella pagina vera del servizio (o si dà il permesso del Mac),
+    /// Wavo legge solo playlist e preferiti.
+    private var account: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(ServizioMusica.allCases.enumerated()), id: \.element) { posto, servizio in
+                if posto > 0 { Rectangle().fill(Tema.filo).frame(height: 1).padding(.vertical, 14) }
+                rigaAccount(servizio)
+            }
+        }
+        .padding(16)
+        .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
+    }
+
+    private func rigaAccount(_ servizio: ServizioMusica) -> some View {
+        let collegato = collegati.contains(servizio)
+        let aspetta = inCorso == servizio
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(servizio.nome).carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+                Text(collegato ? "Connected. Your library will be in the list." : aspetta ? attesa(servizio) : servizio.cosa)
+                    .carattere(12).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if collegato {
+                PulsanteParole(titolo: "Disconnect") { scollega(servizio) }
+                Icona("checkmark", misura: 12).foregroundStyle(aspetto.accentoTesto(schema)).accessibilityLabel("Connected")
+            } else if aspetta {
+                PulsanteParole(titolo: "Cancel") { fermaCollegamento() }
+                ProgressView().controlSize(.small).accessibilityLabel("Waiting for sign-in")
+            } else {
+                // sul piano la pillola quieta sparirebbe: la capsula sta sul fondo, come «Choose files»
+                Button { collega(servizio) } label: {
+                    Text("Connect").carattere(12.5, .grassetto).foregroundStyle(Tema.inchiostro)
+                        .padding(.horizontal, 16).frame(height: 32)
+                        .background(Tema.fondo, in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(Premuto())
+                .disabled(inCorso != nil)
+                .opacity(inCorso != nil ? 0.45 : 1)
+                .accessibilityLabel("Connect \(servizio.nome)")
+            }
+        }
+        .animation(Tema.breve, value: collegato)
+        .animation(Tema.breve, value: aspetta)
+    }
+
+    /// Cosa succede mentre si aspetta, detto per servizio.
+    private func attesa(_ servizio: ServizioMusica) -> String {
+        switch servizio {
+        case .spotify: "Sign in to Spotify in the window that opened."
+        case .youtube: "Sign in to YouTube Music in the window that opened."
+        case .apple: "Allow access to your Apple Music library."
+        }
+    }
+
+    private func collega(_ servizio: ServizioMusica) {
+        guard inCorso == nil else { return }
+        avvisoAccount = nil
+        withAnimation(Tema.breve) { inCorso = servizio }
+        // se il servizio mostra un errore nella sua pagina non torna mai: «Cancel» o chiudere il foglio fermano l'attesa
+        collegamento = Task {
+            do {
+                try await app.servizi.impostazioni.collega(musica: servizio)
+                withAnimation(Tema.molla) { _ = collegati.insert(servizio) }
+            } catch is CancellationError {
+            } catch {
+                avvisoAccount = error.localizedDescription
+            }
+            withAnimation(Tema.breve) { inCorso = nil }
+        }
+    }
+
+    private func fermaCollegamento() {
+        collegamento?.cancel()
+        collegamento = nil
+        withAnimation(Tema.breve) { inCorso = nil }
+    }
+
+    private func scollega(_ servizio: ServizioMusica) {
+        withAnimation(Tema.molla) { _ = collegati.remove(servizio) }
+        Task { await app.servizi.impostazioni.scollega(musica: servizio) }
+    }
+
+    /// Le altre strade, chiuse di serie: file esportati e link pubblici.
+    private var altri: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(Tema.molla) { altriModi.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Use a file or a link instead").carattere(12.5, .semi).foregroundStyle(Tema.inchiostro2)
+                    Icona("chevron.down", misura: 9).foregroundStyle(Tema.inchiostro3)
+                        .rotationEffect(.degrees(altriModi ? 0 : -90))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(Premuto())
+            .accessibilityLabel(altriModi ? "Hide files and links" : "Use a file or a link instead")
+            if altriModi {
+                VStack(alignment: .leading, spacing: 14) {
+                    zona
+                    Campo(titolo: "Or paste a public playlist link", testo: $link, icona: "link", altezza: 40, invio: { leggi() })
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(accettati, id: \.0) { voce in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(voce.0).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro).frame(width: 104, alignment: .leading)
+                                Text(voce.1).carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -182,123 +287,7 @@ struct FoglioImporta: View {
     }
 
     private var puoLeggere: Bool {
-        !file.isEmpty || !link.trimmingCharacters(in: .whitespaces).isEmpty || spotifyCollegato || youtubeCollegato
-    }
-
-    /// Gli account: si entra sulla pagina vera del servizio, Wavo legge solo le tue playlist e i tuoi preferiti. Una
-    /// riga per servizio, una sola aperta alla volta per spiegare cosa creare.
-    private var account: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            rigaAccount(.spotify, nome: "Spotify account", spiegazione: "Your playlists, liked songs, albums and artists.",
-                        collegato: spotifyCollegato)
-            if aperto == .spotify, !spotifyCollegato {
-                istruzioni(passi: ["Create an app in the Spotify developer dashboard and tick Web API.",
-                                   "Add \(AccessoSpotify.ritornoDaRegistrare) to its redirect URIs.",
-                                   "Paste the app's client ID here."],
-                           pannello: AccessoSpotify.pannello, titoloPannello: "Open the Spotify dashboard") {
-                    Campo(titolo: "Client ID", testo: $clientID, icona: "key", fondo: Tema.fondo, altezza: 36, invio: { collega(.spotify) })
-                }
-            }
-            Rectangle().fill(Tema.filo).frame(height: 1).padding(.vertical, 14)
-            rigaAccount(.youtube, nome: "YouTube Music account", spiegazione: "Your playlists and liked videos.",
-                        collegato: youtubeCollegato)
-            if aperto == .youtube, !youtubeCollegato {
-                istruzioni(passi: ["In Google Cloud, turn on YouTube Data API v3 for your project.",
-                                   "Create an OAuth client of type Desktop app.",
-                                   "Paste its client ID and secret here. Until Google reviews the app, sign-in shows a warning you can skip."],
-                           pannello: AccessoYouTube.pannello, titoloPannello: "Open Google Cloud") {
-                    Campo(titolo: "Client ID", testo: $clientIDGoogle, icona: "key", fondo: Tema.fondo, altezza: 36)
-                    Campo(titolo: "Client secret", testo: $segretoGoogle, sicuro: true, icona: "lock", fondo: Tema.fondo, altezza: 36,
-                          invio: { collega(.youtube) })
-                }
-            }
-        }
-        .padding(16)
-        .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
-    }
-
-    private func rigaAccount(_ quale: Account, nome: String, spiegazione: String, collegato: Bool) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(nome).carattere(13, .semi).foregroundStyle(Tema.inchiostro)
-                Text(collegato ? "Connected. Your library will be in the list." : spiegazione)
-                    .carattere(12).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            if collegato {
-                Icona("checkmark", misura: 12).foregroundStyle(aspetto.accentoTesto(schema)).accessibilityLabel("Connected")
-            } else if aperto != quale {
-                // sul piano la pillola quieta sparirebbe: la capsula sta sul fondo, come «Choose files»
-                Button {
-                    collegamento?.cancel()
-                    withAnimation(Tema.molla) { aperto = quale; avvisoAccount = nil }
-                } label: {
-                    Text("Connect").carattere(12.5, .grassetto).foregroundStyle(Tema.inchiostro)
-                        .padding(.horizontal, 16).frame(height: 32)
-                        .background(Tema.fondo, in: .capsule)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(Premuto())
-                .accessibilityLabel("Connect \(nome)")
-            }
-        }
-    }
-
-    /// Cosa creare dal servizio, i campi, e il tasto per entrare.
-    private func istruzioni(passi: [String], pannello: URL, titoloPannello: String, @ViewBuilder campi: () -> some View) -> some View {
-        let quale = aperto ?? .spotify
-        let pronto = quale == .spotify ? !clientID.trimmingCharacters(in: .whitespaces).isEmpty
-            : !clientIDGoogle.trimmingCharacters(in: .whitespaces).isEmpty && !segretoGoogle.trimmingCharacters(in: .whitespaces).isEmpty
-        return VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(passi.enumerated()), id: \.offset) { numero, testo in passoAccount(numero + 1, testo) }
-            }
-            VStack(spacing: 8) { campi() }
-            HStack(spacing: 14) {
-                PulsanteParole(titolo: titoloPannello) { NSWorkspace.shared.open(pannello) }
-                Spacer()
-                PulsanteParole(titolo: "Not now") {
-                    collegamento?.cancel()
-                    withAnimation(Tema.molla) { aperto = nil; avvisoAccount = nil }
-                }
-                Pillola(titolo: collegando ? "Waiting for sign-in" : "Sign in") { collega(quale) }
-                    .disabled(collegando || !pronto)
-                    .opacity(collegando || !pronto ? 0.45 : 1)
-            }
-            if let avvisoAccount { RigaAvviso(avvisoAccount) }
-        }
-        .padding(.top, 14)
-        .transition(.opacity)
-    }
-
-    private func passoAccount(_ numero: Int, _ testo: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(numero)").carattere(12, .grassetto).monospacedDigit().foregroundStyle(Tema.inchiostro3).frame(width: 12, alignment: .leading)
-            Text(testo).carattere(12.5).foregroundStyle(Tema.inchiostro).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-        }
-    }
-
-    private func collega(_ quale: Account) {
-        guard !collegando else { return }
-        avvisoAccount = nil
-        collegando = true
-        // se il servizio mostra un errore nella sua pagina non torna mai: «Not now» o chiudere il foglio fermano l'attesa
-        collegamento = Task {
-            do {
-                switch quale {
-                case .spotify:
-                    try await app.servizi.impostazioni.collegaSpotify(clientID: clientID)
-                    withAnimation(Tema.molla) { spotifyCollegato = true; aperto = nil }
-                case .youtube:
-                    try await app.servizi.impostazioni.collegaYouTube(clientID: clientIDGoogle, segreto: segretoGoogle)
-                    withAnimation(Tema.molla) { youtubeCollegato = true; aperto = nil }
-                }
-            } catch is CancellationError {
-            } catch {
-                avvisoAccount = error.localizedDescription
-            }
-            collegando = false
-        }
+        !file.isEmpty || !link.trimmingCharacters(in: .whitespaces).isEmpty || !collegati.isEmpty
     }
 
     // MARK: 2. Lettura e scelta

@@ -45,13 +45,15 @@ final class Importazione {
 
     // MARK: - Leggere
 
-    /// L'account Spotify collegato per questa sessione dell'app (solo in memoria), o `nil`.
-    var spotify: SpotifyWebAPI? {
-        // con l'account collegato anche i link alle playlist di Spotify si leggono interi
-        didSet { lettore = LinkImporter(identity: identita, spotify: spotify) }
+    /// La libreria di Spotify collegata (dalla pagina di Spotify dentro l'app), o `nil`.
+    var spotify: (any SpotifyLibraryReading)? {
+        // con l'app registrata collegata anche i link alle playlist di Spotify si leggono interi
+        didSet { lettore = LinkImporter(identity: identita, spotify: spotify as? SpotifyWebAPI) }
     }
-    /// L'account YouTube (e YouTube Music) collegato per questa sessione dell'app, o `nil`.
-    var youtube: YouTubeLibrary?
+    /// La libreria di YouTube Music collegata (dalla pagina del sito, con l'accesso del lettore), o `nil`.
+    var youtube: (any YouTubeLibraryReading)?
+    /// La libreria di Apple Music sul Mac, col permesso di sistema, o `nil`.
+    var appleMusic: LibreriaAppleMusic?
     /// Una chiave delle YouTube Data API, facoltativa: senza, i titoli delle playlist di Takeout arrivano dall'oEmbed.
     var chiaveYouTube: String?
 
@@ -62,6 +64,7 @@ final class Importazione {
         var avvisiLink: [String]
         var spotify: SpotifyWebAPI.Overview?
         var youtube: YouTubeLibrary.Overview?
+        var apple: [LibreriaAppleMusic.Lista]?
         /// I titoli che la libreria di Takeout dà già, per sigla di video.
         var titoli: [String: ImportedTrack]
     }
@@ -71,7 +74,9 @@ final class Importazione {
     func leggi(file: [URL], link: String?, avanzamento: @escaping @MainActor (Double, String) -> Void = { _, _ in }) async throws -> AnteprimaImportazione {
         lettura = nil
         let indirizzo = (link ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !file.isEmpty || !indirizzo.isEmpty || spotify != nil || youtube != nil else { throw Avviso("Choose a file or paste a link.") }
+        guard !file.isEmpty || !indirizzo.isEmpty || spotify != nil || youtube != nil || appleMusic != nil else {
+            throw Avviso("Connect an account, choose a file or paste a link.")
+        }
 
         var letto = ImportBundle()
         var avvisiLink: [String] = []
@@ -89,7 +94,7 @@ final class Importazione {
                 // fermata a metà: la richiesta può tornare come errore di rete, ma resta una fermata
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
                 // un link sbagliato accanto a dei file buoni è solo un avviso
-                if file.isEmpty, spotify == nil, youtube == nil { throw Avviso(Self.spiega(error)) }
+                if file.isEmpty, spotify == nil, youtube == nil, appleMusic == nil { throw Avviso(Self.spiega(error)) }
                 avvisiLink.append(Self.spiega(error))
             }
         }
@@ -103,7 +108,7 @@ final class Importazione {
                 self.spotify = nil
                 let frase = (error as? ImportError) == .unauthorized ? "Your Spotify access expired. Connect your account again."
                     : "Your Spotify library couldn't be read. \(Self.spiega(error))"
-                if file.isEmpty, indirizzo.isEmpty, youtube == nil { throw Avviso(frase) }
+                if file.isEmpty, indirizzo.isEmpty, youtube == nil, appleMusic == nil { throw Avviso(frase) }
                 avvisiLink.append(frase)
             }
         }
@@ -115,9 +120,21 @@ final class Importazione {
             } catch {
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
                 self.youtube = nil
-                let frase = (error as? ImportError) == .unauthorized ? "Your YouTube access expired. Connect your account again."
+                let frase = (error as? ImportError) == .unauthorized ? "You're not signed in to YouTube Music anymore. Connect it again."
                     : "Your YouTube Music library couldn't be read. \(Self.spiega(error))"
-                if file.isEmpty, indirizzo.isEmpty, panoramica == nil { throw Avviso(frase) }
+                if file.isEmpty, indirizzo.isEmpty, panoramica == nil, appleMusic == nil { throw Avviso(frase) }
+                avvisiLink.append(frase)
+            }
+        }
+        var listeApple: [LibreriaAppleMusic.Lista]?
+        if let appleMusic {
+            avanzamento(0.9, "Reading your Apple Music library")
+            do {
+                listeApple = try await appleMusic.panoramica()
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                let frase = Self.spiega(error)
+                if file.isEmpty, indirizzo.isEmpty, panoramica == nil, libreriaYouTube == nil { throw Avviso(frase) }
                 avvisiLink.append(frase)
             }
         }
@@ -143,17 +160,21 @@ final class Importazione {
         }
         if let libreriaYouTube {
             if libreriaYouTube.likedCount > 0 {
-                voci.append(.init(id: "y:liked", tipo: .preferiti, nome: "Liked videos", quanti: libreriaYouTube.likedCount))
+                voci.append(.init(id: "y:liked", tipo: .preferiti, nome: libreriaYouTube.likesTitle, quanti: libreriaYouTube.likedCount))
             }
             for lista in libreriaYouTube.playlists where lista.itemCount != 0 {
                 voci.append(.init(id: "y:p:" + lista.id, tipo: .playlist, nome: lista.title, quanti: lista.itemCount ?? 0, copertina: lista.artworkURL))
             }
         }
+        for lista in listeApple ?? [] where lista.quanti > 0 {
+            voci.append(.init(id: "a:" + lista.id, tipo: .playlist, nome: lista.nome, quanti: lista.quanti))
+        }
         let avvisi = avvisiLink + Self.avvisi(di: letto)
         guard !voci.isEmpty else {
             throw Avviso(avvisi.isEmpty ? "Nothing to import was found." : avvisi.joined(separator: " "))
         }
-        lettura = Lettura(letto: letto, avvisiLink: avvisiLink, spotify: panoramica, youtube: libreriaYouTube, titoli: YouTubeTitles.library(in: letto))
+        lettura = Lettura(letto: letto, avvisiLink: avvisiLink, spotify: panoramica, youtube: libreriaYouTube, apple: listeApple,
+                          titoli: YouTubeTitles.library(in: letto))
         avanzamento(1, "")
         return AnteprimaImportazione(voci: voci, avvisi: avvisi)
     }
@@ -219,8 +240,20 @@ final class Importazione {
                     }
                 } catch {
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                    if (error as? ImportError) == .unauthorized { throw Avviso("Your YouTube access expired. Connect your account again.") }
+                    if (error as? ImportError) == .unauthorized { throw Avviso("You're not signed in to YouTube Music anymore. Connect it again.") }
                     avvisi.append("Part of your YouTube Music library couldn't be read. \(Self.spiega(error))")
+                }
+            }
+        }
+        if let appleMusic, let liste = lettura.apple {
+            for lista in liste where scelte.contains("a:" + lista.id) {
+                try Task.checkCancellation()
+                avanzamento(0.08, "Reading your Apple Music library")
+                do {
+                    letto.append(try await appleMusic.raccolta(lista))
+                } catch {
+                    if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                    avvisi.append("\(lista.nome) couldn't be read from Apple Music. \(Self.spiega(error))")
                 }
             }
         }

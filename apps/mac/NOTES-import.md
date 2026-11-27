@@ -2,6 +2,36 @@
 
 Wiring the PlayerImport package into the Mac app. Newest state first.
 
+## Sign in with the account (2026-11-27, late night): the only route in the sheet
+
+carpa: "voglio che mi loggo con l'account e da lì le importo". The first screen of Import is now three rows,
+Spotify, YouTube Music, Apple Music, each with Connect; files and links fold under "Use a file or a link instead".
+No client IDs anywhere (`AccessoYouTube.swift` removed, the client ID fields gone; the package code stays).
+
+- Spotify (`AccessoSpotify.swift`, PlayerImport `SpotifyWebLibrary`): the real Spotify page in a Wavo window
+  (separate persistent WebKit store). Our script runs only on open.spotify.com, never on the sign-in pages: it watches
+  the web player's own `pathfinder` requests (operation, headers, body) and the app repeats them from the page with
+  other `uri`/`offset`/`limit`: `libraryV3` (flat, playlists, Liked Songs count, albums, artists), `fetchPlaylist`
+  (50 per page, also counts with `limit 1`), `fetchLibraryTracks`. Signed in = cookie `sp_dc` in the store (name
+  only). The public Web API is NOT usable with the web token: 429 "API rate limit exceeded" even on a public
+  playlist (tested 27 nov). Registered apps: 5 users max since Feb 2026. Against Spotify's terms, carpa chose it.
+  Proven live (no sign-in): the script learns `fetchPlaylist` on a public playlist and the page repeats it for
+  another playlist at offset 25, limit 50: status 200, 25 songs. Not proven: `libraryV3`, `fetchLibraryTracks`,
+  the `sp_dc` check (need carpa signed in). Operations renamed with a new version (`libraryV4`) still match.
+- YouTube Music (`ImpostazioniVere.collega(musica:)`, PlayerWeb `WebPageScripts.browse`, PlayerImport
+  `YouTubeMusicWebLibrary`): the same sign-in as the web player. If not signed in, the existing "Sign in to YouTube"
+  window opens and Connect waits for it. Library pages are asked from the deck's page like the site does
+  (`/youtubei/v1/browse`, `FEmusic_liked_playlists`, `VL<id>`, `VLLM`, with the site's `SAPISIDHASH` header);
+  includes "Liked music" (count from the page header), which the Data API never gave. Disconnect only stops reading
+  the library: the web player keeps its sign-in (Premium). Not proven live (needs carpa signed in).
+- Apple Music (`AccessoAppleMusic.swift`): MusicKit, system permission (`NSAppleMusicUsageDescription`), library
+  playlists with their songs (ISRC when the song has it). Needs MusicKit turned on for com.carpa.wavo in the Apple
+  developer portal (carpa). Not proven (permission would go to Claude's terminal).
+- Protocol: `collega(musica:)`, `scollega(musica:)`, `collegato(_:)` with `ServizioMusica`. Captures:
+  `PROVA_IMPORTA=account` (Spotify connected, YouTube waiting), `PROVA_IMPORTA=altri` (files open).
+- Tests: PlayerImport 122 green (6 YouTube web, 4 Spotify web, one with a real, trimmed `fetchPlaylist` answer in
+  `Fixtures/spotify_web_fetchPlaylist.json`), PlayerWeb 46 green.
+
 ## YouTube Music account (2026-11-27, night)
 - Official YouTube Data API v3 + Google sign-in on the real Google page (PlayerImport `GoogleAuth`, `YouTubeLibrary`;
   app `AccessoYouTube.swift`, reusing `RitornoLocale` from `AccessoSpotify.swift`, now with a path parameter).

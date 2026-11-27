@@ -39,21 +39,21 @@ extension Importazione {
         return try await motore(per: app).importa(scelte: scelte, in: app, avanzamento: avanzamento)
     }
 
-    /// L'account vale per le due librerie (prova e vera): è la stessa persona.
-    static func collegaSpotifyNellApp(clientID: String) async throws {
-        let api = try await AccessoSpotify.collega(clientID: clientID, identita: identitaApp)
-        comune.spotify = api
-        diProva.spotify = api
-        UserDefaults.standard.set(clientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "spotifyClientID")
+    /// Gli account valgono per le due librerie (prova e vera): è la stessa persona.
+    static func collegaSpotifyNellApp() async throws {
+        let libreria = try await AccessoSpotify.comune.collega()
+        comune.spotify = libreria
+        diProva.spotify = libreria
     }
 
-    static func collegaYouTubeNellApp(clientID: String, segreto: String) async throws {
-        let libreria = try await AccessoYouTube.collega(clientID: clientID, segreto: segreto, identita: identitaApp)
+    static func imposta(youtube libreria: (any YouTubeLibraryReading)?) {
         comune.youtube = libreria
         diProva.youtube = libreria
-        UserDefaults.standard.set(clientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "youtubeClientID")
-        // il «segreto» di un client desktop non è segreto (Google lo dice): basta non scriverlo nei file del progetto
-        UserDefaults.standard.set(segreto.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "youtubeClientSecret")
+    }
+
+    static func imposta(apple libreria: LibreriaAppleMusic?) {
+        comune.appleMusic = libreria
+        diProva.appleMusic = libreria
     }
 
     /// Falso se l'incerto non viene da un'importazione vera.

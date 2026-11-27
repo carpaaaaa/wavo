@@ -257,6 +257,27 @@ struct AnteprimaImportazione: Hashable {
     var sceglibili: [Voce] { voci.filter { $0.bloccata == nil } }
 }
 
+/// I servizi di musica da cui si importa entrando con il proprio account.
+enum ServizioMusica: String, CaseIterable, Identifiable, Hashable {
+    case spotify, youtube, apple
+    var id: String { rawValue }
+    var nome: String {
+        switch self {
+        case .spotify: "Spotify"
+        case .youtube: "YouTube Music"
+        case .apple: "Apple Music"
+        }
+    }
+    /// Cosa si porta da lì, detto in breve.
+    var cosa: String {
+        switch self {
+        case .spotify: "Playlists, liked songs, albums and artists"
+        case .youtube: "Playlists and liked music"
+        case .apple: "Playlists in your library"
+        }
+    }
+}
+
 /// Un errore da mostrare così com'è, già in parole semplici.
 struct Avviso: LocalizedError, Hashable {
     var testo: String
@@ -362,13 +383,13 @@ struct Avviso: LocalizedError, Hashable {
     func anteprimaImportazione(file: [URL], link: String?) async throws -> AnteprimaImportazione
     /// Porta nella libreria solo le righe scelte dell'ultima anteprima.
     func importa(scelte: Set<String>, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione
-    /// Collega l'account Spotify con l'app che la persona ha registrato (il suo client ID): si apre il browser.
-    func collegaSpotify(clientID: String) async throws
-    /// Vero se l'account Spotify è collegato in questa sessione dell'app.
-    var spotifyCollegato: Bool { get }
-    /// Collega l'account Google per la libreria di YouTube Music, con il client «Desktop app» della persona.
-    func collegaYouTube(clientID: String, segreto: String) async throws
-    var youtubeCollegato: Bool { get }
+    /// Collega l'account di un servizio di musica per importare da lì: si entra nella pagina vera del servizio
+    /// (Spotify, YouTube Music) o si dà il permesso di sistema (Apple Music). Nessuna credenziale passa dall'app.
+    func collega(musica: ServizioMusica) async throws
+    /// Esce dall'account del servizio, per questa importazione e per le prossime.
+    func scollega(musica: ServizioMusica) async
+    /// Vero se da quel servizio si può già leggere la libreria.
+    func collegato(_ musica: ServizioMusica) -> Bool
     /// Chiude un brano incerto dell'ultima importazione: con quello giusto, o saltandolo (`nil`).
     func risolvi(incerto id: String, con brano: Track?) async
 }

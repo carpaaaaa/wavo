@@ -86,9 +86,11 @@ public actor YouTubeLibrary {
         public var likesID: String?
         public var likedCount: Int
         public var playlists: [PlaylistSummary]
+        /// Il nome della riga dei «mi piace»: «Liked videos» con le API, «Liked music» dalla pagina del sito.
+        public var likesTitle: String
 
-        public init(likesID: String?, likedCount: Int, playlists: [PlaylistSummary]) {
-            self.likesID = likesID; self.likedCount = likedCount; self.playlists = playlists
+        public init(likesID: String?, likedCount: Int, playlists: [PlaylistSummary], likesTitle: String = "Liked videos") {
+            self.likesID = likesID; self.likedCount = likedCount; self.playlists = playlists; self.likesTitle = likesTitle
         }
     }
 
@@ -139,7 +141,7 @@ public actor YouTubeLibrary {
 
     public func likes(_ overview: Overview) async throws -> ImportBundle {
         guard let id = overview.likesID else { return ImportBundle() }
-        return try await collection(id: id, name: "Liked videos", kind: .liked, description: nil, declared: overview.likedCount, artwork: nil)
+        return try await collection(id: id, name: overview.likesTitle, kind: .liked, description: nil, declared: overview.likedCount, artwork: nil)
     }
 
     private func collection(id: String, name: String, kind: CollectionKind, description: String?, declared: Int?, artwork: URL?) async throws -> ImportBundle {

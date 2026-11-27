@@ -389,6 +389,23 @@ public final class WebDeck: NSObject {
         return Data(body.utf8)
     }
 
+    /// Una pagina della libreria di chi ha fatto l'accesso, chiesta dalla pagina di questa piastra: torna il JSON com'è.
+    public func browseJSON(browseID: String?, continuation: String?) async throws -> Data {
+        guard await ensureSite() else {
+            if case .blocked(let reason) = state { throw WebSearchError.blocked(reason) }
+            throw WebSearchError.siteNotReady
+        }
+        guard let answer = await page(WebPageScripts.browse, ["browseId": browseID ?? "", "continuation": continuation ?? ""]) else {
+            throw WebSearchError.siteNotReady
+        }
+        let status = answer["status"] as? Int ?? 0
+        guard status == 200, let body = answer["body"] as? String else {
+            if status == 0 { siteReady = false }
+            throw WebSearchError.http(status)
+        }
+        return Data(body.utf8)
+    }
+
     /// Lo stato visto dalla pagina, per le prove e per capire: elemento, volume vero, quello che si vuole.
     public func diagnostics() async -> [String: Any] {
         guard let text = await ours("return window.__deck ? JSON.stringify(window.__deck.status()) : '{}'") as? String,

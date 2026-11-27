@@ -728,14 +728,14 @@ final class MondoProva {
 
     func anteprimaImportazione(file: [URL], link: String?) async throws -> AnteprimaImportazione {
         let indirizzo = (link ?? "").trimmingCharacters(in: .whitespaces)
-        guard !file.isEmpty || !indirizzo.isEmpty || spotifyCollegato || youtubeCollegato else { throw Avviso("Choose a file or paste a link.") }
+        guard !file.isEmpty || !indirizzo.isEmpty || !collegati.isEmpty else { throw Avviso("Connect an account, choose a file or paste a link.") }
         if file.isEmpty, !indirizzo.isEmpty, URL(string: indirizzo)?.scheme != "https" { throw Avviso("The link must start with https://") }
         let figure = await MondoProva.comune.materiale().brani.compactMap(\.artwork)
         func figura(_ posto: Int) -> URL? { figure.isEmpty ? nil : figure[posto % figure.count] }
         try await Task.sleep(for: .milliseconds(300))
         var voci: [AnteprimaImportazione.Voce]
         // `PROVA_IMPORTA_TUTTO=1`: anche dal link finto arriva l'archivio intero, per provare l'elenco lungo
-        if file.isEmpty, !spotifyCollegato, !youtubeCollegato, Prova.valore("PROVA_IMPORTA_TUTTO") == nil {
+        if file.isEmpty, collegati.isEmpty, Prova.valore("PROVA_IMPORTA_TUTTO") == nil {
             voci = [.init(id: "link", tipo: .playlist, nome: "Playlist from the link", quanti: 49, copertina: figura(2))]
         } else {
             voci = [.init(id: "preferiti", tipo: .preferiti, nome: "Liked songs", quanti: 420),
@@ -745,15 +745,18 @@ final class MondoProva {
                     .init(id: "cucina", tipo: .playlist, nome: "Kitchen radio", quanti: 41),
                     .init(id: "studio", tipo: .playlist, nome: "focus, no words", quanti: 118, copertina: figura(9)),
                     .init(id: "estate", tipo: .playlist, nome: "summer 2019", quanti: 64, copertina: figura(11)),
-                    .init(id: "daily", tipo: .playlist, nome: "Daily Mix 1", quanti: 50, copertina: figura(13),
-                          bloccata: "Spotify only shares playlists you made. Add your Spotify data export to bring them."),
+                    .init(id: "daily", tipo: .playlist, nome: "Daily Mix 1", quanti: 50, copertina: figura(13)),
                     .init(id: "album", tipo: .album, nome: "Saved albums", quanti: 24),
                     .init(id: "artisti", tipo: .artisti, nome: "Followed artists", quanti: 31)]
         }
         if youtubeCollegato || Prova.valore("PROVA_IMPORTA_TUTTO") != nil {
-            voci += [.init(id: "yt-piaciuti", tipo: .preferiti, nome: "Liked videos", quanti: 318),
+            voci += [.init(id: "yt-piaciuti", tipo: .preferiti, nome: "Liked music", quanti: 318),
                      .init(id: "yt-viaggio", tipo: .playlist, nome: "in treno", quanti: 27, copertina: figura(15)),
                      .init(id: "yt-live", tipo: .playlist, nome: "live sessions", quanti: 12, copertina: figura(17))]
+        }
+        if collegati.contains(.apple) || Prova.valore("PROVA_IMPORTA_TUTTO") != nil {
+            voci += [.init(id: "am-preferiti", tipo: .playlist, nome: "Favorite Songs", quanti: 96, copertina: figura(19)),
+                     .init(id: "am-auto", tipo: .playlist, nome: "road trip", quanti: 44, copertina: figura(21))]
         }
         let letta = AnteprimaImportazione(voci: voci)
         anteprima = letta
@@ -792,23 +795,15 @@ final class MondoProva {
         return EsitoImportazione(liste: liste, avvisi: [], incerti: nuovi)
     }
 
-    private(set) var spotifyCollegato = false
-    private(set) var youtubeCollegato = false
+    private var collegati: Set<ServizioMusica> = []
+    private var youtubeCollegato: Bool { collegati.contains(.youtube) }
 
-    func collegaYouTube(clientID: String, segreto: String) async throws {
-        guard clientID.trimmingCharacters(in: .whitespaces).hasSuffix(".apps.googleusercontent.com") else {
-            throw Avviso("That doesn't look like a Google client ID. It ends with .apps.googleusercontent.com.")
-        }
+    func collega(musica: ServizioMusica) async throws {
         try await Task.sleep(for: .milliseconds(600))
-        youtubeCollegato = true
+        collegati.insert(musica)
     }
 
-    func collegaSpotify(clientID: String) async throws {
-        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard id.count == 32, id.allSatisfy(\.isHexDigit) else {
-            throw Avviso("That doesn't look like a Spotify client ID. It's the 32 characters under Basic information in your app.")
-        }
-        try await Task.sleep(for: .milliseconds(600))
-        spotifyCollegato = true
-    }
+    func scollega(musica: ServizioMusica) async { collegati.remove(musica) }
+
+    func collegato(_ musica: ServizioMusica) -> Bool { collegati.contains(musica) }
 }

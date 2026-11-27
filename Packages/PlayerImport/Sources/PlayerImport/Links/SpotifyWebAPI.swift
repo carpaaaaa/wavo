@@ -41,8 +41,14 @@ public actor SpotifyWebAPI {
     /// Vero quando l'indirizzo nuovo dei brani di una playlist non esiste e si usa quello di prima.
     private var usesOlderItemsPath = false
 
-    public init(http: any HTTPClient, identity: ClientIdentity, tokens: any SpotifyTokenSource, clock: ImportClock = .system) {
+    /// Vero con l'accesso fatto nella pagina di Spotify dentro l'app: lì si leggono anche le playlist seguite, che
+    /// un'app in modalità sviluppo non vede.
+    private let readsEveryPlaylist: Bool
+
+    public init(http: any HTTPClient, identity: ClientIdentity, tokens: any SpotifyTokenSource, clock: ImportClock = .system,
+                readsEveryPlaylist: Bool = false) {
         self.http = http; self.identity = identity; self.tokens = tokens; self.clock = clock
+        self.readsEveryPlaylist = readsEveryPlaylist
         pacer = RequestPacer(perSecond: 5, clock: clock)
     }
 
@@ -108,16 +114,19 @@ public actor SpotifyWebAPI {
         public var artistCount: Int
         /// Chi ha dato il permesso.
         public var userID: String?
+        /// Si leggono i brani di tutte le playlist, anche di quelle seguite (accesso dalla pagina di Spotify).
+        public var readsEveryPlaylist: Bool
 
-        public init(likedCount: Int, playlists: [PlaylistSummary], albumCount: Int, artistCount: Int, userID: String? = nil) {
+        public init(likedCount: Int, playlists: [PlaylistSummary], albumCount: Int, artistCount: Int, userID: String? = nil,
+                    readsEveryPlaylist: Bool = false) {
             self.likedCount = likedCount; self.playlists = playlists; self.albumCount = albumCount; self.artistCount = artistCount
-            self.userID = userID
+            self.userID = userID; self.readsEveryPlaylist = readsEveryPlaylist
         }
 
         /// Dal 2026 un'app in modalità sviluppo legge i brani solo delle playlist fatte dalla persona o a più mani:
-        /// di quelle seguite dà solo il nome. Per quelle serve l'export dei dati.
+        /// di quelle seguite dà solo il nome. Per quelle serve l'export dei dati. Con l'accesso dalla pagina si legge tutto.
         public func canReadTracks(of playlist: PlaylistSummary) -> Bool {
-            playlist.isCollaborative || playlist.ownerID == nil || playlist.ownerID == userID
+            readsEveryPlaylist || playlist.isCollaborative || playlist.ownerID == nil || playlist.ownerID == userID
         }
     }
 
@@ -127,7 +136,8 @@ public actor SpotifyWebAPI {
         let playlists = try await playlists()
         let albums = JSON.int(try await get(try url("/me/albums?limit=1&offset=0"))["total"]) ?? 0
         let artists = JSON.int(JSON.dict(try await get(try url("/me/following?type=artist&limit=1"))["artists"])?["total"]) ?? 0
-        return Overview(likedCount: liked, playlists: playlists, albumCount: albums, artistCount: artists, userID: me)
+        return Overview(likedCount: liked, playlists: playlists, albumCount: albums, artistCount: artists, userID: me,
+                        readsEveryPlaylist: readsEveryPlaylist)
     }
 
     /// Tutta la libreria. Un pezzo che non si legge diventa un avviso e non ferma gli altri; il permesso scaduto invece ferma tutto.

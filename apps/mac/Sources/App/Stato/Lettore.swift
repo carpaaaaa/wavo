@@ -822,6 +822,12 @@ final class Lettore {
         return motore!.account
     }
 
+    /// Il motore web, per chiedere al sito la libreria di chi ha fatto l'accesso (importazione).
+    var motoreWeb: WebEngine {
+        _ = accendi()
+        return motore!
+    }
+
     private func accendiFile() -> AudioEngine {
         if let motoreFile { return motoreFile }
         let nuovo = AudioEngine(settings: regolazioniFile?() ?? AudioSettings())

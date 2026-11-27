@@ -551,3 +551,16 @@ extension WebEngine: WebSearchTransport {
         return try await idle.searchJSON(query: query, params: params)
     }
 }
+
+/// Chi sa chiedere dentro la pagina del sito una pagina della libreria di chi ha fatto l'accesso.
+public protocol WebBrowseTransport: Sendable {
+    func browseJSON(browseID: String?, continuation: String?) async throws -> Data
+}
+
+extension WebEngine: WebBrowseTransport {
+    /// Come la ricerca: nella pagina della piastra che non sta suonando.
+    public func browseJSON(browseID: String?, continuation: String?) async throws -> Data {
+        let idle = decks.first { $0.state == .idle } ?? standby
+        return try await idle.browseJSON(browseID: browseID, continuation: continuation)
+    }
+}

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import PlayerImport
 import PlayerModels
 import PlayerWeb
 import WebKit
@@ -13,6 +14,8 @@ final class ImpostazioniVere: ServizioImpostazioni {
     /// Vero quando l'ultima anteprima è quella finta dei fogli di prova: allora anche l'importazione resta lì.
     private var provaInCorso = false
     private var finestraAccesso: NSWindow?
+    private var attesaAccesso: CheckedContinuation<Void, Error>?
+    private var chiusura: NSObjectProtocol?
 
     init(lettore: Lettore, importazione: any ServizioImpostazioni) {
         self.lettore = lettore
@@ -87,17 +90,42 @@ final class ImpostazioniVere: ServizioImpostazioni {
         return try await Importazione.importaNellApp(scelte: scelte, avanzamento: avanzamento)
     }
 
-    func collegaSpotify(clientID: String) async throws {
-        try await Importazione.collegaSpotifyNellApp(clientID: clientID)
+    func collega(musica: ServizioMusica) async throws {
+        switch musica {
+        case .spotify:
+            try await Importazione.collegaSpotifyNellApp()
+        case .youtube:
+            // lo stesso accesso del lettore: se c'è si legge subito, se no si entra nella pagina del sito
+            let trasporto = TrasportoYouTube(motore: lettore.motoreWeb)
+            if lettore.accountWeb.isSignedIn != true,
+               (try? await trasporto.browseJSON(browseID: "FEmusic_liked_playlists", continuation: nil)) == nil {
+                try await entraSuYouTube()
+            }
+            Importazione.imposta(youtube: YouTubeMusicWebLibrary(transport: trasporto))
+        case .apple:
+            Importazione.imposta(apple: try await LibreriaAppleMusic.collega())
+        }
     }
 
-    var spotifyCollegato: Bool { Importazione.comune.spotify != nil }
-
-    func collegaYouTube(clientID: String, segreto: String) async throws {
-        try await Importazione.collegaYouTubeNellApp(clientID: clientID, segreto: segreto)
+    func scollega(musica: ServizioMusica) async {
+        switch musica {
+        case .spotify:
+            await AccessoSpotify.comune.scollega()
+            Importazione.comune.spotify = nil
+            Importazione.diProva.spotify = nil
+        // l'accesso a YouTube resta al lettore (serve per Premium): qui si smette solo di leggere la libreria
+        case .youtube: Importazione.imposta(youtube: nil)
+        case .apple: Importazione.imposta(apple: nil)
+        }
     }
 
-    var youtubeCollegato: Bool { Importazione.comune.youtube != nil }
+    func collegato(_ musica: ServizioMusica) -> Bool {
+        switch musica {
+        case .spotify: Importazione.comune.spotify != nil
+        case .youtube: Importazione.comune.youtube != nil
+        case .apple: Importazione.comune.appleMusic != nil
+        }
+    }
 
     func risolvi(incerto id: String, con brano: Track?) async {
         if await Importazione.risolviNellApp(incerto: id, con: brano) { return }
@@ -106,6 +134,16 @@ final class ImpostazioniVere: ServizioImpostazioni {
 
     private static var bloccaPubblicita: Bool {
         UserDefaults.standard.object(forKey: "bloccaPubblicita") as? Bool ?? true
+    }
+
+    /// Apre la pagina d'accesso di YouTube e aspetta che la persona entri; chiudere la finestra ferma l'attesa.
+    private func entraSuYouTube() async throws {
+        let account = lettore.accountWeb
+        try await withCheckedThrowingContinuation { (attesa: CheckedContinuation<Void, Error>) in
+            attesaAccesso?.resume(throwing: CancellationError())
+            attesaAccesso = attesa
+            apriAccesso(account)
+        }
     }
 
     private func apriAccesso(_ account: WebAccount) {
@@ -119,12 +157,50 @@ final class ImpostazioniVere: ServizioImpostazioni {
         finestra.center()
         finestra.makeKeyAndOrderFront(nil)
         finestraAccesso = finestra
+        // chi chiude la finestra senza entrare ferma l'attesa dell'importazione
+        chiusura = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: finestra, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.finestraAccesso = nil
+                if let chiusura = self.chiusura { NotificationCenter.default.removeObserver(chiusura) }
+                self.chiusura = nil
+                self.attesaAccesso?.resume(throwing: CancellationError())
+                self.attesaAccesso = nil
+            }
+        }
         // a accesso fatto la finestra si chiude da sola
         account.onChange = { [weak self] dentro in
             guard dentro else { return }
             Task { @MainActor in
-                self?.finestraAccesso?.close()
-                self?.finestraAccesso = nil
+                guard let self else { return }
+                let attesa = self.attesaAccesso
+                self.attesaAccesso = nil
+                self.finestraAccesso?.close()
+                self.finestraAccesso = nil
+                attesa?.resume()
+            }
+        }
+    }
+}
+
+/// Le pagine della libreria chieste dentro la pagina di YouTube Music del lettore. Subito dopo l'accesso le piastre
+/// si ricaricano: un rifiuto in quel momento si riprova due volte prima di dire che l'accesso manca.
+struct TrasportoYouTube: YouTubeMusicBrowsing {
+    let motore: WebEngine
+
+    func browseJSON(browseID: String?, continuation: String?) async throws -> Data {
+        var giri = 0
+        while true {
+            do {
+                return try await motore.browseJSON(browseID: browseID, continuation: continuation)
+            } catch WebSearchError.http(let stato) where stato == 401 || stato == 403 {
+                giri += 1
+                if giri > 2 { throw ImportError.unauthorized }
+                try await Task.sleep(for: .seconds(1.5))
+            } catch WebSearchError.http(404) {
+                throw ImportError.notFound
+            } catch WebSearchError.blocked {
+                throw Avviso("YouTube Music refused the request. Open the web player once, then try again.")
             }
         }
     }

@@ -96,6 +96,7 @@ targets:
         LSApplicationCategoryType: public.app-category.music
         ATSApplicationFontsPath: Fonts
         # Per l'equalizzatore sull'audio del lettore web: l'app ascolta solo il proprio audio, mai quello delle altre app.
+        NSAppleMusicUsageDescription: Wavo reads the playlists in your Apple Music library so you can bring them here. It never changes your library.
         NSAudioCaptureUsageDescription: The app listens to its own audio so the equalizer can shape songs from the web player. It never records other apps.
         CFBundleURLTypes:
           - CFBundleURLName: $(APP_ID)

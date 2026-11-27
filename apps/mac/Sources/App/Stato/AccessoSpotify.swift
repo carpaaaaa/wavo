@@ -1,152 +1,329 @@
 import AppKit
 import Foundation
-import Network
 import PlayerImport
+import PlayerWeb
+import WebKit
 
-/// L'accesso a Spotify per l'importazione, con l'app che la persona ha registrato lei (il suo client ID): PKCE, senza
-/// segreti nell'app. Si apre la pagina di consenso nel browser predefinito e il ritorno arriva su
-/// `http://127.0.0.1:<porta>/callback`: Spotify accetta una porta qualsiasi sull'indirizzo di loopback, registrato
-/// senza porta (`http://127.0.0.1/callback`). Solo lettura; il permesso resta in memoria finché l'app è aperta.
-enum AccessoSpotify {
-    /// Dove si registra l'app su Spotify, e l'indirizzo di ritorno da scrivere lì.
-    static let pannello = URL(string: "https://developer.spotify.com/dashboard")!
-    static let ritornoDaRegistrare = "http://127.0.0.1/callback"
+/// L'accesso a Spotify per l'importazione, nella pagina vera di Spotify dentro l'app.
+///
+/// La persona entra su accounts.spotify.com come farebbe nel browser (password, Google, Apple: decide lei, e lì non
+/// gira nessuno script nostro). Tornata sul lettore web (open.spotify.com), uno script che vive solo su quella pagina
+/// guarda le richieste che il lettore fa da sé per mostrare la Libreria e le playlist, e ne impara la forma
+/// (operazione, intestazioni). L'app poi chiede, sempre dalla pagina e con il permesso del lettore, le stesse cose
+/// con altre pagine e altri scostamenti: playlist (anche quelle seguite), brani piaciuti, album, artisti.
+///
+/// Le API pubbliche non si usano: rifiutano il permesso del lettore («troppe richieste», provato il 27 nov 2026), e
+/// le app registrate dal 2026 accettano al massimo 5 persone. Questa strada va contro i termini di Spotify come il
+/// lettore di YouTube va contro quelli di YouTube, e può smettere di funzionare se Spotify cambia il sito: allora
+/// resta l'export dei dati. L'accesso resta nel deposito della vista: la seconda volta non si vede la finestra.
+@MainActor
+final class AccessoSpotify: NSObject {
+    static let comune = AccessoSpotify()
 
-    static func collega(clientID: String, identita: PlayerImport.ClientIdentity) async throws -> SpotifyWebAPI {
-        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard id.count == 32, id.allSatisfy(\.isHexDigit) else {
-            throw Avviso("That doesn't look like a Spotify client ID. It's the 32 characters under Basic information in your app.")
-        }
-        let ricevitore = try RitornoLocale()
-        let porta = try await ricevitore.avvia()
-        let auth = SpotifyAuth(clientID: id, redirectURI: "http://127.0.0.1:\(porta)/callback")
-        guard let richiesta = auth.makeRequest() else { throw Avviso("The Spotify sign-in page couldn't be opened.") }
-        NSWorkspace.shared.open(richiesta.url)
-        let ritorno: URL
-        do {
-            ritorno = try await ricevitore.aspetta(secondi: 300)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw Avviso("Spotify didn't answer. Try connecting again.")
-        }
-        let http = URLSessionHTTPClient()
-        do {
-            let codice = try auth.code(fromCallback: ritorno, expectedState: richiesta.state)
-            let permesso = try await auth.exchange(code: codice, verifier: richiesta.verifier, http: http, identity: identita)
-            let sessione = SpotifySession(auth: auth, token: permesso, http: http, identity: identita)
-            return SpotifyWebAPI(http: http, identity: identita, tokens: sessione)
-        } catch ImportError.oauth(let motivo) {
-            if motivo.contains("INVALID_CLIENT") || motivo.contains("invalid_client") || motivo.contains("redirect") {
-                throw Avviso("Spotify refused the app. Check the client ID and that \(ritornoDaRegistrare) is among its redirect URIs.")
+    /// Il deposito della pagina di Spotify, separato da quello di YouTube.
+    static let deposito = UUID(uuidString: "2F7C1E0A-5B3D-4C8E-9A61-7D4B2E9F0C53")!
+    static let sito = "https://open.spotify.com"
+    static let ingresso = URL(string: "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")!
+
+    /// Una richiesta del lettore vista passare: dove va, con quali intestazioni, con quale corpo.
+    private struct Modello {
+        var indirizzo: String
+        var intestazioni: [String: String]
+        var corpo: [String: Any]
+    }
+
+    private var vista: WKWebView?
+    /// La finestra che si vede, solo mentre si entra.
+    private var finestra: NSWindow?
+    /// La finestra che non si vede mai: ospita la vista quando non serve mostrarla (WebKit tratta meglio una vista
+    /// che sta in una finestra).
+    private var ospite: NSWindow?
+    private var modelli: [String: Modello] = [:]
+    private var dentro = false
+    /// Chi aspetta qualcosa dalla pagina: l'accesso (`""`) o una richiesta da imparare (il suo nome).
+    private var attese: [UUID: (cosa: String, attesa: CheckedContinuation<Void, Error>)] = [:]
+
+    /// Vero se in questa sessione dell'app l'accesso è fatto.
+    var collegato: Bool { dentro }
+
+    // MARK: Collegare
+
+    /// Entra (o ritrova l'accesso della volta prima) e torna la libreria di Spotify letta dalla pagina.
+    func collega() async throws -> SpotifyWebLibrary {
+        let vista = vistaPronta()
+        if !dentro {
+            // con l'accesso già fatto basta aprire il lettore senza finestra: in un paio di secondi si sa
+            vista.load(URLRequest(url: URL(string: Self.sito + "/")!))
+            if (try? await aspetta("", secondi: 10)) == nil {
+                mostra(vista)
+                vista.load(URLRequest(url: Self.ingresso))
+                try await aspetta("", secondi: 600)
             }
-            throw Avviso(motivo == "access was not granted" ? "Access wasn't granted on Spotify." : "Spotify sign-in failed: \(motivo).")
+            chiudiFinestra()
         }
+        return SpotifyWebLibrary(transport: TrasportoSpotify())
+    }
+
+    /// Esce da Spotify dentro l'app: cancella il deposito della pagina.
+    func scollega() async {
+        dentro = false
+        modelli = [:]
+        chiudiFinestra()
+        vista?.stopLoading()
+        ospite?.contentView = nil
+        ospite?.close()
+        ospite = nil
+        vista = nil
+        let deposito = WKWebsiteDataStore(forIdentifier: Self.deposito)
+        await deposito.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
+
+    // MARK: Richieste
+
+    /// Rifà dalla pagina una richiesta del lettore, con le variabili cambiate. Se non la si è ancora vista, si apre la
+    /// pagina del lettore che la fa (`insegna`) e la si aspetta.
+    func richiesta(_ operazione: String, cambi: String, insegna: String?) async throws -> Data {
+        var rifatta = false
+        while true {
+            if modelli[operazione] == nil {
+                guard let insegna else { throw ImportError.shapeChanged("the Spotify page never asked for \(operazione)") }
+                vistaPronta().load(URLRequest(url: URL(string: Self.sito + insegna)!))
+                do { try await aspetta(operazione, secondi: 25) } catch {
+                    throw ImportError.shapeChanged("the Spotify page didn't ask for \(operazione)")
+                }
+            }
+            guard let modello = modelli[operazione], let vista else { throw ImportError.unauthorized }
+            var corpo = modello.corpo
+            var variabili = (corpo["variables"] as? [String: Any]) ?? [:]
+            let nuove = (try? JSONSerialization.jsonObject(with: Data(cambi.utf8))) as? [String: Any] ?? [:]
+            // si cambiano solo le variabili che il lettore usa già, più quelle che dicono cosa e quale pagina
+            for (chiave, valore) in nuove where ["uri", "offset", "limit"].contains(chiave) || variabili[chiave] != nil {
+                variabili[chiave] = valore
+            }
+            corpo["variables"] = variabili
+            guard let datiCorpo = try? JSONSerialization.data(withJSONObject: corpo) else { throw ImportError.shapeChanged("bad request") }
+            let risposta = try? await vista.callAsyncJavaScript(Self.rifai, arguments: [
+                "url": modello.indirizzo, "headers": modello.intestazioni, "body": String(decoding: datiCorpo, as: UTF8.self),
+            ], in: nil, contentWorld: .page)
+            guard let testo = risposta as? String, let dati = testo.data(using: .utf8),
+                  let oggetto = try? JSONSerialization.jsonObject(with: dati) as? [String: Any] else {
+                throw ImportError.shapeChanged("the Spotify page didn't answer")
+            }
+            let stato = oggetto["status"] as? Int ?? 0
+            switch stato {
+            case 200..<300:
+                return Data((oggetto["body"] as? String ?? "").utf8)
+            case 401, 403:
+                // il permesso del lettore è scaduto: si ricarica la pagina per prenderne uno nuovo, una volta
+                guard !rifatta else { dentro = false; throw ImportError.unauthorized }
+                rifatta = true
+                modelli = [:]
+            case 429:
+                throw ImportError.rateLimited(retryAfter: nil)
+            default:
+                throw ImportError.http(status: stato, url: modello.indirizzo)
+            }
+        }
+    }
+
+    // MARK: Vista e finestre
+
+    private func vistaPronta() -> WKWebView {
+        if let vista { return vista }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.deposito)
+        config.applicationNameForUserAgent = WebIdentity.applicationName
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        let controller = config.userContentController
+        controller.addUserScript(WKUserScript(source: Self.copione, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        controller.add(Messaggero(self), contentWorld: .page, name: Self.canale)
+        let nuova = WKWebView(frame: CGRect(x: 0, y: 0, width: 520, height: 700), configuration: config)
+        nuova.uiDelegate = self
+        vista = nuova
+        ospita(nuova)
+        return nuova
+    }
+
+    private func ospita(_ vista: WKWebView) {
+        let cornice = NSRect(x: -32000, y: -32000, width: 1100, height: 800)
+        let casa = ospite ?? NSWindow(contentRect: cornice, styleMask: [.borderless], backing: .buffered, defer: true)
+        casa.alphaValue = 0
+        casa.ignoresMouseEvents = true
+        casa.hasShadow = false
+        casa.isReleasedWhenClosed = false
+        casa.isExcludedFromWindowsMenu = true
+        casa.collectionBehavior = [.stationary, .ignoresCycle, .canJoinAllSpaces]
+        casa.contentView = vista
+        casa.setFrameOrigin(cornice.origin)
+        casa.orderBack(nil)
+        ospite = casa
+    }
+
+    private func mostra(_ vista: WKWebView) {
+        if let finestra { finestra.makeKeyAndOrderFront(nil); return }
+        ospite?.contentView = nil
+        let nuova = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 700),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        nuova.title = "Sign in to Spotify"
+        nuova.contentView = vista
+        nuova.isReleasedWhenClosed = false
+        nuova.delegate = self
+        nuova.center()
+        nuova.makeKeyAndOrderFront(nil)
+        finestra = nuova
+    }
+
+    private func chiudiFinestra() {
+        guard let finestra else { return }
+        finestra.delegate = nil
+        finestra.contentView = nil
+        finestra.close()
+        self.finestra = nil
+        // la vista torna nella finestra che non si vede: serve per le richieste dell'importazione
+        if let vista { ospita(vista) }
+    }
+
+    // MARK: Attese
+
+    private func aspetta(_ cosa: String, secondi: Double) async throws {
+        if cosa.isEmpty ? dentro : modelli[cosa] != nil { return }
+        let numero = UUID()
+        try await withCheckedThrowingContinuation { (attesa: CheckedContinuation<Void, Error>) in
+            attese[numero] = (cosa, attesa)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(secondi))
+                self?.attese.removeValue(forKey: numero)?.attesa.resume(throwing: CancellationError())
+            }
+        }
+    }
+
+    private func sveglia(_ cosa: String) {
+        for (numero, voce) in attese where voce.cosa == cosa {
+            attese.removeValue(forKey: numero)
+            voce.attesa.resume()
+        }
+    }
+
+    private func annullaTutto() {
+        let pronte = attese.values
+        attese.removeAll()
+        pronte.forEach { $0.attesa.resume(throwing: CancellationError()) }
+    }
+
+    fileprivate func ricevuto(_ corpo: Any) {
+        guard let testo = corpo as? String, let dati = testo.data(using: .utf8),
+              let messaggio = try? JSONSerialization.jsonObject(with: dati) as? [String: Any] else { return }
+        if let operazione = messaggio["operation"] as? String, let indirizzo = messaggio["url"] as? String,
+           indirizzo.hasPrefix("https://"), URL(string: indirizzo)?.host?.hasSuffix(".spotify.com") == true,
+           let intestazioni = messaggio["headers"] as? [String: String], let corpo = messaggio["body"] as? [String: Any] {
+            let modello = Modello(indirizzo: indirizzo, intestazioni: intestazioni, corpo: corpo)
+            modelli[operazione] = modello
+            sveglia(operazione)
+            // se Spotify cambia il numero della versione («libraryV4»), la richiesta vale lo stesso
+            for (nome, prefisso) in [("libraryV3", "library"), ("fetchLibraryTracks", "fetchLibraryTracks")]
+            where operazione != nome && operazione.hasPrefix(prefisso) && !operazione.contains("Folder") && modelli[nome] == nil {
+                modelli[nome] = modello
+                sveglia(nome)
+            }
+        }
+        // anche il lettore senza accesso fa richieste (con un permesso anonimo): l'accesso c'è solo se nel deposito
+        // c'è la sessione di Spotify, il cookie `sp_dc` che il sito mette dopo l'accesso (se ne guarda solo il nome)
+        guard !dentro else { return }
+        Task { @MainActor in
+            guard !self.dentro, await self.haAccesso() else { return }
+            self.dentro = true
+            self.sveglia("")
+        }
+    }
+
+    private func haAccesso() async -> Bool {
+        guard let vista else { return false }
+        let biscotti = await vista.configuration.websiteDataStore.httpCookieStore.allCookies()
+        return biscotti.contains { $0.name == "sp_dc" && $0.domain.hasSuffix("spotify.com") }
+    }
+
+    // MARK: Gli script
+
+    static let canale = "wavoSpotify"
+
+    /// Gira solo su open.spotify.com (mai sulle pagine d'accesso): per ogni richiesta che il lettore fa da sé alla
+    /// sua porta delle domande (`pathfinder`) passa all'app il nome dell'operazione, l'indirizzo, le intestazioni e
+    /// il corpo. Non cambia le richieste e non ne fa di sue.
+    static let copione = """
+    (function () {
+      'use strict';
+      if (location.hostname !== 'open.spotify.com' || window.__wavoSpotify) return;
+      window.__wavoSpotify = true;
+      function plain(h) {
+        var o = {};
+        try {
+          if (!h) return o;
+          if (typeof Headers !== 'undefined' && h instanceof Headers) { h.forEach(function (v, k) { o[k.toLowerCase()] = String(v); }); return o; }
+          if (Array.isArray(h)) { h.forEach(function (p) { o[String(p[0]).toLowerCase()] = String(p[1]); }); return o; }
+          Object.keys(h).forEach(function (k) { o[k.toLowerCase()] = String(h[k]); });
+        } catch (e) {}
+        return o;
+      }
+      var originalFetch = window.fetch;
+      window.fetch = function (input, init) {
+        try {
+          var url = typeof input === 'string' ? input : (input && input.url) || '';
+          var body = init && typeof init.body === 'string' ? init.body : null;
+          if (/\\/pathfinder\\//.test(url) && body) {
+            var parsed = JSON.parse(body);
+            var headers = Object.assign({}, plain(input && input.headers), plain(init && init.headers));
+            if (parsed && parsed.operationName && headers.authorization) {
+              window.webkit.messageHandlers.\(canale).postMessage(JSON.stringify({ operation: parsed.operationName, url: url, headers: headers, body: parsed }));
+            }
+          }
+        } catch (e) {}
+        return originalFetch.apply(this, arguments);
+      };
+    })();
+    """
+
+    /// Rifà una richiesta dalla pagina, con le intestazioni del lettore. Torna lo stato e il testo.
+    static let rifai = """
+    try {
+      var r = await fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'include' });
+      return JSON.stringify({ status: r.status, body: await r.text() });
+    } catch (e) { return JSON.stringify({ status: 0, error: String(e) }); }
+    """
+}
+
+extension AccessoSpotify: WKUIDelegate, NSWindowDelegate {
+    /// «Continua con Google/Apple» aprono una finestra nuova: la si apre nella stessa vista.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
+        return nil
+    }
+
+    /// Chi chiude la finestra senza entrare ferma l'attesa.
+    func windowWillClose(_ notification: Notification) {
+        finestra?.contentView = nil
+        finestra = nil
+        if let vista { ospita(vista) }
+        annullaTutto()
     }
 }
 
-/// Un ascolto di una volta sola su 127.0.0.1: prende il primo `GET` sul percorso del ritorno (con `code` o `error`)
-/// e lo restituisce intero.
-final class RitornoLocale: @unchecked Sendable {
-    private let ascolto: NWListener
-    private let coda = DispatchQueue(label: "wavo.spotify.ritorno")
-    private let lucchetto = NSLock()
-    private var pronto: CheckedContinuation<UInt16, Error>?
-    private var attesa: CheckedContinuation<URL, Error>?
-    private var esito: Result<URL, Error>?
-    private let percorso: String
-    private let titoloPagina: String
-
-    init(percorso: String = "/callback", servizio: String = "Spotify") throws {
-        self.percorso = percorso
-        titoloPagina = servizio
-        let parametri = NWParameters.tcp
-        parametri.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        ascolto = try NWListener(using: parametri)
+/// Le richieste della libreria passano dalla pagina di Spotify dentro l'app.
+struct TrasportoSpotify: SpotifyWebQuerying {
+    func query(operation: String, patch: String, teach: String?) async throws -> Data {
+        try await AccessoSpotify.comune.richiesta(operation, cambi: patch, insegna: teach)
     }
+}
 
-    deinit { ascolto.cancel() }
+/// Tiene il collegamento con lo script senza trattenere chi lo riceve.
+private final class Messaggero: NSObject, WKScriptMessageHandler {
+    weak var destinatario: AccessoSpotify?
+    init(_ destinatario: AccessoSpotify) { self.destinatario = destinatario }
 
-    func avvia() async throws -> UInt16 {
-        try await withCheckedThrowingContinuation { (continuazione: CheckedContinuation<UInt16, Error>) in
-            lucchetto.withLock { pronto = continuazione }
-            ascolto.stateUpdateHandler = { [weak self] stato in
-                guard let self else { return }
-                switch stato {
-                case .ready:
-                    let porta = self.ascolto.port?.rawValue ?? 0
-                    self.lucchetto.withLock { () -> CheckedContinuation<UInt16, Error>? in defer { self.pronto = nil }; return self.pronto }?
-                        .resume(returning: porta)
-                case .failed(let errore):
-                    self.lucchetto.withLock { () -> CheckedContinuation<UInt16, Error>? in defer { self.pronto = nil }; return self.pronto }?
-                        .resume(throwing: errore)
-                    self.chiudi(.failure(errore))
-                default: break
-                }
-            }
-            ascolto.newConnectionHandler = { [weak self] connessione in self?.accetta(connessione) }
-            ascolto.start(queue: coda)
-        }
-    }
-
-    func aspetta(secondi: TimeInterval) async throws -> URL {
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuazione: CheckedContinuation<URL, Error>) in
-                let gia: Result<URL, Error>? = lucchetto.withLock {
-                    if let esito { return esito }
-                    attesa = continuazione
-                    return nil
-                }
-                if let gia { continuazione.resume(with: gia); return }
-                coda.asyncAfter(deadline: .now() + secondi) { [weak self] in self?.chiudi(.failure(URLError(.timedOut))) }
-            }
-        } onCancel: { [weak self] in
-            self?.chiudi(.failure(CancellationError()))
-        }
-    }
-
-    private func accetta(_ connessione: NWConnection) {
-        connessione.start(queue: coda)
-        connessione.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] dati, _, _, _ in
-            guard let self else { connessione.cancel(); return }
-            let richiesta = dati.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            let indirizzo = Self.indirizzo(richiesta, percorso: self.percorso)
-            let corpo = indirizzo == nil ? "Not found" : Self.pagina(self.titoloPagina)
-            let byte = Data(corpo.utf8)
-            let testa = "HTTP/1.1 \(indirizzo == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: text/html; charset=utf-8\r\n"
-                + "Content-Length: \(byte.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
-            connessione.send(content: Data(testa.utf8) + byte, completion: .contentProcessed { _ in connessione.cancel() })
-            if let indirizzo { self.chiudi(.success(indirizzo)) }
-        }
-    }
-
-    /// `GET /callback?code=… HTTP/1.1` diventa l'indirizzo intero; tutto il resto (la favicon) è nullo.
-    static func indirizzo(_ richiesta: String, percorso: String = "/callback") -> URL? {
-        let prima = richiesta.split(separator: "\r\n", maxSplits: 1).first.map(String.init) ?? ""
-        let parti = prima.split(separator: " ")
-        guard parti.count >= 2, parti[0] == "GET", let url = URL(string: "http://127.0.0.1" + parti[1]),
-              (url.path.isEmpty ? "/" : url.path) == percorso else { return nil }
-        let voci = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard voci.contains(where: { $0.name == "code" || $0.name == "error" }) else { return nil }
-        return url
-    }
-
-    private static func pagina(_ servizio: String) -> String { """
-    <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>\(servizio) connected</title>\
-    <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\
-    'Segoe UI',Roboto,Helvetica,Arial,sans-serif}main{max-width:360px;padding:32px 24px;text-align:center}h1{font-size:22px;margin:0 0 8px}\
-    p{font-size:15px;margin:0;opacity:.75}</style></head><body><main><h1>You can go back</h1><p>Return to the app to choose what to import. \
-    You can close this tab.</p></main></body></html>
-    """ }
-
-    private func chiudi(_ risultato: Result<URL, Error>) {
-        let continuazione = lucchetto.withLock { () -> CheckedContinuation<URL, Error>? in
-            guard esito == nil else { return nil }
-            esito = risultato
-            defer { attesa = nil }
-            return attesa
-        }
-        continuazione?.resume(with: risultato)
-        coda.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.ascolto.cancel() }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        // solo dalla pagina del lettore, cornice principale
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.host == "open.spotify.com" else { return }
+        let corpo = message.body
+        MainActor.assumeIsolated { destinatario?.ricevuto(corpo) }
     }
 }

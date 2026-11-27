@@ -143,6 +143,14 @@ public protocol SpotifyTokenSource: Sendable {
     func accessToken(forceRefresh: Bool) async throws -> String
 }
 
+/// Un permesso preso da una sessione aperta altrove (la pagina del servizio dentro l'app, con l'accesso fatto lì):
+/// chi lo passa sa anche rinnovarlo, quando `forceRefresh` lo chiede dopo un rifiuto.
+public struct SessionToken: SpotifyTokenSource {
+    private let provide: @Sendable (Bool) async throws -> String
+    public init(_ provide: @escaping @Sendable (_ forceRefresh: Bool) async throws -> String) { self.provide = provide }
+    public func accessToken(forceRefresh: Bool) async throws -> String { try await provide(forceRefresh) }
+}
+
 /// Tiene il permesso, lo rinnova alla scadenza e avvisa quando cambia, così l'app lo può conservare al sicuro.
 public actor SpotifySession: SpotifyTokenSource {
     private let auth: SpotifyAuth

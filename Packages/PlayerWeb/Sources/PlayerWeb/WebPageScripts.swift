@@ -93,7 +93,34 @@ enum WebPageScripts {
       return JSON.stringify({ status: r.status, body: text });
     } catch (e) { return JSON.stringify({ status: 0, error: String(e) }); }
     """
+    /// Una pagina della libreria di chi ha fatto l'accesso (le playlist, i brani di una playlist, «Liked music»),
+    /// chiesta dalla pagina come la chiede il sito: stessa porta, stessa configurazione, stessi cookie, e la firma
+    /// `SAPISIDHASH` che il sito mette alle sue richieste fatte con l'accesso. Solo lettura.
+    static let browse = """
+    if (typeof ytcfg === 'undefined' || !ytcfg.get('INNERTUBE_CONTEXT')) return JSON.stringify({ status: 0, error: 'not-ready' });
+    if (!ytcfg.get('LOGGED_IN')) return JSON.stringify({ status: 401, error: 'signed-out' });
+    var body = { context: ytcfg.get('INNERTUBE_CONTEXT') };
+    if (browseId) body.browseId = browseId;
+    if (continuation) body.continuation = continuation;
+    var headers = { 'content-type': 'application/json', 'x-origin': location.origin,
+      'x-goog-authuser': String(ytcfg.get('SESSION_INDEX') || 0) };
+    try {
+      var match = document.cookie.match(/(?:^|;\\s*)SAPISID=([^;]+)/) || document.cookie.match(/(?:^|;\\s*)__Secure-3PAPISID=([^;]+)/);
+      if (match) {
+        var stamp = Math.floor(Date.now() / 1000);
+        var bytes = new TextEncoder().encode(stamp + ' ' + match[1] + ' ' + location.origin);
+        var digest = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes));
+        var hex = Array.prototype.map.call(digest, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        headers.authorization = 'SAPISIDHASH ' + stamp + '_' + hex;
+      }
+      var r = await fetch('/youtubei/v1/browse?prettyPrint=false', { method: 'POST', credentials: 'include',
+        headers: headers, body: JSON.stringify(body) });
+      var text = await r.text();
+      return JSON.stringify({ status: r.status, body: text });
+    } catch (e) { return JSON.stringify({ status: 0, error: String(e) }); }
+    """
 }
+
 
 /// Quello che `WebPageScripts.info` racconta.
 struct WebPageInfo: Decodable, Sendable, Equatable {

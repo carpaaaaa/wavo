@@ -172,6 +172,10 @@ public enum ImportOrigin {
     public static let appleLibrary = "apple.library"
     public static let youtubeTakeout = "youtube.takeout"
     public static let youtubeAPI = "youtube.api"
+    /// La libreria di YouTube Music letta dalla pagina del sito, con l'accesso del lettore.
+    public static let youtubeWeb = "youtube.web"
+    /// La libreria di Apple Music sul Mac, col permesso di sistema.
+    public static let appleMusicLibrary = "apple.musickit"
     public static let table = "file.csv"
     public static let m3u = "file.m3u"
     public static let text = "file.text"
