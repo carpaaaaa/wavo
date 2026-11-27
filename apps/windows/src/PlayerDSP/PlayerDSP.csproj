@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerDSP</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Le curve dell'equalizzatore: il file condiviso di spec, collegato e non copiato, così la fonte resta una. -->
+    <EmbeddedResource Include="../../../../spec/eq-presets.json" Link="Resources/eq-presets.json" LogicalName="PlayerDSP.eq-presets.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PlayerDSP.Tests" />
+  </ItemGroup>
+</Project>

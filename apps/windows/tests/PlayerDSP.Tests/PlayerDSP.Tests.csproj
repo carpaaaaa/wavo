@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerDSP.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerDSP/PlayerDSP.csproj" />
+    <!-- Solo per le regole JSON comuni (Json.Options) nella prova delle impostazioni salvate. -->
+    <ProjectReference Include="../../src/PlayerModels/PlayerModels.csproj" />
+  </ItemGroup>
+</Project>
