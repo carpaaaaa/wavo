@@ -19,6 +19,10 @@ public sealed class TapeRing
     private readonly float[] storage;   // un canale dopo l'altro
     private readonly LatestValue<Head> head;
     private long written;               // solo chi scrive
+    // Fin dove chi scrive sta per arrivare, pubblicato PRIMA di toccare i campioni. La testa può arrivare in ritardo
+    // (TryPublish rinuncia se il lucchetto di riserva è occupato), la prenotazione no: chi legge controlla questa per
+    // sapere se il tratto copiato è stato sovrascritto. Senza, su ARM una fotografia poteva uscire spezzata.
+    private long reserved;
     private Head seen;                  // solo chi legge
 
     /// <summary><paramref name="minimumFrames"/> viene arrotondato alla potenza di due successiva.</summary>
@@ -41,6 +45,8 @@ public sealed class TapeRing
         if (frames <= 0) return;
         // Se arriva più di un giro intero, conta solo la fine.
         var skip = Math.Max(0, frames - Capacity);
+        // barriera piena: chi legge vede la prenotazione prima di qualunque campione nuovo
+        Interlocked.Exchange(ref reserved, written + frames);
         var w = (int)((written + skip) & mask);
         var index = skip * stride;
         var stereo = !right.IsEmpty;
@@ -83,8 +89,7 @@ public sealed class TapeRing
         var start = end - frames;
         if (start < 0 || h.Written - start > Capacity - 64) return false;
         Copy(start, frames, left, right);
-        var after = LatestHead();
-        return after.Written - start <= Capacity;
+        return Untouched(start);
     }
 
     /// <summary>Copia gli ultimi <paramref name="frames"/> campioni scritti, qualunque posizione abbiano. Rende la posizione finale.</summary>
@@ -94,8 +99,15 @@ public sealed class TapeRing
         var start = h.Written - frames;
         if (start < 0 || frames > Capacity - 64) return null;
         Copy(start, frames, left, right);
-        var after = LatestHead();
-        return after.Written - start <= Capacity ? h.EndPosition : null;
+        return Untouched(start) ? h.EndPosition : null;
+    }
+
+    /// <summary>Vero se nessuna scrittura, finita o in corso, è arrivata a coprire il tratto che parte da <paramref name="start"/>.</summary>
+    private bool Untouched(long start)
+    {
+        // le letture dei campioni non devono scivolare dopo il controllo (ARM riordina le letture)
+        Interlocked.MemoryBarrier();
+        return Volatile.Read(ref reserved) - start <= Capacity;
     }
 
     private void Copy(long start, int frames, Span<float> left, Span<float> right)
