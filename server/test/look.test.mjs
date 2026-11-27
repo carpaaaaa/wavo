@@ -35,6 +35,12 @@ test('theme: da 1 a 3 colori e un angolo; si vede nelle due viste; null lo togli
   assert.deepEqual((await patch(anna, { theme: { colors: ['#000000'] } })).body.user.theme, { colors: ['#000000'], angle: 135 });
   assert.equal((await patch(anna, { theme: { colors: ['#000000', '#111111', '#222222'], angle: 0 } })).body.user.theme.angle, 0);
   assert.equal((await patch(anna, { theme: { colors: ['#000000'], angle: 360 } })).body.user.theme.angle, 360);
+  // Il carattere del nome è facoltativo; senza, il tema non lo porta.
+  assert.deepEqual((await patch(anna, { theme: { colors: ['#000000', '#111111'], angle: 90, font: 'serif' } })).body.user.theme, { colors: ['#000000', '#111111'], angle: 90, font: 'serif' });
+  for (const font of ['jakarta', 'grotesk', 'serif', 'wide']) assert.equal((await patch(anna, { theme: { colors: ['#000000'], font } })).body.user.theme.font, font);
+  assert.equal((await patch(anna, { theme: { colors: ['#000000'], font: 'comic' } })).body.error, 'invalid_theme');
+  assert.equal((await patch(anna, { theme: { colors: ['#000000'], font: 3 } })).body.error, 'invalid_theme');
+  assert.equal((await patch(anna, { theme: { colors: ['#000000'], angle: 360 } })).body.user.theme.font, undefined);
 
   for (const bad of [
     { colors: [] }, { colors: ['#000000', '#111111', '#222222', '#333333'] }, { colors: ['rosso'] }, { colors: ['#12345'] }, { colors: '#000000' },
@@ -71,8 +77,8 @@ test('card, name_effect, avatar_ring, location: validati uno per uno, tolti con 
   assert.deepEqual((await patch(anna, { card: { opacity: 0.2, blur: 40 } })).body.user.card, { opacity: 0.2, blur: 40 });
   assert.deepEqual((await patch(anna, { card: { opacity: 1, blur: 0 } })).body.user.card, { opacity: 1, blur: 0 });
   assert.deepEqual((await patch(anna, { card: {} })).body.user.card, { opacity: 1, blur: 0 });
-  for (const effect of ['none', 'glow', 'gradient', 'shimmer', 'typewriter']) assert.equal((await patch(anna, { name_effect: effect })).body.user.name_effect, effect);
-  for (const style of ['none', 'solid', 'glow']) assert.equal((await patch(anna, { avatar_ring: { color: '#123456', style } })).body.user.avatar_ring.style, style);
+  for (const effect of ['none', 'glow', 'gradient', 'shimmer', 'typewriter', 'tint', 'wave', 'offset']) assert.equal((await patch(anna, { name_effect: effect })).body.user.name_effect, effect);
+  for (const style of ['none', 'solid', 'glow', 'double']) assert.equal((await patch(anna, { avatar_ring: { color: '#123456', style } })).body.user.avatar_ring.style, style);
   assert.equal((await patch(anna, { location: 'x'.repeat(40) })).status, 200);
 
   const cases = [
@@ -110,6 +116,31 @@ test('anthem: la canzone del profilo è un’istantanea di brano, con le stesse 
   }
   assert.equal((await patch(anna, { anthem: track(1, { note: 'x'.repeat(2100) }) })).body.error, 'snapshot_too_large');
   assert.equal((await patch(anna, { anthem: null })).body.user.anthem, null);
+  assert.deepEqual((await patch(anna, { anthem: song })).body.user.anthems, [song], 'un brano solo è anche un elenco di uno');
+});
+
+test('anthems: fino a 3 canzoni del profilo, anthem resta la prima', async () => {
+  const anna = await w.account('canzoni');
+  const bruno = await w.account('ascolta');
+  const tre = [track(11), track(12), track(13)];
+  const res = await patch(anna, { anthems: tre });
+  assert.equal(res.status, 200, res.text);
+  assert.deepEqual(res.body.user.anthems, tre);
+  assert.deepEqual(res.body.user.anthem, tre[0]);
+  assert.deepEqual((await seenBy(bruno, anna)).anthems, tre);
+  assert.deepEqual((await patch(anna, { anthems: [tre[2]] })).body.user.anthems, [tre[2]]);
+  for (const [bad, error] of [[[track(1), track(2), track(3), track(4)], 'invalid_anthems'], ['no', 'invalid_anthems'], [[{ key: 'x' }], 'invalid_anthem']]) {
+    const refused = await patch(anna, { anthems: bad });
+    assert.equal(refused.status, 400, JSON.stringify(bad));
+    assert.equal(refused.body.error, error);
+  }
+  assert.deepEqual((await me(anna)).user.anthems, [tre[2]], 'un rifiuto non cambia niente');
+  // anthem da solo, come le app di prima: sostituisce l'elenco con un brano
+  assert.deepEqual((await patch(anna, { anthem: tre[0] })).body.user.anthems, [tre[0]]);
+  for (const vuoto of [[], null]) {
+    const tolto = (await patch(anna, { anthems: vuoto })).body.user;
+    assert.deepEqual([tolto.anthem, tolto.anthems], [null, []]);
+  }
 });
 
 test('links: fino a 6, col tipo da un elenco fisso, solo https', async () => {

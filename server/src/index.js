@@ -14,12 +14,16 @@ import * as friends from './friends.js';
 import * as presence from './presence.js';
 import * as library from './library.js';
 import * as playlists from './playlists.js';
+import * as discover from './discover.js';
 import * as jams from './jams.js';
 import * as notifications from './notifications.js';
 import * as stats from './stats.js';
 import * as seasons from './seasons.js';
 import * as admin from './admin.js';
 import * as discord from './discord.js';
+import * as google from './google.js';
+import * as pages from './pages.js';
+import { useMediaBase } from './users.js';
 import * as support from './support.js';
 
 export { JamRoom } from './room.js';
@@ -64,8 +68,14 @@ async function route(request, env, execCtx) {
   const parts = url.pathname.split('/').filter(Boolean).map(decodeSegment);
   const method = request.method;
   // now: l'istante della richiesta (src/clock.js), da cui si calcolano giorni, stagioni e tempo di ascolto.
+  useMediaBase(env.MEDIA_PUBLIC_URL);
   const c = { db: env.DB, env, url, request, waitUntil: (p) => execCtx.waitUntil(p), me: null, now: requestNow(request, env) };
-  if (parts[0] !== 'v1') notFound();
+  // Le pagine pubbliche (src/pages.js): la presentazione, la privacy e i termini, chieste da Google per l'accesso.
+  if (parts[0] !== 'v1') {
+    const pagina = method === 'GET' ? pages.page(url.pathname, env) : null;
+    if (pagina) return pagina;
+    notFound();
+  }
   const [, a, b, x] = parts;
   const n = parts.length;
 
@@ -91,6 +101,8 @@ async function route(request, env, execCtx) {
       // Accesso con Discord: partenza e ritorno dal browser, poi lo scambio del biglietto con una sessione.
       if (n === 4 && b === 'discord' && x === 'start') return only(method, 'GET', () => discord.start(c));
       if (n === 4 && b === 'discord' && x === 'callback') return only(method, 'GET', () => discord.callback(c));
+      if (n === 4 && b === 'google' && x === 'start') return only(method, 'GET', () => google.start(c));
+      if (n === 4 && b === 'google' && x === 'callback') return only(method, 'GET', () => google.callback(c));
       if (n === 3 && b === 'exchange') return only(method, 'POST', () => discord.exchange(c));
       notFound();
     }
@@ -138,14 +150,22 @@ async function routeAuthed(c, parts, method) {
     if (n === 3 && b === 'discord') return only(method, 'DELETE', () => discord.unlink(c));
     if (n === 5 && b === 'discord' && x === 'link' && y === 'start') return only(method, 'POST', () => discord.linkStart(c));
     if (n === 5 && b === 'discord' && x === 'link' && y === 'finish') return only(method, 'POST', () => discord.linkFinish(c));
+    if (n === 3 && b === 'google') return only(method, 'DELETE', () => google.unlink(c));
+    if (n === 5 && b === 'google' && x === 'link' && y === 'start') return only(method, 'POST', () => google.linkStart(c));
+    if (n === 5 && b === 'google' && x === 'link' && y === 'finish') return only(method, 'POST', () => google.linkFinish(c));
     if (n === 3 && b === 'presence') return by({ PUT: () => presence.putPresence(c), DELETE: () => presence.deletePresence(c) });
+    if (n === 3 && b === 'pulse') return only(method, 'GET', () => presence.pulse(c));
     if (n === 3 && b === 'stats') return only(method, 'GET', () => stats.getMyStats(c));
     notFound();
   }
 
   if (a === 'users') {
     // "search" è una parola riservata: nessuno può averla come handle.
-    if (n === 3 && b === 'search') return only(method, 'GET', () => profile.searchUsers(c));
+    if (n === 3 && b === 'search') {
+      // Le ricerche leggono molte righe: un tetto per account, molto sopra chi scrive a mano (RL_SEARCH).
+      await rateLimit(c.env.RL_SEARCH, c.me.id);
+      return only(method, 'GET', () => profile.searchUsers(c));
+    }
     if (n === 3) return only(method, 'GET', () => profile.getUser(c, b));
     if (n === 4 && x === 'playlists') return only(method, 'GET', () => profile.getUserPlaylists(c, b));
     if (n === 4 && x === 'stats') return only(method, 'GET', async () => stats.getUserStats(c, await profile.visibleUser(c, b)));
@@ -178,6 +198,12 @@ async function routeAuthed(c, parts, method) {
 
   if (a === 'playlists') {
     if (n === 2) return by({ GET: () => playlists.listPlaylists(c), POST: () => playlists.createPlaylist(c) });
+    // "search" e "popular" non sono id (gli id sono UUID): si guardano prima della playlist sola.
+    if (n === 3 && b === 'search') {
+      await rateLimit(c.env.RL_SEARCH, c.me.id);
+      return only(method, 'GET', () => discover.searchPlaylists(c));
+    }
+    if (n === 3 && b === 'popular') return only(method, 'GET', () => discover.popularPlaylists(c));
     if (n === 3) {
       return by({
         GET: () => playlists.getPlaylist(c, b),

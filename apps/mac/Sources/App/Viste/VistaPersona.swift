@@ -14,13 +14,13 @@ struct VistaPersona: View {
             if let profilo {
                 PaginaProfilo(profilo: profilo) {
                     if profilo.amicizia == .io {
-                        Pillola(titolo: "Edit profile") { app.foglio = .modificaProfilo }
+                        PillolaScheda(titolo: "Edit profile", piena: true) { app.foglio = .modificaProfilo }
                     } else {
                         VStack(spacing: 8) {
                             HStack(spacing: 8) {
                                 amicizia(profilo)
                                 if app.servizi.jam.stato != nil {
-                                    Pillola(titolo: invitato ? "Invited" : "Invite to jam", quieta: true) { invita(profilo) }
+                                    PillolaScheda(titolo: invitato ? "Invited" : "Invite to jam") { invita(profilo) }
                                         .disabled(invitato)
                                 }
                             }
@@ -45,9 +45,9 @@ struct VistaPersona: View {
     @ViewBuilder private func amicizia(_ profilo: Profilo) -> some View {
         switch profilo.amicizia {
         case .nessuno:
-            Pillola(titolo: "Add friend") { fai { try await app.servizi.sociale.chiediAmicizia(handle: profilo.handle) } }
+            PillolaScheda(titolo: "Add friend", piena: true) { fai { try await app.servizi.sociale.chiediAmicizia(handle: profilo.handle) } }
         case .richiestaRicevuta:
-            Pillola(titolo: "Accept") { fai { try await app.servizi.sociale.rispondi(richiesta: profilo.id, accetta: true) } }
+            PillolaScheda(titolo: "Accept", piena: true) { fai { try await app.servizi.sociale.rispondi(richiesta: profilo.id, accetta: true) } }
         case .richiestaInviata:
             MenuPillola(titolo: "Request sent") {
                 Button("Cancel request") { fai { try await app.servizi.sociale.annulla(richiesta: profilo.id) } }
@@ -96,7 +96,7 @@ struct VistaPersona: View {
     }
 }
 
-/// Una pillola quieta che apre un piccolo menu.
+/// Una pillola quieta che apre un piccolo menu. Il velo d'inchiostro va bene sia sul fondo sia sulla scheda colorata.
 struct MenuPillola<Voci: View>: View {
     let titolo: String
     var icona: String?
@@ -117,7 +117,7 @@ struct MenuPillola<Voci: View>: View {
             .foregroundStyle(Tema.inchiostro)
             .padding(.horizontal, 16)
             .frame(width: largo, height: 32)
-            .background(Tema.piano, in: .capsule)
+            .background(Tema.inchiostro.opacity(0.08), in: .capsule)
             .contentShape(.capsule)
         }
         .menuStyle(.button)

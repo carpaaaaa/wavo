@@ -1,7 +1,8 @@
 import PlayerModels
 import SwiftUI
 
-/// La ricerca: segue quello che si scrive nel campo in alto. Brani, album, artisti e persone, ognuno solo se c'è.
+/// La ricerca: segue quello che si scrive nel campo in alto. Brani, album, artisti, playlist pubbliche e persone,
+/// ognuno solo se c'è.
 struct VistaCerca: View {
     @Environment(AppModel.self) private var app
 
@@ -20,7 +21,7 @@ struct VistaCerca: View {
     var body: some View {
         Group {
             if testo.isEmpty {
-                RigaSola("Search for a song, an album, an artist. Use @ to find friends")
+                RigaSola("Search for a song, an album, an artist or a playlist. Use @ to find friends")
             } else if let risultati {
                 if risultati.vuoti {
                     RigaSola("No results for “\(cercato)”")
@@ -53,7 +54,16 @@ struct VistaCerca: View {
         inCorso = true
         do {
             try await Task.sleep(for: .milliseconds(260))
-            let nuovi = try await app.servizi.catalogo.cerca(testo)
+            // la musica dal catalogo e le playlist pubbliche dalla libreria, insieme (sul thread principale, come i
+            // servizi); se il catalogo non risponde restano le playlist. Una ricerca superata ferma anche le playlist.
+            let liste = Task { await playlistPubbliche(testo) }
+            let nuovi = await withTaskCancellationHandler {
+                var trovati = (try? await app.servizi.catalogo.cerca(testo)) ?? RisultatiRicerca()
+                trovati.playlist = await liste.value
+                return trovati
+            } onCancel: {
+                liste.cancel()
+            }
             try Task.checkCancellation()
             if testo != cercato { tuttiIBrani = false }
             risultati = nuovi
@@ -69,12 +79,19 @@ struct VistaCerca: View {
         }
     }
 
+    /// Con la chiocciola si cercano solo persone; una libreria che non risponde vale nessuna playlist.
+    private func playlistPubbliche(_ testo: String) async -> [Raccolta] {
+        guard !testo.hasPrefix("@") else { return [] }
+        return (try? await app.servizi.libreria.cercaPlaylist(testo)) ?? []
+    }
+
     private func pagina(_ risultati: RisultatiRicerca) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 if !risultati.brani.isEmpty { brani(risultati.brani) }
                 if !risultati.album.isEmpty { album(risultati.album) }
                 if !risultati.artisti.isEmpty { artisti(risultati.artisti) }
+                if !risultati.playlist.isEmpty { playlist(risultati.playlist) }
                 if !risultati.persone.isEmpty { persone(risultati.persone) }
             }
             .misuraLarghezza($largo)
@@ -122,6 +139,23 @@ struct VistaCerca: View {
             LazyVGrid(columns: colonne, spacing: 18) {
                 ForEach(artisti.prefix(colonne.count)) { artista in
                     SchedaRaccolta(figura: artista.image, sopra: artista.name, tonda: true) { app.vai(.artista(artista.id)) }
+                }
+            }
+        }
+    }
+
+    /// Le playlist pubbliche, anche degli altri: copertina, nome e chi l'ha fatta, come le schede degli album. Si
+    /// aprono sulla loro pagina, dove si vede quante persone le seguono e si seguono.
+    private func playlist(_ liste: [Raccolta]) -> some View {
+        let colonne = Griglia.schede(largo)
+        return VStack(alignment: .leading, spacing: 14) {
+            TitoloSezione("Playlists")
+            LazyVGrid(columns: colonne, spacing: 18) {
+                ForEach(liste.prefix(colonne.count)) { lista in
+                    SchedaRaccolta(figura: lista.copertina, sopra: lista.titolo, sotto: lista.sottotitolo,
+                                   suona: { Scaffale.comune.suona(playlist: lista.id, in: app) }) {
+                        app.vai(.playlist(lista.id))
+                    }
                 }
             }
         }

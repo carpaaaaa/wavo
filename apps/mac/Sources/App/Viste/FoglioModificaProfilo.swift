@@ -33,12 +33,14 @@ struct FoglioModificaProfilo: View {
     @Environment(\.accessibilityReduceMotion) private var fermo
     @AppStorage("riduciEffettiProfili") private var ridotti = false
 
+    /// La scheda con cui aprirsi la prossima volta (la finestra dei badge apre direttamente «Badges»).
+    static var prossimaScheda: Scheda?
+
     @State private var scheda: Scheda = .identita
     @State private var pronto = false
     @State private var originale: Profilo?
-    @State private var bozza = Profilo(nome: "", handle: "", bio: "", sfumatura: [Tema.accentoBase], badge: [], vetrina: [],
+    @State private var bozza = Profilo(nome: "", handle: "", bio: "", sfumatura: Coppia.tutte[0].tinte, badge: [], vetrina: [],
                                        amici: 0, oreStagione: 0, giorniDiFila: 0)
-    @State private var accento: UInt32 = Tema.accentoBase
     @State private var riservatezza = Riservatezza()
     @State private var legami: [LegameBozza] = []
     @State private var discord = ""
@@ -88,27 +90,18 @@ struct FoglioModificaProfilo: View {
         .frame(width: 880, height: 620)
         .background(Tema.fondo)
         .task { await carica() }
-        .onChange(of: accento) { _, nuovo in bozza.accento = nuovo }
     }
 
     // MARK: Anteprima
 
-    /// La scheda dal vivo, sul suo sfondo se c'è: quello che si cambia a destra si vede subito qui.
+    /// La scheda dal vivo: quello che si cambia a destra si vede subito qui.
     private var anteprima: some View {
-        GeometryReader { geo in
-            ZStack {
-                if let sfondo = bozza.sfondo { SfondoProfilo(url: sfondo, sfumaBordi: false) }
-                ScrollView {
-                    SchedaProfilo(profilo: bozza, brano: app.lettore.corrente, suona: app.lettore.suona)
-                        .frame(width: 300)
-                        .padding(18)
-                }
-                .scrollIndicators(.never)
-            }
-            .coordinateSpace(name: SfondoProfilo.spazio)
-            .environment(\.paginaProfilo, geo.size)
-            .environment(\.effettiSpenti, fermo || ridotti)
+        ScrollView {
+            SchedaProfilo(profilo: bozza, larghezza: 300)
+                .padding(18)
         }
+        .scrollIndicators(.never)
+        .environment(\.effettiSpenti, fermo || ridotti)
         .clipped()
     }
 
@@ -175,110 +168,112 @@ struct FoglioModificaProfilo: View {
 
     // MARK: Aspetto
 
+    /// Colore della scheda, nome e anello. Il colore si sceglie solo come tinta: la luce la mette l'app, per tema.
     private var aspettoScheda: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            voce("Accent") { SceltaColore(hex: $accento, etichetta: "Accent") }
-            voce("Gradient") {
-                HStack(spacing: 6) {
-                    ForEach(bozza.sfumatura.indices, id: \.self) { posto in
-                        PozzettoColore(hex: Binding(get: { bozza.sfumatura.indices.contains(posto) ? bozza.sfumatura[posto] : Tema.accentoBase },
-                                                    set: { if bozza.sfumatura.indices.contains(posto) { bozza.sfumatura[posto] = $0 } }),
-                                       etichetta: "Gradient color \(posto + 1)")
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 10) {
+                titoletto("Color")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 8), spacing: 8) {
+                    ForEach(Coppia.tutte) { coppia in
+                        TesseraCoppia(coppia: coppia, scelta: bozza.sfumatura == coppia.tinte) {
+                            withAnimation(Tema.breve) { bozza.sfumatura = coppia.tinte }
+                        }
                     }
-                    if bozza.sfumatura.count < 3 {
-                        tondino("plus", "Add a color") { bozza.sfumatura.append(bozza.sfumatura.last ?? accento) }
-                    }
-                    if bozza.sfumatura.count > 1 {
-                        tondino("minus", "Remove the last color") { bozza.sfumatura.removeLast() }
-                    }
-                    Spacer(minLength: 12)
-                    cursore("Angle", $bozza.verso, 0...360, "\(Int(bozza.verso))°").frame(width: 210)
                 }
-            }
-            voce("Background", alto: true) {
-                HStack(alignment: .top, spacing: 14) {
-                    SceltaImmagine(titolo: "Behind the page", url: $bozza.sfondo)
-                        .frame(width: 150)
-                    VStack(spacing: 12) {
-                        cursore("Card", $bozza.schedaOpacita, 0.2...1, "\(Int((bozza.schedaOpacita * 100).rounded())) %")
-                        cursore("Blur", $bozza.schedaSfocatura, 0...30, "\(Int(bozza.schedaSfocatura.rounded()))")
-                    }
-                    .padding(.top, 8)
-                    .disabled(bozza.sfondo == nil)
-                    .opacity(bozza.sfondo == nil ? 0.4 : 1)
-                }
-            }
-            voce("Name", alto: true) {
                 HStack(spacing: 8) {
-                    ForEach(Profilo.EffettoNome.allCases, id: \.self) { effetto in
-                        let scelto = bozza.effettoNome == effetto
-                        Button { withAnimation(Tema.breve) { bozza.effettoNome = effetto } } label: {
-                            VStack(spacing: 6) {
-                                NomeProfilo(testo: "Aa", effetto: effetto, colori: bozza.sfumatura, tinta: accento, misura: 18)
-                                    .frame(height: 24)
-                                Text(Self.nome(effetto)).carattere(10.5, .semi).foregroundStyle(scelto ? Tema.inchiostro : Tema.inchiostro2)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(Tema.piano, in: .rect(cornerRadius: 12, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelto ? 1 : 0)
-                            }
-                            .contentShape(.rect)
+                    Text("Direction").carattere(12.5).foregroundStyle(Tema.inchiostro2)
+                    Spacer(minLength: 8)
+                    ForEach([90.0, 135, 180, 225], id: \.self) { gradi in
+                        let scelto = Int(bozza.verso.rounded()) == Int(gradi)
+                        Button { withAnimation(Tema.breve) { bozza.verso = gradi } } label: {
+                            // la freccia di base punta in basso a destra: 135 gradi
+                            Icona("arrow.down.right", misura: 12, peso: .semibold)
+                                .rotationEffect(.degrees(gradi - 135))
+                                .foregroundStyle(scelto ? Tema.fondo : Tema.inchiostro2)
+                                .frame(width: 32, height: 32)
+                                .background(scelto ? Tema.inchiostro : Tema.piano, in: .rect(cornerRadius: 10, style: .continuous))
+                                .contentShape(.rect)
                         }
                         .buttonStyle(Premuto())
-                        .accessibilityLabel("Name effect: \(Self.nome(effetto))")
+                        .accessibilityLabel("Direction \(Int(gradi)) degrees")
                         .accessibilityAddTraits(scelto ? .isSelected : [])
                     }
                 }
+                rigaColore("From", 0)
+                rigaColore("To", 1)
             }
-            voce("Ring") {
-                HStack(spacing: 12) {
-                    SegmentiPiano(voci: [(0, "None"), (1, "Solid"), (2, "Glow")], scelta: Binding(
-                        get: { bozza.anello.map { $0.alone ? 2 : 1 } ?? 0 },
+
+            VStack(alignment: .leading, spacing: 10) {
+                titoletto("Name")
+                SegmentiPiano(voci: Profilo.CarattereNome.allCases.map { ($0, $0.nome) }, scelta: $bozza.carattereNome)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
+                    ForEach(Profilo.EffettoNome.allCases, id: \.self) { effetto in
+                        TesseraEffetto(effetto: effetto, carattere: bozza.carattereNome, tinta: TintaProfilo(bozza, schema, seguiNeutri: false),
+                                       scelto: bozza.effettoNome == effetto) {
+                            withAnimation(Tema.breve) { bozza.effettoNome = effetto }
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                titoletto("Photo ring")
+                // lo stile e, accanto, il colore: su una riga sola, così la scheda Look sta tutta nel foglio
+                HStack(spacing: 10) {
+                    SegmentiPiano(voci: [(0, "None"), (1, "Line"), (2, "Double")], scelta: Binding(
+                        get: { bozza.anello.map { $0.doppio ? 2 : 1 } ?? 0 },
                         set: { modo in
-                            bozza.anello = modo == 0 ? nil : Profilo.Anello(colore: bozza.anello?.colore ?? accento, alone: modo == 2)
+                            bozza.anello = modo == 0 ? nil : Profilo.Anello(colore: bozza.anello?.colore ?? coloreAnelloProfilo, doppio: modo == 2)
                         }))
-                        .frame(width: 240)
-                    if let anello = bozza.anello {
-                        PozzettoColore(hex: Binding(get: { anello.colore }, set: { bozza.anello?.colore = $0 }), etichetta: "Ring color")
+                        .frame(width: 186)
+                    if bozza.anello != nil {
+                        SceltaAnello(hex: Binding(get: { bozza.anello?.colore ?? coloreAnelloProfilo },
+                                                  set: { nuovo in bozza.anello?.colore = nuovo }),
+                                     diProfilo: coloreAnelloProfilo)
                     }
                 }
             }
         }
     }
 
-    private static func nome(_ effetto: Profilo.EffettoNome) -> String {
-        switch effetto {
-        case .nessuno: "None"
-        case .alone: "Glow"
-        case .sfumato: "Gradient"
-        case .luccichio: "Shimmer"
-        case .macchina: "Typewriter"
+    /// Il colore dell'anello che viene dalle tinte, come lo disegnava la scheda prima della scelta: il primo campione.
+    private var coloreAnelloProfilo: UInt32 { TintaProfilo(bozza, schema).anello.esadecimale }
+
+    private func titoletto(_ testo: String) -> some View {
+        Text(testo).carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+    }
+
+    /// Una riga del colore: il cursore della tinta e, accanto, il bianco e il nero, che non sono tinte.
+    private func rigaColore(_ titolo: String, _ posto: Int) -> some View {
+        let attuale = bozza.sfumatura.indices.contains(posto) ? Oklch(hex: bozza.sfumatura[posto]) : nil
+        let neutro = attuale.map(TintaProfilo.neutro) ?? false
+        return HStack(spacing: 8) {
+            CursoreTinta(titolo: titolo, tinta: tintaScelta(posto), spento: neutro)
+            CampioneNeutro(bianco: true, scelto: neutro && (attuale?.l ?? 0) >= 0.5) { imposta(0xFFFFFF, posto) }
+            CampioneNeutro(bianco: false, scelto: neutro && (attuale?.l ?? 1) < 0.5) { imposta(0x000000, posto) }
         }
     }
 
-    private func cursore(_ titolo: String, _ valore: Binding<Double>, _ campo: ClosedRange<Double>, _ scritto: String) -> some View {
-        HStack(spacing: 10) {
-            Text(titolo).carattere(12.5).foregroundStyle(Tema.inchiostro2).frame(width: 62, alignment: .leading)
-            Slider(value: valore, in: campo).controlSize(.small).tint(aspetto.accentoTesto(schema))
-                .accessibilityLabel(titolo)
-            Text(scritto).carattere(12).monospacedDigit().foregroundStyle(Tema.inchiostro2).frame(width: 38, alignment: .trailing)
-        }
+    private func imposta(_ colore: UInt32, _ posto: Int) {
+        var colori = bozza.sfumatura
+        while colori.count < 2 { colori.append(colori.last ?? Coppia.tutte[0].tinte[0]) }
+        colori[posto] = colore
+        withAnimation(Tema.breve) { bozza.sfumatura = Array(colori.prefix(2)) }
     }
 
-    private func tondino(_ icona: String, _ etichetta: String, _ azione: @escaping () -> Void) -> some View {
-        Button { withAnimation(Tema.breve) { azione() } } label: {
-            Icona(icona, misura: 10, peso: .semibold)
-                .foregroundStyle(Tema.inchiostro2)
-                .frame(width: 20, height: 20)
-                .background(Tema.piano, in: .circle)
-                .frame(width: 28, height: 28)
-                .contentShape(.circle)
-        }
-        .buttonStyle(Premuto())
-        .accessibilityLabel(etichetta)
-        .help(etichetta)
+    /// La tinta di uno dei due colori, per i cursori: girandola si sceglie un colore a mano.
+    private func tintaScelta(_ posto: Int) -> Binding<Double> {
+        Binding(
+            get: {
+                let colori = bozza.sfumatura
+                return colori.indices.contains(posto) ? Oklch(hex: colori[posto]).h : 0
+            },
+            set: { tinta in
+                var colori = bozza.sfumatura
+                while colori.count < 2 { colori.append(colori.last ?? Coppia.tutte[0].tinte[0]) }
+                colori[posto] = Oklch.campione(tinta).hex
+                bozza.sfumatura = Array(colori.prefix(2))
+            })
     }
 
     // MARK: Musica
@@ -286,26 +281,43 @@ struct FoglioModificaProfilo: View {
     private var musica: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Profile song").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
-                if let inno = bozza.inno {
-                    HStack(spacing: 10) {
-                        RigaBranoBreve(brano: inno, lato: 36, raggio: 8)
-                        PulsanteParole(titolo: "Remove") { withAnimation(Tema.breve) { bozza.inno = nil } }
-                            .accessibilityLabel("Remove the profile song")
+                Text("Profile songs").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+                if !bozza.inni.isEmpty {
+                    // le canzoni scelte, nell'ordine in cui compaiono sulla scheda
+                    VStack(spacing: 0) {
+                        ForEach(Array(bozza.inni.enumerated()), id: \.element.id) { posto, inno in
+                            if posto > 0 { Rectangle().fill(Tema.filo).frame(height: 1).padding(.leading, 52) }
+                            HStack(spacing: 6) {
+                                RigaBranoBreve(brano: inno, lato: 36, raggio: 8)
+                                PulsanteIcona(nome: "chevron.up", etichetta: "Move \(inno.title) up", misura: 11, lato: 24,
+                                              colore: posto == 0 ? Tema.inchiostro3.opacity(0.5) : Tema.inchiostro2) { spostaInno(posto, di: -1) }
+                                    .disabled(posto == 0)
+                                PulsanteIcona(nome: "chevron.down", etichetta: "Move \(inno.title) down", misura: 11, lato: 24,
+                                              colore: posto == bozza.inni.count - 1 ? Tema.inchiostro3.opacity(0.5) : Tema.inchiostro2) { spostaInno(posto, di: 1) }
+                                    .disabled(posto == bozza.inni.count - 1)
+                                PulsanteIcona(nome: "xmark", etichetta: "Remove \(inno.title)", misura: 10, lato: 24) {
+                                    withAnimation(Tema.molla) { bozza.inni.removeAll { $0.id == inno.id } }
+                                }
+                            }
+                            .padding(.leading, 6).padding(.trailing, 8).padding(.vertical, 6)
+                        }
                     }
-                    .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
                     .background(Tema.piano, in: .rect(cornerRadius: 14, style: .continuous))
                 }
-                Campo(titolo: "Search for a song", testo: $cercaBrano, icona: "magnifyingglass")
-                ForEach(brani.prefix(4)) { brano in
-                    HStack(spacing: 10) {
-                        RigaBranoBreve(brano: brano, lato: 36, raggio: 8)
-                        pillolina("Choose") {
-                            withAnimation(Tema.breve) { bozza.inno = brano; cercaBrano = ""; brani = [] }
+                if bozza.inni.count < 3 {
+                    Campo(titolo: bozza.inni.isEmpty ? "Search for a song" : "Search for another song", testo: $cercaBrano, icona: "magnifyingglass")
+                    ForEach(brani.filter { brano in !bozza.inni.contains { $0.id == brano.id } }.prefix(4)) { brano in
+                        HStack(spacing: 10) {
+                            RigaBranoBreve(brano: brano, lato: 36, raggio: 8)
+                            pillolina("Add") {
+                                withAnimation(Tema.breve) { bozza.inni.append(brano); cercaBrano = ""; brani = [] }
+                            }
+                            .accessibilityLabel("Add \(brano.title) to your profile songs")
                         }
-                        .accessibilityLabel("Choose \(brano.title)")
+                        .padding(.horizontal, 6)
                     }
-                    .padding(.horizontal, 6)
+                } else {
+                    Text("Three songs is the limit. Remove one to add another.").carattere(12.5).foregroundStyle(Tema.inchiostro2)
                 }
             }
             .task(id: cercaBrano) {
@@ -407,15 +419,19 @@ struct FoglioModificaProfilo: View {
 
     private func rigaBadge(_ uno: Badge, @ViewBuilder _ azioni: () -> some View) -> some View {
         HStack(spacing: 10) {
-            Icona(uno.aspetto.icona, misura: 11, peso: .semibold)
-                .foregroundStyle(Tema.sopraAccento)
-                .frame(width: 26, height: 26)
-                .background(Color(hex: uno.aspetto.colore), in: .circle)
+            DisegnoBadge(id: uno.id, livello: uno.livello, lato: 24)
+                .frame(width: 28, height: 28)
             DueRighe(sopra: uno.aspetto.nome + (uno.stagione.map { ", " + Badge.mese($0) } ?? ""), sotto: uno.aspetto.spiegazione)
                 .frame(maxWidth: .infinity, alignment: .leading)
             azioni()
         }
         .frame(height: 38)
+    }
+
+    private func spostaInno(_ posto: Int, di passo: Int) {
+        let arrivo = posto + passo
+        guard bozza.inni.indices.contains(posto), bozza.inni.indices.contains(arrivo) else { return }
+        withAnimation(Tema.molla) { bozza.inni.swapAt(posto, arrivo) }
     }
 
     private func spostaBadge(_ posto: Int, di passo: Int) {
@@ -488,7 +504,7 @@ struct FoglioModificaProfilo: View {
 
     private func carica() async {
         if let prova = Prova.valore("PROVA_SCHEDA"), let voluta = Scheda(rawValue: prova) { scheda = voluta }
-        accento = app.aspetto.accentoHex
+        if let voluta = Self.prossimaScheda { scheda = voluta; Self.prossimaScheda = nil }
         if let subito = app.profilo { prepara(subito) }
         if let profilo = try? await app.servizi.sociale.profilo(handle: nil) { prepara(profilo) }
         if let scelte = try? await app.servizi.sociale.riservatezza() { riservatezza = scelte }
@@ -498,7 +514,8 @@ struct FoglioModificaProfilo: View {
     private func prepara(_ profilo: Profilo) {
         originale = profilo
         bozza = profilo
-        bozza.accento = accento
+        // le schede salvate prima potevano avere nessun colore, uno o tre: qui si lavora sempre con le due che si vedono
+        bozza.sfumatura = profilo.tinteScheda
         legami = profilo.legami.map { LegameBozza(tipo: $0.tipo, testo: $0.url.absoluteString) }
         discord = profilo.discord ?? ""
     }
@@ -526,31 +543,33 @@ struct FoglioModificaProfilo: View {
             }
             pronti.append(Profilo.Legame(tipo: legame.tipo, url: url, etichetta: nil))
         }
-        var modifica = ModificaProfilo(nome: bozza.nome, handle: bozza.handle, bio: bozza.bio, accento: accento,
+        // il colore che rappresenta la persona negli elenchi è la prima tinta della scheda; l'accento dell'app non si tocca
+        var modifica = ModificaProfilo(nome: bozza.nome, handle: bozza.handle, bio: bozza.bio, accento: bozza.tinta,
                                        sfumatura: bozza.sfumatura, verso: bozza.verso, badgeInVista: bozza.badge)
         modifica.pronomi = bozza.pronomi.trimmingCharacters(in: .whitespaces)
         modifica.luogo = bozza.luogo.trimmingCharacters(in: .whitespaces)
         // un'immagine nuova è un file del disco; se prima c'era e ora non c'è più, va tolta
         if bozza.foto != originale.foto { modifica.nuovaFoto = bozza.foto; modifica.togliFoto = bozza.foto == nil }
         if bozza.banner != originale.banner { modifica.nuovoBanner = bozza.banner; modifica.togliBanner = bozza.banner == nil }
-        if bozza.sfondo != originale.sfondo { modifica.nuovoSfondo = bozza.sfondo; modifica.togliSfondo = bozza.sfondo == nil }
+        // lo sfondo della pagina non si cambia più da qui: resta com'è sul server
         modifica.schedaOpacita = bozza.schedaOpacita
         modifica.schedaSfocatura = bozza.schedaSfocatura
         modifica.effettoNome = bozza.effettoNome
+        modifica.carattereNome = bozza.carattereNome
         modifica.anello = bozza.anello
-        modifica.inno = bozza.inno
+        modifica.inni = Array(bozza.inni.prefix(3))
         modifica.vetrina = bozza.vetrina
         modifica.legami = pronti
         modifica.discord = discord
-        let scelte = riservatezza, nuovoAccento = accento
+        let scelte = riservatezza
         attesa = true
         avviso = nil
         Task {
             do {
-                let salvato = try await app.servizi.sociale.salva(modifica)
+                // prima la riservatezza: il profilo che torna dal salvataggio la segue già (le visite nascoste, per esempio)
                 try await app.servizi.sociale.salva(scelte)
+                let salvato = try await app.servizi.sociale.salva(modifica)
                 app.profilo = salvato
-                if app.aspetto.accentoHex != nuovoAccento { app.aspetto.accentoHex = nuovoAccento }
                 app.foglio = nil
             } catch {
                 avviso = error.localizedDescription
@@ -654,5 +673,180 @@ struct SceltaImmagine: View {
         pannello.canChooseDirectories = false
         pannello.prompt = "Choose"
         if pannello.runModal() == .OK, let scelto = pannello.url { url = scelto }
+    }
+}
+
+/// Una coppia di tinte pronta. Conta solo la tinta dei due colori: la luce la mette l'app.
+struct Coppia: Identifiable, Hashable {
+    let nome: String
+    let tinte: [UInt32]
+    var id: String { nome }
+
+    static let tutte: [Coppia] = [
+        Coppia(nome: "Dusk", tinte: [0x6E7FD8, 0xD07AA8]), Coppia(nome: "Tide", tinte: [0x3E9BA8, 0x6E7FD8]),
+        Coppia(nome: "Moss", tinte: [0x6FA06A, 0x2F7C74]), Coppia(nome: "Clay", tinte: [0xD0784E, 0xB85A6E]),
+        Coppia(nome: "Honey", tinte: [0xE0A63C, 0xD0784E]), Coppia(nome: "Plum", tinte: [0x8D5BC4, 0xC45B8A]),
+        Coppia(nome: "Tea", tinte: [0x8CCB98, 0xC2D86A]), Coppia(nome: "Ash", tinte: [0x8A8F98, 0x5D6B7A]),
+    ]
+}
+
+/// Una coppia pronta: la sfumatura com'è a luce di campione, il nome sotto. Scelta, ha un filo d'inchiostro attorno
+/// a 3 punti (raggio 8 dentro, 11 fuori).
+private struct TesseraCoppia: View {
+    let coppia: Coppia
+    let scelta: Bool
+    let azione: () -> Void
+
+    var body: some View {
+        Button(action: azione) {
+            VStack(spacing: 6) {
+                let da = Oklch(hex: coppia.tinte[0]), a = Oklch(hex: coppia.tinte[1])
+                LinearGradient(colors: (0...4).map { passo in
+                    let punto = da.dentro(luce: 0.7, croma: 0.13).verso(a.dentro(luce: 0.62, croma: 0.13), Double(passo) / 4)
+                    return punto.dentro(luce: punto.l, croma: punto.c).colore
+                }, startPoint: .leading, endPoint: .trailing)
+                .frame(height: 26)
+                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                .padding(3)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelta ? 1 : 0)
+                }
+                Text(coppia.nome).carattere(10, .semi).foregroundStyle(scelta ? Tema.inchiostro : Tema.inchiostro2)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(Premuto())
+        .accessibilityLabel(coppia.nome)
+        .accessibilityAddTraits(scelta ? .isSelected : [])
+    }
+}
+
+/// Un cursore per la tinta: la guida mostra tutto il giro dei colori alla stessa luce, il pallino bianco è la tinta scelta.
+private struct CursoreTinta: View {
+    let titolo: String
+    @Binding var tinta: Double
+    /// Vero quando il colore è bianco o nero: il pallino si sbiadisce, toccando la guida si torna a una tinta.
+    var spento = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(titolo).carattere(12.5).foregroundStyle(Tema.inchiostro2).frame(width: 40, alignment: .leading)
+            GeometryReader { geo in
+                let largo = max(1, geo.size.width - 18)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(LinearGradient(colors: stride(from: 0.0, through: 360, by: 30).map { Oklch.campione($0).colore },
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 14)
+                    Circle().fill(.white)
+                        .frame(width: 18, height: 18)
+                        .opacity(spento ? 0.35 : 1)
+                        .overlay { Circle().strokeBorder(.black.opacity(0.18), lineWidth: 1) }
+                        .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                        .offset(x: largo * tinta / 360)
+                }
+                .frame(height: geo.size.height)
+                .contentShape(.rect)
+                .gesture(DragGesture(minimumDistance: 0).onChanged { tocco in
+                    tinta = min(359, max(0, (tocco.location.x - 9) / largo * 360))
+                })
+            }
+            .frame(height: 22)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(titolo) color")
+        .accessibilityValue("\(Int(tinta)) degrees")
+        .accessibilityAdjustableAction { verso in
+            switch verso {
+            case .increment: tinta = min(359, tinta + 10)
+            case .decrement: tinta = max(0, tinta - 10)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// Una tessera per l'effetto del nome: «Aa» con l'effetto vero, il nome sotto. Passandoci sopra l'effetto riparte.
+private struct TesseraEffetto: View {
+    let effetto: Profilo.EffettoNome
+    let carattere: Profilo.CarattereNome
+    let tinta: TintaProfilo
+    let scelto: Bool
+    let azione: () -> Void
+
+    var body: some View {
+        Button(action: azione) {
+            VStack(spacing: 5) {
+                NomeProfilo(testo: "Aa", effetto: effetto, carattere: carattere, tinta: tinta, misura: 16)
+                    .frame(height: 24)
+                Text(effetto.nome).carattere(10, .semi).foregroundStyle(scelto ? Tema.inchiostro : Tema.inchiostro2)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 58)
+            .background(Tema.piano, in: .rect(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelto ? 1 : 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(Premuto())
+        .accessibilityLabel("Name effect: \(effetto.nome)")
+        .accessibilityAddTraits(scelto ? .isSelected : [])
+    }
+}
+
+/// Il bianco o il nero accanto al cursore della tinta. Scelto, ha un filo d'inchiostro attorno a 3 punti.
+private struct CampioneNeutro: View {
+    let bianco: Bool
+    let scelto: Bool
+    let azione: () -> Void
+
+    var body: some View {
+        Button(action: azione) {
+            Circle()
+                .fill(bianco ? Color.white : Color(hex: 0x111111))
+                .overlay { Circle().strokeBorder(Tema.filo, lineWidth: 1) }
+                .frame(width: 20, height: 20)
+                .padding(3)
+                .overlay { Circle().strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelto ? 1 : 0) }
+                .contentShape(.circle)
+        }
+        .buttonStyle(Premuto())
+        .accessibilityLabel(bianco ? "White" : "Black")
+        .accessibilityAddTraits(scelto ? .isSelected : [])
+        .help(bianco ? "White" : "Black")
+    }
+}
+
+/// Il colore dell'anello della foto: quello delle tinte, bianco, nero, qualche colore pronto e uno a piacere.
+/// I tondi hanno un filo attorno, così il bianco si vede anche sul chiaro; quello scelto ha l'anello d'inchiostro.
+private struct SceltaAnello: View {
+    @Binding var hex: UInt32
+    let diProfilo: UInt32
+
+    private var campioni: [(UInt32, String)] {
+        [(diProfilo, "Profile color"), (0xFFFFFF, "White"), (0x000000, "Black"), (0xF2C14E, "Gold"), (0xC9D1DF, "Silver"),
+         (0xF71735, "Strawberry"), (0x6FA3E0, "Sky"), (0x8D5BC4, "Plum")]
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(campioni.enumerated()), id: \.offset) { _, campione in
+                let scelto = campione.0 == hex
+                Button { withAnimation(Tema.breve) { hex = campione.0 } } label: {
+                    Circle().fill(Color(hex: campione.0))
+                        .overlay { Circle().strokeBorder(Tema.filo, lineWidth: 1) }
+                        .frame(width: 20, height: 20)
+                        .frame(width: 28, height: 28)
+                        .overlay { Circle().strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelto ? 1 : 0) }
+                        .contentShape(.circle)
+                }
+                .buttonStyle(Premuto())
+                .accessibilityLabel("Ring color: \(campione.1)")
+                .accessibilityAddTraits(scelto ? .isSelected : [])
+                .help(campione.1)
+            }
+            PozzettoColore(hex: $hex, etichetta: "Ring color: custom", scelto: !campioni.contains { $0.0 == hex }, mostraSempre: false)
+        }
     }
 }

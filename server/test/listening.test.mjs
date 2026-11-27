@@ -56,7 +56,8 @@ test('il tempo fra due chiamate conta se la prima diceva che stava suonando', as
   assert.equal(await total(anna), 95);
 
   const s = await stats(anna, T0 + 100 * S);
-  assert.deepEqual(Object.keys(s).sort(), ['best_streak_days', 'days', 'season', 'streak_days', 'total_seconds']);
+  assert.deepEqual(Object.keys(s).sort(), ['best_streak_days', 'days', 'rooms_hosted', 'season', 'streak_days', 'top_playlist_followers', 'total_seconds']);
+  assert.deepEqual([s.rooms_hosted, s.top_playlist_followers], [0, 0], 'a zero per chi non ha ancora niente');
   assert.deepEqual(s.season, { id: '2031-03', seconds: 95, counted_seconds: 95, rank: 1 });
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.days.at(-1), { day: '2031-03-10', seconds: 95 });
@@ -122,8 +123,8 @@ test('con la condivisione spenta, o in sessione privata, il tempo si conta ma il
   const bruno = await w.account('amico.riservata');
   await w.befriend(anna, bruno);
   await w.call('PATCH', '/v1/me', { privacy: { share_listening: 'off' } }, anna.token);
-  assert.deepEqual((await beat(anna, T0)).body, { shared: false });
-  assert.deepEqual((await beat(anna, T0 + 30 * S)).body, { shared: false });
+  assert.deepEqual((await beat(anna, T0)).body, { shared: false, presence_seconds: 30 });
+  assert.deepEqual((await beat(anna, T0 + 30 * S)).body, { shared: false, presence_seconds: 30 });
   assert.equal(await total(anna), 30, 'il tempo c’è');
   assert.equal(await w.db.prepare('SELECT 1 AS x FROM presence WHERE user_id = ?1').bind(anna.id).first(), null, 'il brano no');
   assert.deepEqual((await w.call('GET', '/v1/friends/activity', null, bruno.token, at(T0 + 31 * S))).body.items, []);
@@ -135,7 +136,7 @@ test('con la condivisione spenta, o in sessione privata, il tempo si conta ma il
   const carla = await w.account('in.privato');
   await w.call('PATCH', '/v1/me', { privacy: { private_until: T0 + 3600 * S } }, carla.token, at(T0));
   await beat(carla, T0);
-  assert.deepEqual((await beat(carla, T0 + 45 * S)).body, { shared: false });
+  assert.deepEqual((await beat(carla, T0 + 45 * S)).body, { shared: false, presence_seconds: 30 });
   assert.equal(await total(carla), 45);
   assert.equal(await w.db.prepare('SELECT 1 AS x FROM presence WHERE user_id = ?1').bind(carla.id).first(), null);
 });

@@ -126,6 +126,8 @@ struct PillolaLarga: View {
     let titolo: String
     var quieta = false
     var icona: String?
+    /// Un marchio a colori dalle risorse (il «G» di Google), al posto dell'icona.
+    var logo: String?
     /// Il colore del pulsante quieto: il piano sul fondo della pagina, il fondo dentro una tessera.
     var fondo: Color = Tema.piano
     var attesa = false
@@ -136,6 +138,7 @@ struct PillolaLarga: View {
     var body: some View {
         Button(action: azione) {
             HStack(spacing: 8) {
+                if let logo { Image(logo).resizable().scaledToFit().frame(width: 15, height: 15) }
                 if let icona { Icona(icona, misura: 13) }
                 Text(attesa ? "One moment" : titolo).carattere(13, .grassetto)
             }

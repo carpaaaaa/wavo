@@ -1,15 +1,14 @@
 // Tempo di ascolto. Lo accredita il server, non lo dichiara il client: PUT /v1/me/presence arriva a intervalli
-// regolari mentre qualcosa suona (circa ogni 30 secondi), e a ogni chiamata, se quella di prima diceva che stava
-// suonando, si conta il tempo passato da allora, al massimo 90 secondi. Un orologio solo per account: più
+// regolari mentre qualcosa suona (ogni PRESENCE_SECONDS, src/cadence.js), e a ogni chiamata, se quella di prima diceva
+// che stava suonando, si conta il tempo passato da allora, al massimo un intervallo e un minuto (creditCapMs). Un orologio solo per account: più
 // dispositivi insieme non si sommano. Il tempo si conta anche con la condivisione spenta o in sessione privata
 // (allora resta solo il tempo, mai il brano).
 
 import { json, notFound } from './http.js';
 import { dayOf, seasonOf, previousDay } from './clock.js';
 import { award, MINUTES_BADGES, STREAK_BADGES } from './badges.js';
+import { creditCapMs } from './cadence.js';
 
-// Il tempo massimo che una chiamata può accreditare: chi smette di chiamare smette di contare.
-export const MAX_CREDIT_MS = 90 * 1000;
 // Un giorno conta per la serie da 10 minuti in su.
 export const STREAK_DAY_SECONDS = 10 * 60;
 const DEFAULT_DAILY_CAP_HOURS = 12;
@@ -42,7 +41,7 @@ export async function creditListening(c, playing) {
          last_at = ?2, playing = ?3
        RETURNING credit, total_seconds`,
     )
-    .bind(userId, now, playing ? 1 : 0, MAX_CREDIT_MS)
+    .bind(userId, now, playing ? 1 : 0, creditCapMs(c.env))
     .first();
   const credit = clock?.credit ?? 0;
   if (credit <= 0) return;
@@ -128,10 +127,11 @@ export async function getMyStats(c) {
   const today = dayOf(now);
   const season = seasonOf(now);
   const first = dayOf(now - (STATS_DAYS - 1) * 86_400_000);
-  const [stats, mine, days] = await c.db.batch([
-    c.db.prepare('SELECT total_seconds, streak_days, best_streak_days, streak_day FROM user_stats WHERE user_id = ?1').bind(c.me.id),
+  const [stats, mine, days, top] = await c.db.batch([
+    c.db.prepare('SELECT total_seconds, streak_days, best_streak_days, streak_day, rooms_hosted FROM user_stats WHERE user_id = ?1').bind(c.me.id),
     c.db.prepare('SELECT seconds, counted_seconds FROM listen_seasons WHERE season = ?1 AND user_id = ?2').bind(season, c.me.id),
     c.db.prepare('SELECT day, seconds FROM listen_days WHERE user_id = ?1 AND day >= ?2 AND day <= ?3').bind(c.me.id, first, today),
+    c.db.prepare("SELECT max(followers) AS n FROM playlists WHERE owner_id = ?1 AND visibility = 'public'").bind(c.me.id),
   ]);
   const row = stats.results[0] ?? null;
   const byDay = new Map(days.results.map((d) => [d.day, d.seconds]));
@@ -145,6 +145,10 @@ export async function getMyStats(c) {
     },
     streak_days: currentStreak(row, today),
     best_streak_days: row?.best_streak_days ?? 0,
+    // Per l'avanzamento dei badge a livelli: le stanze ospitate con almeno 3 persone (host) e le persone che seguono
+    // la mia playlist pubblica più seguita (curator).
+    rooms_hosted: row?.rooms_hosted ?? 0,
+    top_playlist_followers: top.results[0]?.n ?? 0,
     // Gli ultimi 30 giorni, dal più vecchio a oggi, anche quelli a zero.
     days: Array.from({ length: STATS_DAYS }, (_, i) => {
       const day = dayOf(now - (STATS_DAYS - 1 - i) * 86_400_000);

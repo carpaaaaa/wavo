@@ -5,7 +5,7 @@ import NAME, { appName } from './brand.js';
 import { fail, DAY_MS } from './http.js';
 
 // Da 3 a 24 caratteri fra a-z, 0-9, _ e punto; niente punto all'inizio, alla fine o due di fila.
-export const HANDLE_RE = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9_.]{3,24}$/;
+export const HANDLE_RE = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9_.]{1,24}$/;
 // Un handle lasciato resta del vecchio proprietario per 14 giorni; al massimo 2 cambi ogni 14 giorni.
 export const HANDLE_HOLD_MS = 14 * DAY_MS;
 export const HANDLE_CHANGES = 2;
@@ -63,7 +63,7 @@ export function checkHandle(env, raw) {
   const handle = normalizeHandle(raw);
   const problem = handleProblem(env, handle);
   if (problem === 'invalid') {
-    fail(400, 'invalid_handle', 'A handle is 3 to 24 characters: a-z, 0-9, _ and period, with no period at the start, at the end or twice in a row.');
+    fail(400, 'invalid_handle', 'A handle is 1 to 24 characters: a-z, 0-9, _ and period, with no period at the start, at the end or twice in a row.');
   }
   if (problem === 'reserved') fail(400, 'handle_reserved', 'This handle is reserved.');
   return handle;

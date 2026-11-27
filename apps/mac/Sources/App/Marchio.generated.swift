@@ -8,9 +8,9 @@ enum Marchio {
     static let versione = "0.1.0"
     static let sito = ""
     /// Il server di base; in Impostazioni si può cambiare.
-    static let server = "http://127.0.0.1:8787"
+    static let server = "https://wavo.charstudio.app"
     /// L'applicazione Discord dell'app: accesso con Discord e «sta ascoltando» su Discord. Vuoto se non c'è ancora.
-    static let discordClientID = ""
+    static let discordClientID = "1575891319799287838"
     /// Cartella dei dati: ~/Library/Application Support/<nome>.
     static let cartella = "Wavo"
 }

@@ -22,13 +22,15 @@ public struct BadgeID: OpenValue {
     public static let streak30 = BadgeID(rawValue: "streak_30")
     public static let streak7 = BadgeID(rawValue: "streak_7")
     public static let curator = BadgeID(rawValue: "curator")
+    public static let curator100 = BadgeID(rawValue: "curator_100")
+    public static let curator1k = BadgeID(rawValue: "curator_1k")
     public static let host = BadgeID(rawValue: "host")
     public static let mover = BadgeID(rawValue: "mover")
 
     /// Il catalogo nell'ordine del server, dal più raro: è l'ordine in cui i profili li elencano.
     public static let catalogue: [BadgeID] = [
         .founder, .founderFriend, .contributor, .member, .supporter, .earlySupporter, .seasonChampion, .seasonPodium,
-        .seasonTop10, .minutes100k, .minutes10k, .minutes1k, .streak100, .streak30, .streak7, .curator, .host, .mover,
+        .seasonTop10, .minutes100k, .minutes10k, .minutes1k, .streak100, .streak30, .streak7, .curator1k, .curator100, .curator, .host, .mover,
     ]
 
     /// Falso per un id arrivato da un server più nuovo di questo client.

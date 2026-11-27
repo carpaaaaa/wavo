@@ -3,8 +3,9 @@ import SwiftUI
 
 /// I colori, i caratteri e le misure dell'app, in un punto solo.
 ///
-/// Un piano unico senza riquadri: il fondo e i contenuti hanno lo stesso colore, quello che sta sopra (il lettore,
-/// la lastra degli amici) è vetro. Il colore arriva dalle copertine e da un accento scelto da chi usa l'app.
+/// Un piano unico senza riquadri: il fondo e i contenuti hanno lo stesso colore; le lastre (amici, coda, jam) stanno
+/// sul piano rialzato. Niente vetro: l'app deve essere uguale anche su Windows. Il colore arriva dalle copertine e da
+/// un accento scelto da chi usa l'app.
 enum Tema {
     static let fondo = Color.dinamico(chiaro: 0xFAFAF8, scuro: 0x0F0F0F)
     /// Il piano rialzato: campi, tessere, pulsanti quieti.

@@ -5,9 +5,10 @@ import PlayerModels
 // abbastanza vero da disegnarci sopra e da provare ogni gesto. Da sostituire, un servizio alla volta, con quelli veri.
 
 /// Interruttori per mettere le pagine in uno stato preciso quando le si prova da sole (solo nelle build di sviluppo):
-/// `PROVA_JAM` (`mia`, `ospite`), `PROVA_ACCESSO` (`crea`, `codice`), `PROVA_IMPORTA` (`avanzamento`, `esito`),
+/// `PROVA_JAM` (`mia`, `ospite`), `PROVA_ACCESSO` (`crea`, `codice`), `PROVA_IMPORTA` (`scelta`, `avanzamento`, `esito`, `spotify`; con `PROVA_IMPORTA_TUTTO=1` l'archivio intero),
 /// `PROVA_SCHEDA` (la scheda del foglio del profilo), `PROVA_STAGIONE` (`amici` o una stagione passata),
-/// `PROVA_GIF` (un file animato da usare come foto, banner e sfondo del mio profilo), `PROVA_OPACO` (lastre col fondo pieno).
+/// `PROVA_GIF` (un file animato da usare come foto, banner e sfondo del mio profilo),
+/// `PROVA_NOME`, `PROVA_CARATTERE`, `PROVA_EFFETTO`, `PROVA_VUOTO`, `PROVA_TINTE` (vedi `mioProfilo`).
 enum Prova {
     static func valore(_ chiave: String) -> String? {
         #if DEBUG
@@ -214,9 +215,10 @@ final class MondoProva {
     // MARK: Profili
 
     func mioProfilo() async -> Profilo {
-        if let mio { return mio }
+        // le visite seguono la riservatezza anche sul profilo già pronto
+        if var mio { mio.visite = riservatezza.mostraVisite ? 2418 : nil; return mio }
         let m = await materiale()
-        if let mio { return mio }
+        if var mio { mio.visite = riservatezza.mostraVisite ? 2418 : nil; return mio }
         let album = m.album, brani = m.brani
         let calendario = Calendar(identifier: .gregorian)
         func giorno(_ anno: Int, _ mese: Int, _ g: Int) -> Date? { calendario.date(from: DateComponents(year: anno, month: mese, day: g)) }
@@ -227,23 +229,28 @@ final class MondoProva {
             Badge(id: "streak_30", ottenuto: giorno(2026, 10, 16)), Badge(id: "host", ottenuto: giorno(2026, 9, 21)),
             Badge(id: "member", livello: 2, ottenuto: giorno(2026, 6, 1)), Badge(id: "minutes_10k", ottenuto: giorno(2026, 8, 4)),
             Badge(id: "curator", ottenuto: giorno(2026, 7, 19)), Badge(id: "mover", ottenuto: giorno(2026, 3, 5)),
+            Badge(id: "minutes_1k", ottenuto: giorno(2026, 3, 20)), Badge(id: "streak_7", ottenuto: giorno(2026, 9, 23)),
         ]
         let mia = classifica(stagione: nil, soloAmici: false).io
         var profilo = Profilo(nome: "carpa", handle: conto?.account?.handle ?? "carpa",
                               bio: "Warm synths, round bass, records to play all the way through.",
                               foto: album.dropFirst(8).first?.artwork, banner: album.dropFirst(7).first?.artwork,
-                              sfumatura: [0xC9E4CA, 0x9FC2F5], badge: Array(ottenuti.prefix(6)),
+                              sfumatura: [0x6E7FD8, 0xD07AA8], badge: Array(ottenuti.prefix(6)),
                               vetrina: Array(album.dropFirst(2).prefix(4)), amici: amici.count,
                               oreStagione: (mia?.secondi ?? 0) / 3600, postoStagione: mia?.posto, giorniDiFila: 41)
         profilo.id = "io"
         profilo.amicizia = .io
         profilo.badgeOttenuti = ottenuti
+        // i numeri dell'avanzamento, coerenti coi badge qui sopra: 10k minuti verso i 100k, 30 giorni verso i 100,
+        // curatore verso i 100 follower, host già preso
+        profilo.progressi = Profilo.Progressi(minuti: 14_820, serie: 41, follower: 64, stanze: 12)
         profilo.sfondo = album.dropFirst(4).first?.artwork
         profilo.schedaOpacita = 0.82
         profilo.schedaSfocatura = 18
-        profilo.effettoNome = .sfumato
-        profilo.anello = Profilo.Anello(colore: 0xC9E4CA, alone: true)
-        profilo.inno = brani.dropFirst(2).first
+        profilo.accento = 0x6E7FD8
+        profilo.effettoNome = .nessuno
+        profilo.anello = Profilo.Anello(colore: 0x6E7FD8)
+        profilo.inni = Array(brani.dropFirst(2).prefix(3))
         profilo.luogo = "Milano"
         profilo.pronomi = "he/him"
         profilo.legami = [
@@ -251,7 +258,7 @@ final class MondoProva {
             Profilo.Legame(tipo: "social", url: URL(string: "https://social.example.com/@carpa")!, etichetta: nil),
             Profilo.Legame(tipo: "codice", url: URL(string: "https://code.example.com/carpa")!, etichetta: nil),
         ]
-        profilo.visite = 2418
+        profilo.visite = riservatezza.mostraVisite ? 2418 : nil
         profilo.discord = "carpa"
         profilo.playlist = zip(["notti in tangenziale", "buonumore", "da corsa"], album.dropFirst(2))
             .map { Profilo.Lista(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }
@@ -260,6 +267,21 @@ final class MondoProva {
             profilo.foto = file
             profilo.banner = file
             profilo.sfondo = file
+        }
+        // per le prove della scheda: `PROVA_NOME` (un nome lungo), `PROVA_CARATTERE` e `PROVA_EFFETTO` (i valori grezzi
+        // degli elenchi del profilo), `PROVA_VUOTO` (un account appena nato: niente tinte, foto, banner né anello)
+        if Prova.valore("PROVA_SENZA_VISITE") != nil { riservatezza.mostraVisite = false; profilo.visite = nil }
+        if let nome = Prova.valore("PROVA_NOME") { profilo.nome = nome }
+        // `PROVA_TINTE=000000,6E7FD8`: le due tinte della scheda, in esadecimale
+        if let tinte = Prova.valore("PROVA_TINTE") { profilo.sfumatura = tinte.split(separator: ",").compactMap { UInt32($0, radix: 16) } }
+        if let carattere = Prova.valore("PROVA_CARATTERE").flatMap(Profilo.CarattereNome.init(rawValue:)) { profilo.carattereNome = carattere }
+        if let effetto = Prova.valore("PROVA_EFFETTO").flatMap(Profilo.EffettoNome.init(rawValue:)) { profilo.effettoNome = effetto }
+        if Prova.valore("PROVA_VUOTO") != nil {
+            profilo.sfumatura = []
+            profilo.accento = nil
+            profilo.foto = nil
+            profilo.banner = nil
+            profilo.anello = nil
         }
         mio = profilo
         return profilo
@@ -322,22 +344,25 @@ final class MondoProva {
             profilo.sfondo = album[9 % album.count].artwork
             profilo.schedaOpacita = 0.78
             profilo.schedaSfocatura = 22
-            profilo.effettoNome = .alone
-            profilo.anello = Profilo.Anello(colore: persona.colore, alone: true)
+            profilo.effettoNome = .tinta
+            profilo.carattereNome = .grotesk
+            profilo.anello = Profilo.Anello(colore: persona.colore, doppio: true)
             profilo.inno = brani.dropFirst(7).first
             profilo.visite = 1206
             profilo.legami = [Profilo.Legame(tipo: "sito", url: URL(string: "https://giulia.example.com")!, etichetta: nil),
                               Profilo.Legame(tipo: "video", url: URL(string: "https://video.example.com/giuli")!, etichetta: nil)]
         case 1:
             profilo.effettoNome = .luccichio
-            profilo.anello = Profilo.Anello(colore: persona.colore, alone: false)
+            profilo.anello = Profilo.Anello(colore: persona.colore)
             profilo.inno = brani.dropFirst(9).first
             profilo.visite = 418
         case 2:
             profilo.effettoNome = .sfumato
+            profilo.carattereNome = .serif
             profilo.visite = 96
         case 3:
-            profilo.effettoNome = .macchina
+            profilo.effettoNome = .rilievo
+            profilo.carattereNome = .wide
             profilo.inno = brani.dropFirst(11).first
         default: break
         }
@@ -356,6 +381,8 @@ final class MondoProva {
     }
 
     func amiciInAscolto() async throws -> [AmicoInAscolto] {
+        // per provare la lastra vuota della Home
+        if Prova.valore("PROVA_AMICI") == "nessuno" { return [] }
         let brani = await mondo.materiale().brani
         return mondo.amici.prefix(6).enumerated().compactMap { posto, handle in
             guard let persona = mondo.persona(handle) else { return nil }
@@ -437,8 +464,9 @@ final class MondoProva {
         profilo.schedaOpacita = min(1, max(0.2, modifica.schedaOpacita))
         profilo.schedaSfocatura = min(30, max(0, modifica.schedaSfocatura))
         profilo.effettoNome = modifica.effettoNome
+        profilo.carattereNome = modifica.carattereNome
         profilo.anello = modifica.anello
-        profilo.inno = modifica.inno
+        profilo.inni = Array(modifica.inni.prefix(3))
         profilo.vetrina = Array(modifica.vetrina.prefix(6))
         profilo.legami = modifica.legami
         let discord = modifica.discord.trimmingCharacters(in: .whitespaces)
@@ -510,6 +538,27 @@ final class MondoProva {
     func entraConDiscord() async throws {
         try await Task.sleep(for: .milliseconds(600))
         account = Account(id: "io", email: "carpa@example.com", handle: "carpa", nome: "carpa")
+    }
+
+    func entraConGoogle() async throws {
+        try await Task.sleep(for: .milliseconds(600))
+        account = Account(id: "io", email: "carpa@example.com", handle: "carpa", nome: "carpa")
+    }
+
+    func collega(_ esterno: AccountEsterno) async throws {
+        try await Task.sleep(for: .milliseconds(400))
+        if esterno == .google { account?.google = true } else { account?.discord = "carpa" }
+    }
+
+    func scollega(_ esterno: AccountEsterno) async throws {
+        try await Task.sleep(for: .milliseconds(250))
+        if esterno == .google { account?.google = false } else { account?.discord = nil }
+    }
+
+    func scegliHandle(_ handle: String) async throws {
+        try await Task.sleep(for: .milliseconds(300))
+        account?.handle = handle
+        account?.scegliHandle = false
     }
 
     func esci() async { account = nil }
@@ -673,4 +722,93 @@ final class MondoProva {
     }
 
     func risolvi(incerto id: String, con brano: Track?) async { incerti.removeAll { $0.id == id } }
+
+    /// L'ultima anteprima finta: da file un archivio intero, da link una playlist sola.
+    private var anteprima: AnteprimaImportazione?
+
+    func anteprimaImportazione(file: [URL], link: String?) async throws -> AnteprimaImportazione {
+        let indirizzo = (link ?? "").trimmingCharacters(in: .whitespaces)
+        guard !file.isEmpty || !indirizzo.isEmpty || spotifyCollegato || youtubeCollegato else { throw Avviso("Choose a file or paste a link.") }
+        if file.isEmpty, !indirizzo.isEmpty, URL(string: indirizzo)?.scheme != "https" { throw Avviso("The link must start with https://") }
+        let figure = await MondoProva.comune.materiale().brani.compactMap(\.artwork)
+        func figura(_ posto: Int) -> URL? { figure.isEmpty ? nil : figure[posto % figure.count] }
+        try await Task.sleep(for: .milliseconds(300))
+        var voci: [AnteprimaImportazione.Voce]
+        // `PROVA_IMPORTA_TUTTO=1`: anche dal link finto arriva l'archivio intero, per provare l'elenco lungo
+        if file.isEmpty, !spotifyCollegato, !youtubeCollegato, Prova.valore("PROVA_IMPORTA_TUTTO") == nil {
+            voci = [.init(id: "link", tipo: .playlist, nome: "Playlist from the link", quanti: 49, copertina: figura(2))]
+        } else {
+            voci = [.init(id: "preferiti", tipo: .preferiti, nome: "Liked songs", quanti: 420),
+                    .init(id: "notti", tipo: .playlist, nome: "notti in tangenziale", quanti: 59, copertina: figura(1)),
+                    .init(id: "corsa", tipo: .playlist, nome: "da corsa", quanti: 35, copertina: figura(4)),
+                    .init(id: "domenica", tipo: .playlist, nome: "domenica mattina", quanti: 22, copertina: figura(6)),
+                    .init(id: "cucina", tipo: .playlist, nome: "Kitchen radio", quanti: 41),
+                    .init(id: "studio", tipo: .playlist, nome: "focus, no words", quanti: 118, copertina: figura(9)),
+                    .init(id: "estate", tipo: .playlist, nome: "summer 2019", quanti: 64, copertina: figura(11)),
+                    .init(id: "daily", tipo: .playlist, nome: "Daily Mix 1", quanti: 50, copertina: figura(13),
+                          bloccata: "Spotify only shares playlists you made. Add your Spotify data export to bring them."),
+                    .init(id: "album", tipo: .album, nome: "Saved albums", quanti: 24),
+                    .init(id: "artisti", tipo: .artisti, nome: "Followed artists", quanti: 31)]
+        }
+        if youtubeCollegato || Prova.valore("PROVA_IMPORTA_TUTTO") != nil {
+            voci += [.init(id: "yt-piaciuti", tipo: .preferiti, nome: "Liked videos", quanti: 318),
+                     .init(id: "yt-viaggio", tipo: .playlist, nome: "in treno", quanti: 27, copertina: figura(15)),
+                     .init(id: "yt-live", tipo: .playlist, nome: "live sessions", quanti: 12, copertina: figura(17))]
+        }
+        let letta = AnteprimaImportazione(voci: voci)
+        anteprima = letta
+        return letta
+    }
+
+    func importa(scelte: Set<String>, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        guard let anteprima else { throw Avviso("Read your files again, then choose what to import.") }
+        let scelte = anteprima.sceglibili.filter { scelte.contains($0.id) }
+        guard !scelte.isEmpty else { throw Avviso("Choose at least one list to import.") }
+        let brani = await MondoProva.comune.materiale().brani
+        let passi = 22
+        for passo in 1...passi {
+            try Task.checkCancellation()
+            let brano = brani[passo % max(1, brani.count)]
+            avanzamento(Double(passo) / Double(passi), "\(brano.title), \(brano.artistLine)")
+            try await Task.sleep(for: .milliseconds(110))
+        }
+        // circa un brano su cento resta incerto e qualcuno manca: come un'importazione vera
+        let liste = scelte.map { voce -> EsitoImportazione.Lista in
+            let brani = voce.tipo == .playlist || voce.tipo == .preferiti
+            let incerti = brani ? (voce.quanti >= 100 ? 2 : voce.quanti >= 40 ? 1 : 0) : 0
+            let mancanti = voce.quanti / 30
+            return .init(id: voce.id, nome: voce.nome, trovati: voce.quanti - incerti - mancanti, incerti: incerti, mancanti: mancanti, diBrani: brani)
+        }
+        func candidati(_ da: Int) -> [Track] { Array(brani.dropFirst(da).prefix(3)) }
+        var nuovi: [EsitoImportazione.Incerto] = []
+        for lista in liste {
+            for numero in 0..<lista.incerti {
+                nuovi.append(.init(id: "\(lista.id).\(numero)", lista: lista.nome,
+                                   cercato: numero == 0 ? "Luce bassa (versione 2019), Orchestra di prova" : "Tangenziale est, dal vivo",
+                                   candidati: candidati(3 + nuovi.count * 4)))
+            }
+        }
+        incerti = nuovi
+        return EsitoImportazione(liste: liste, avvisi: [], incerti: nuovi)
+    }
+
+    private(set) var spotifyCollegato = false
+    private(set) var youtubeCollegato = false
+
+    func collegaYouTube(clientID: String, segreto: String) async throws {
+        guard clientID.trimmingCharacters(in: .whitespaces).hasSuffix(".apps.googleusercontent.com") else {
+            throw Avviso("That doesn't look like a Google client ID. It ends with .apps.googleusercontent.com.")
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        youtubeCollegato = true
+    }
+
+    func collegaSpotify(clientID: String) async throws {
+        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id.count == 32, id.allSatisfy(\.isHexDigit) else {
+            throw Avviso("That doesn't look like a Spotify client ID. It's the 32 characters under Basic information in your app.")
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        spotifyCollegato = true
+    }
 }

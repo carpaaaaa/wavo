@@ -1,34 +1,192 @@
+import PlayerCore
 import PlayerModels
 import SwiftUI
 
-/// La Home: da dove riprendere e cosa c'è di nuovo per te.
+/// La Home: dall'alto, cosa hai ascoltato da poco, i consigli fatti sui tuoi gusti, poi i generi che ascolti di più con
+/// quello che ci gira adesso, le classifiche e tutti i generi. Le sezioni arrivano una per volta, appena pronte.
 struct VistaHome: View {
     @Environment(AppModel.self) private var app
+    @State private var largo: CGFloat = 760
+
+    private var scoperta: Scoperta { app.scoperta }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                TitoloSezione("Jump back in")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    ForEach(app.riprendi.prefix(6)) { album in
-                        TesseraAlbum(album: album)
-                    }
+            VStack(alignment: .leading, spacing: 34) {
+                Text(saluto)
+                    .carattere(30, .extra, stretto: -0.03)
+                    .foregroundStyle(Tema.inchiostro)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, -6)
+                ForEach(scoperta.sezioni) { sezione in
+                    VistaSezione(sezione: sezione, largo: largo)
+                        .transition(.opacity)
                 }
-                TitoloSezione("Made for you").padding(.top, 10)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 18) {
-                    ForEach(app.perTe.prefix(8)) { brano in
-                        SchedaBrano(brano: brano) { app.lettore.suona(brano, coda: app.perTe) }
+                if scoperta.sezioni.isEmpty {
+                    if scoperta.caricando || !scoperta.provato {
+                        Rotella(colore: Tema.inchiostro3).frame(maxWidth: .infinity).padding(.top, 60)
+                    } else {
+                        RigaSola("Can't load recommendations right now").padding(.top, 60)
                     }
                 }
             }
+            .misuraLarghezza($largo)
             .padding(.leading, Tema.margine)
-            // la lastra degli amici sta sopra a destra: i contenuti le lasciano il posto
+            // la lastra degli amici sta sopra a destra, come una colonna fissa: i contenuti le lasciano il posto
             .padding(.trailing, app.amiciAperti ? 286 : Tema.margine)
             .padding(.top, 8)
             // spazio per la barra del lettore
             .padding(.bottom, Tema.sottoLettore)
+            .animation(Tema.breve, value: scoperta.sezioni.map(\.id))
         }
         .scrollIndicators(.never)
+        // si legge a ogni ritorno sulla Home e dopo l'accesso; una Home fatta da poco si lascia com'è
+        .task(id: app.profilo?.handle) { await scoperta.carica(app) }
+        .onChange(of: app.cronologia.versione) { scoperta.aggiornaLocali(app) }
+    }
+
+    private var saluto: String {
+        let ora = Calendar.current.component(.hour, from: Date())
+        let parte = ora < 5 ? "Good night" : ora < 12 ? "Good morning" : ora < 18 ? "Good afternoon" : "Good evening"
+        guard let nome = app.profilo?.nome.split(separator: " ").first.map(String.init), !nome.isEmpty else { return parte }
+        return "\(parte), \(nome)"
+    }
+}
+
+/// Una sezione della Home: il titolo e una fila che scorre, o la griglia dei generi.
+private struct VistaSezione: View {
+    let sezione: SezioneHome
+    let largo: CGFloat
+
+    @Environment(AppModel.self) private var app
+
+    /// Quante schede stanno nella larghezza: da due a sei, mai più strette di 160.
+    private var colonne: Int { min(6, Griglia.colonne(largo, minimo: 160, spazio: 16)) }
+
+    private var vaiAlGenere: (testo: String, fai: () -> Void)? {
+        sezione.genere.map { genere in ("See all", { app.vai(.genere(genere)) }) }
+    }
+
+    var body: some View {
+        switch sezione.contenuto {
+        case .brani(let brani):
+            Carosello(titolo: sezione.titolo, azione: vaiAlGenere, quante: brani.count, colonne: colonne) { i in
+                SchedaBrano(brano: brani[i]) { app.lettore.suona(brani[i], coda: brani) }
+            }
+        case .album(let album):
+            Carosello(titolo: sezione.titolo, azione: vaiAlGenere, quante: album.count, colonne: colonne) { i in
+                SchedaRaccolta(figura: album[i].artwork, sopra: album[i].title, sotto: album[i].artistLine,
+                               suona: { Scaffale.comune.suona(album: album[i].id, in: app) }) { app.vai(.album(album[i].id)) }
+            }
+        case .artisti(let artisti):
+            Carosello(titolo: sezione.titolo, quante: artisti.count, colonne: colonne) { i in
+                SchedaRaccolta(figura: artisti[i].image, sopra: artisti[i].name, tonda: true) { app.vai(.artista(artisti[i].id)) }
+            }
+        case .playlist(let liste):
+            Carosello(titolo: sezione.titolo, quante: liste.count, colonne: colonne) { i in
+                SchedaRaccolta(figura: liste[i].copertina, sopra: liste[i].titolo, sotto: liste[i].sottotitolo,
+                               suona: { Scaffale.comune.suona(playlist: liste[i].id, in: app) }) { app.vai(.playlist(liste[i].id)) }
+            }
+        case .generi(let generi):
+            VStack(alignment: .leading, spacing: 12) {
+                TitoloSezione(sezione.titolo)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: max(2, min(4, colonne))), spacing: 12) {
+                    ForEach(generi) { genere in TesseraGenere(genere: genere) }
+                }
+            }
+        }
+    }
+}
+
+/// Una fila di schede che scorre di lato: le frecce accanto al titolo vanno avanti e indietro di una pagina.
+struct Carosello<Scheda: View>: View {
+    let titolo: String
+    var azione: (testo: String, fai: () -> Void)? = nil
+    let quante: Int
+    let colonne: Int
+    @ViewBuilder let scheda: (Int) -> Scheda
+
+    @State private var primo: Int? = 0
+    @Environment(\.accessibilityReduceMotion) private var fermo
+
+    private var inizio: Int { primo ?? 0 }
+    private var ultimaPagina: Int { max(0, quante - colonne) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                TitoloSezione(titolo)
+                if let azione { AzioneScritta(azione.testo, azione: azione.fai).fixedSize() }
+                if quante > colonne {
+                    HStack(spacing: 6) {
+                        Freccia(nome: "chevron.left", etichetta: "Previous", attiva: inizio > 0) { vai(-colonne) }
+                        Freccia(nome: "chevron.right", etichetta: "Next", attiva: inizio < ultimaPagina) { vai(colonne) }
+                    }
+                }
+            }
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(0..<quante, id: \.self) { i in
+                        scheda(i).containerRelativeFrame(.horizontal, count: colonne, spacing: 16)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollPosition(id: $primo, anchor: .leading)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.never)
+        }
+        // se la fila si accorcia (le sezioni si rileggono) non si resta oltre la fine
+        .onChange(of: quante) { if inizio > ultimaPagina { primo = ultimaPagina } }
+    }
+
+    private func vai(_ passo: Int) {
+        withAnimation(.molla(fermo: fermo)) { primo = max(0, min(ultimaPagina, inizio + passo)) }
+    }
+}
+
+/// Una freccia piccola e tonda, per le file che scorrono.
+private struct Freccia: View {
+    let nome: String
+    let etichetta: String
+    let attiva: Bool
+    let azione: () -> Void
+
+    var body: some View {
+        Button(action: azione) {
+            Icona(nome, misura: 11, peso: .bold)
+                .foregroundStyle(Tema.inchiostro)
+                .frame(width: 28, height: 28)
+                .background(Tema.piano, in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(Premuto())
+        .disabled(!attiva)
+        .opacity(attiva ? 1 : 0.4)
+        .accessibilityLabel(etichetta)
+    }
+}
+
+/// Un genere: un riquadro pieno col nome al centro. Si preme per aprire la sua pagina.
+struct TesseraGenere: View {
+    let genere: Genre
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button { app.vai(.genere(genere)) } label: {
+            Text(genere.name)
+                .carattere(15, .grassetto, stretto: -0.01)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 84)
+                .background(ColoreGenere.colore(genere), in: .rect(cornerRadius: 16, style: .continuous))
+                .contentShape(.rect(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(Premuto())
+        .accessibilityLabel(genere.name)
     }
 }
 
@@ -82,7 +240,7 @@ struct SchedaBrano: View {
     }
 }
 
-/// La lastra di vetro degli amici: chi ascolta cosa, e gli inviti alle jam.
+/// La lastra degli amici: chi ascolta cosa, e gli inviti alle jam.
 struct LastraAmici: View {
     @Environment(AppModel.self) private var app
     @Environment(Aspetto.self) private var aspetto
@@ -91,8 +249,24 @@ struct LastraAmici: View {
     var body: some View {
         Lastra(raggio: 22) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Friends listening").carattere(14, .grassetto).foregroundStyle(Tema.inchiostro)
-                    .padding(.horizontal, 4).padding(.bottom, 6)
+                // il titolo al centro della lastra, con lo stesso respiro sopra e sotto
+                Text("Friends listening").carattere(14, .grassetto, stretto: -0.01).foregroundStyle(Tema.inchiostro)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 4).padding(.bottom, 8)
+                if app.amici.isEmpty {
+                    // nessuno in ascolto: lo si dice, al centro, invece di una lastra vuota
+                    VStack(spacing: 8) {
+                        Icona("headphones", misura: 18).foregroundStyle(Tema.inchiostro3)
+                        Text("No one is listening right now").carattere(13, .semi).foregroundStyle(Tema.inchiostro2)
+                        Text("When your friends play something, it shows up here.")
+                            .carattere(12).foregroundStyle(Tema.inchiostro3)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 10)
+                }
                 ForEach(app.amici) { amico in
                     HStack(spacing: 10) {
                         Avatar(url: amico.foto, nome: amico.nome, lato: 34, colore: Color(hex: amico.colore))

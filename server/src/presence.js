@@ -5,12 +5,16 @@ import { json, noContent, readJson, invalid, checkBool, checkText } from './http
 import { checkSnapshot } from './tracks.js';
 import { U_COLUMNS, compactFrom, sharesListening } from './users.js';
 import { creditListening } from './stats.js';
+import { presenceFreshMs, presenceSeconds, cadence } from './cadence.js';
+import { listNotifications } from './notifications.js';
 
-// Oltre i 2 minuti senza aggiornamenti non è più «sta ascoltando» ma «ultimo ascolto».
-export const PRESENCE_FRESH_MS = 2 * 60 * 1000;
+// Oltre un intervallo di presenza (più un minuto) senza aggiornamenti non è più «sta ascoltando» ma «ultimo
+// ascolto»: presenceFreshMs in src/cadence.js.
 // L'ultimo ascolto resta visibile una settimana, poi la riga si cancella (pulizie di ogni ora).
 export const PRESENCE_KEEP_MS = 7 * 86_400_000;
 const CONTEXT_KINDS = ['playlist', 'album', 'artist', 'jam', 'library'];
+// Sotto questa distanza una chiamata identica alla precedente non scrive niente (vedi putPresence).
+const MIN_GAP_MS = 4000;
 
 function checkContext(raw) {
   if (raw == null) return null;
@@ -31,13 +35,35 @@ export async function putPresence(c) {
   const playing = body.playing == null ? true : checkBool(body.playing, 'playing');
   const context = checkContext(body.context);
   const now = c.now;
+  // Ogni risposta ripete ogni quanto chiamare: anche l'app che non è mai davanti (e non fa il controllo periodico)
+  // sa quando il server ha cambiato i tempi.
+  const answer = (shared) => json({ shared, presence_seconds: presenceSeconds(c.env) });
+
+  // Una chiamata uguale a quella di prima (stesso brano, stesso stato) a meno di 4 secondi di distanza non cambia
+  // niente: si risponde senza scrivere. L'app non lo fa mai (aspetta 5 secondi fra due chiamate); un client che
+  // martella consumerebbe le scritture del database di tutti.
+  const before = await c.db
+    .prepare(
+      `SELECT s.last_at, s.playing, json_extract(p.track, '$.key') AS track_key
+       FROM user_stats s LEFT JOIN presence p ON p.user_id = s.user_id WHERE s.user_id = ?1`,
+    )
+    .bind(c.me.id)
+    .first();
+  const key = JSON.parse(track)?.key ?? null;
+  const shares = sharesListening(c.me, now);
+  // Uguale vuol dire: lo stesso brano già salvato, oppure niente da salvare (condivisione spenta) e niente salvato.
+  const same = before?.track_key != null ? before.track_key === key : !shares;
+  if (before && now - before.last_at >= 0 && now - before.last_at < MIN_GAP_MS && before.playing === (playing ? 1 : 0) && same) {
+    return answer(shares);
+  }
+
   // Il tempo di ascolto si conta comunque, anche se qui sotto non si salva niente di quello che suona.
   await creditListening(c, playing);
 
   // Condivisione spenta o sessione privata: non si salva niente, e quello che c'era va via.
-  if (!sharesListening(c.me, now)) {
+  if (!shares) {
     await c.db.prepare('DELETE FROM presence WHERE user_id = ?1').bind(c.me.id).run();
-    return json({ shared: false });
+    return answer(false);
   }
   await c.db
     .prepare(
@@ -46,7 +72,7 @@ export async function putPresence(c) {
     )
     .bind(c.me.id, track, position, playing ? 1 : 0, context ? JSON.stringify(context) : null, now)
     .run();
-  return json({ shared: true });
+  return answer(true);
 }
 
 // Smette di condividere adesso. Vale anche per l'orologio dell'ascolto: si conta il tempo fino a qui, poi si ferma.
@@ -75,10 +101,18 @@ export async function friendsActivity(c) {
     items: results.map((row) => ({
       user: compactFrom(row),
       track: JSON.parse(row.track),
-      playing: Boolean(row.playing) && now - row.updated_at <= PRESENCE_FRESH_MS,
+      playing: Boolean(row.playing) && now - row.updated_at <= presenceFreshMs(c.env),
       position_ms: row.position_ms,
       context: row.context ? JSON.parse(row.context) : null,
       updated_at: row.updated_at,
     })),
   });
+}
+
+// GET /v1/me/pulse: il controllo periodico dell'app in una richiesta sola. Le notifiche (con gli inviti alle jam) e
+// gli amici in ascolto, come GET /v1/notifications e GET /v1/me/activity, più i tempi da usare (src/cadence.js).
+// Prima erano due chiamate ogni 20 e 60 secondi; ora è una ogni PULSE_SECONDS, e solo con la finestra davanti.
+export async function pulse(c) {
+  const [notifications, activity] = await Promise.all([listNotifications(c), friendsActivity(c)]);
+  return json({ notifications: await notifications.json(), activity: await activity.json(), ...cadence(c.env) });
 }

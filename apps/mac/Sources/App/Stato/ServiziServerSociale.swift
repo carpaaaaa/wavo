@@ -48,8 +48,12 @@ final class ServerSociale: ServizioSociale {
     }
 
     func amiciInAscolto() async throws -> [AmicoInAscolto] {
-        let voci = try await alServer { try await client.friendsActivity() }
-        return voci.map { voce in
+        amiciInAscolto(da: try await alServer { try await client.friendsActivity() })
+    }
+
+    /// Gli amici in ascolto da voci già arrivate (per esempio col controllo periodico, `Server.controlloPeriodico`).
+    func amiciInAscolto(da voci: [ActivityEntry]) -> [AmicoInAscolto] {
+        voci.map { voce in
             let p = Converti.persona(voce.user, .amico, client)
             return AmicoInAscolto(id: p.id, nome: p.nome, handle: p.handle, foto: p.foto, colore: p.colore, brano: voce.track, suona: voce.playing)
         }
@@ -131,12 +135,15 @@ final class ServerSociale: ServizioSociale {
         var profilo = base(me.user.profile)
         profilo.amicizia = .io
         profilo.amici = me.counts.friends
-        profilo.visite = me.user.views
+        // con «Show profile views» spento il numero sparisce anche dal mio profilo (il server me lo manda comunque)
+        profilo.visite = me.user.privacy.showViews ? me.user.views : nil
         profilo.discord = me.user.privacy.showDiscord ? me.user.discord?.username : nil
         if let numeri = await numeri {
             profilo.oreStagione = numeri.season.seconds / 3600
             profilo.postoStagione = numeri.season.rank
             profilo.giorniDiFila = numeri.streakDays
+            profilo.progressi = Profilo.Progressi(minuti: numeri.totalSeconds / 60, serie: numeri.streakDays,
+                                                  follower: numeri.topPlaylistFollowers, stanze: numeri.roomsHosted)
         }
         profilo.playlist = schede(await liste ?? [])
         return profilo
@@ -189,10 +196,12 @@ final class ServerSociale: ServizioSociale {
         profilo.schedaOpacita = u.card?.opacity ?? 1
         profilo.schedaSfocatura = u.card?.blur ?? 0
         profilo.effettoNome = Converti.effetto(u.nameEffect)
+        profilo.carattereNome = u.theme?.font.flatMap(Profilo.CarattereNome.init(rawValue:)) ?? .jakarta
+        // l'anello con l'alone di prima diventa una linea semplice
         if let anello = u.avatarRing, anello.style != .none {
-            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, alone: anello.style == .glow)
+            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double)
         }
-        profilo.inno = u.anthem
+        profilo.inni = Array(u.anthems.prefix(3))
         profilo.luogo = u.location
         profilo.pronomi = u.pronouns
         profilo.legami = u.links.compactMap { link in
@@ -230,11 +239,13 @@ final class ServerSociale: ServizioSociale {
         if modifica.handle != io.handle { patch.handle = modifica.handle }
         patch.accent = .set(Converti.hex(modifica.accento))
         patch.theme = modifica.sfumatura.isEmpty ? .clear
-            : .set(ProfileTheme(colors: modifica.sfumatura.prefix(3).map(Converti.hex), angle: min(360, max(0, Int(modifica.verso.rounded())))))
+            : .set(ProfileTheme(colors: modifica.sfumatura.prefix(3).map(Converti.hex), angle: min(360, max(0, Int(modifica.verso.rounded()))),
+                                font: modifica.carattereNome == .jakarta ? nil : modifica.carattereNome.rawValue))
         patch.card = .set(ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded()))))
         patch.nameEffect = Converti.effetto(modifica.effettoNome)
-        patch.avatarRing = modifica.anello.map { .set(AvatarRing(color: Converti.hex($0.colore), style: $0.alone ? .glow : .solid)) } ?? .clear
-        patch.anthem = modifica.inno.map { .set($0) } ?? .clear
+        patch.avatarRing = modifica.anello.map { .set(AvatarRing(color: Converti.hex($0.colore), style: $0.doppio ? .double : .solid)) } ?? .clear
+        // le canzoni vanno tutte insieme: l'elenco sostituisce quello di prima, vuoto le toglie
+        patch.anthems = Array(modifica.inni.prefix(3))
         patch.showcase = modifica.vetrina.prefix(6).map(Converti.vetrina)
         // un legame che non è cambiato tiene il tipo preciso che aveva sul server
         patch.links = modifica.legami.map { legame in
@@ -253,7 +264,9 @@ final class ServerSociale: ServizioSociale {
         try await immagine(.banner, nuova: modifica.nuovoBanner, togli: modifica.togliBanner)
         try await immagine(.background, nuova: modifica.nuovoSfondo, togli: modifica.togliSfondo)
         if let account = server.account.account {
-            server.account.account = Account(id: account.id, email: account.email, handle: salvato.user.handle, nome: salvato.user.displayName)
+            var nuovo = Account(salvato.user)
+            if nuovo.email.isEmpty { nuovo.email = account.email }
+            server.account.account = nuovo
         }
         return try await mio()
     }

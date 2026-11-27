@@ -12,12 +12,14 @@ struct PannelloCoda: View {
 
     private static let altoRiga: CGFloat = 44
     private static let spazio: CGFloat = 2
+    /// Il titolo «Autoplay» sopra il primo brano arrivato da solo, con il suo respiro.
+    private static let altoTitoloAutomatici: CGFloat = 30
     /// Quante righe si vedono prima di scorrere: mezza in più dice che sotto ce ne sono altre.
     private static let righeInVista: CGFloat = 6.5
 
     var body: some View {
         let lettore = app.lettore
-        Lastra(raggio: 22) {
+        Lastra(raggio: 22, galleggia: true) {
             VStack(alignment: .leading, spacing: 0) {
                 if let corrente = lettore.corrente {
                     titolo("Now playing")
@@ -27,6 +29,10 @@ struct PannelloCoda: View {
                     HStack(alignment: .firstTextBaseline) {
                         titolo("Up next")
                         Spacer()
+                        // la riproduzione automatica: finita la coda ne arrivano di nuove, mai una già sentita
+                        AzioneScritta(lettore.continua ? "Autoplay on" : "Autoplay off") { lettore.continua.toggle() }
+                            .padding(.trailing, lettore.prossimi.isEmpty ? 4 : 10)
+                            .accessibilityLabel(lettore.continua ? "Turn autoplay off" : "Turn autoplay on")
                         if !lettore.prossimi.isEmpty {
                             AzioneScritta("Clear") { svuota() }
                                 .padding(.trailing, 4)
@@ -41,13 +47,9 @@ struct PannelloCoda: View {
             }
             .padding(12)
             .frame(width: 340)
-            // negli scatti fuori schermo il vetro non si disegna: lì la lastra prende il piano pieno, per poterla leggere
-            .background(Self.scatto ? Tema.piano : .clear, in: .rect(cornerRadius: 22, style: .continuous))
         }
         .task { await Scaffale.comune.prepara(app) }
     }
-
-    private static let scatto = ProcessInfo.processInfo.environment["SCATTO"] != nil
 
     private func titolo(_ testo: String) -> some View {
         Text(testo).carattere(14, .grassetto).foregroundStyle(Tema.inchiostro)
@@ -61,22 +63,32 @@ struct PannelloCoda: View {
                 .carattere(12).foregroundStyle(Tema.inchiostro2)
                 .padding(.horizontal, 4).padding(.top, 2).padding(.bottom, 6)
         } else {
-            let alto = CGFloat(righe.count) * (Self.altoRiga + Self.spazio) - Self.spazio
+            // dove cominciano i brani arrivati da soli: lì sta il titolo «Autoplay»
+            let primoAutomatico = righe.firstIndex { lettore.automatici.contains($0.brano.key) }
+            let alto = CGFloat(righe.count) * (Self.altoRiga + Self.spazio) - Self.spazio + (primoAutomatico == nil ? 0 : Self.altoTitoloAutomatici)
             let inVista = Self.righeInVista * (Self.altoRiga + Self.spazio)
             ScrollView {
                 LazyVStack(spacing: Self.spazio) {
                     ForEach(Array(righe.enumerated()), id: \.element.nome) { posto, riga in
-                        RigaCoda(brano: riga.brano, premi: { lettore.salta(a: riga.brano) }, togli: {
-                            withAnimation(.molla(fermo: fermo)) { lettore.togliDaiProssimi(posto) }
-                        })
-                        .opacity(trascino.inMano == riga.nome ? 0.4 : 1)
-                        .onDrag {
-                            trascino.comincia(riga.nome)
-                            return NSItemProvider(object: "\(riga.brano.title), \(riga.brano.artistLine)" as NSString)
-                        } preview: {
-                            BranoInMano(brano: riga.brano)
+                        VStack(alignment: .leading, spacing: Self.spazio) {
+                            if posto == primoAutomatico {
+                                Text("Autoplay").carattere(12, .semi).foregroundStyle(Tema.inchiostro2)
+                                    .padding(.horizontal, 4)
+                                    .frame(height: Self.altoTitoloAutomatici - Self.spazio, alignment: .bottom)
+                                    .padding(.bottom, 2)
+                            }
+                            RigaCoda(brano: riga.brano, premi: { lettore.salta(a: riga.brano) }, togli: {
+                                withAnimation(.molla(fermo: fermo)) { lettore.togliDaiProssimi(posto) }
+                            })
+                            .opacity(trascino.inMano == riga.nome ? 0.4 : 1)
+                            .onDrag {
+                                trascino.comincia(riga.nome)
+                                return NSItemProvider(object: "\(riga.brano.title), \(riga.brano.artistLine)" as NSString)
+                            } preview: {
+                                BranoInMano(brano: riga.brano)
+                            }
+                            .onDrop(of: [.plainText], delegate: SpostaInCoda(bersaglio: riga.nome, lettore: lettore, trascino: trascino, fermo: fermo))
                         }
-                        .onDrop(of: [.plainText], delegate: SpostaInCoda(bersaglio: riga.nome, lettore: lettore, trascino: trascino, fermo: fermo))
                     }
                 }
             }
@@ -102,9 +114,7 @@ struct PannelloCoda: View {
     }
 
     private func svuota() {
-        withAnimation(.molla(fermo: fermo)) {
-            for _ in app.lettore.prossimi { app.lettore.togliDaiProssimi(0) }
-        }
+        withAnimation(.molla(fermo: fermo)) { app.lettore.svuotaProssimi() }
     }
 
     /// Lo stesso brano può stare in coda più volte: a ogni riga un nome suo, che la segue quando cambia posto.

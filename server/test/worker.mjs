@@ -50,7 +50,9 @@ export async function startWorker({ bindings = {}, outbound = null, ratelimits =
   files.sort((a, b) => (a === 'index.js' ? -1 : b === 'index.js' ? 1 : a.localeCompare(b)));
   // Di base: posta finta, nessun badge ai primi iscritti (così le notifiche dei test sono solo quelle che il test
   // fa nascere) e l'orologio dei test acceso (l'intestazione X-Test-Now sposta l'ora di una richiesta).
-  const merged = { MAIL_FROM: 'Prova <noreply@example.com>', RESEND_API_KEY: 're_chiave_finta', EARLY_SUPPORTERS: '0', TEST_CLOCK: '1', ...bindings };
+  const merged = { MAIL_FROM: 'Prova <noreply@example.com>', RESEND_API_KEY: 're_chiave_finta', EARLY_SUPPORTERS: '0', TEST_CLOCK: '1',
+    // La cadenza di prima (30 secondi): le prove di ascolto e presenza contano su 90 secondi e 2 minuti. pulse.test la cambia.
+    PRESENCE_SECONDS: '30', ...bindings };
   for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
 
   const mf = new Miniflare(convertV4MiniflareOptions({

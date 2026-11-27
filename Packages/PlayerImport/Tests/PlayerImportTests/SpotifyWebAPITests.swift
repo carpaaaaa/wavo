@@ -178,12 +178,47 @@ import Testing
 
     @Test func playlistDaUnLinkConLAppCollegata() async throws {
         let http = FakeHTTP()
-        http.on("\(base)/playlists/37i9dQZF1DXcBWIGoYBM5M?fields=id,name,description,collaborative,owner(display_name)",
+        http.on("\(base)/playlists/37i9dQZF1DXcBWIGoYBM5M?fields=id,name,description,collaborative,owner(display_name),images",
                 .json("{\"id\":\"37i9dQZF1DXcBWIGoYBM5M\",\"name\":\"Road trip\",\"description\":\"South\",\"owner\":{\"display_name\":\"someone\"}}"))
         http.on("\(base)/playlists/37i9dQZF1DXcBWIGoYBM5M/items?limit=50&offset=0", .json("{\"items\":[{\"item\":\(track("67Hna13dNDkZvBpTXRIaOJ", "Teardrop", ["Massive Attack"]))}],\"next\":null}"))
         let importer = LinkImporter(http: http, identity: testIdentity, clock: TestClock().clock, spotify: api(http))
         let bundle = try await importer.read("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc")
         #expect(bundle.collections[0].name == "Road trip" && bundle.collections[0].origin == ImportOrigin.spotifyAPI)
         #expect(bundle.collections[0].completeness == .complete && bundle.collections[0].items.count == 1)
+    }
+}
+
+@Suite struct SpotifyOverviewTests {
+    let base = "https://api.spotify.com/v1"
+
+    @Test func panoramicaSenzaLeggereIBrani() async throws {
+        let http = FakeHTTP()
+        http.on("\(base)/me", .json(#"{"id":"carpa","display_name":"carpa"}"#))
+        http.on("\(base)/me/tracks?limit=1&offset=0", .json(#"{"items":[],"total":412}"#))
+        http.on("\(base)/me/playlists?limit=50&offset=0", .json("""
+        {"items":[{"id":"aaa","name":"Mine","owner":{"id":"carpa"},"items":{"total":12},
+                   "images":[{"url":"https://i.scdn.co/image/big","width":640},{"url":"https://i.scdn.co/image/small","width":60}]},
+                  {"id":"bbb","name":"Someone else's","owner":{"id":"other"},"items":{"total":30},"images":[{"url":"http://insecure.example/a.jpg"}]},
+                  {"id":"ccc","name":"Shared","owner":{"id":"other"},"collaborative":true,"items":{"total":4}}],"next":null}
+        """))
+        http.on("\(base)/me/albums?limit=1&offset=0", .json(#"{"items":[],"total":38}"#))
+        http.on("\(base)/me/following?type=artist&limit=1", .json(#"{"artists":{"items":[],"total":17}}"#))
+        let api = SpotifyWebAPI(http: http, identity: testIdentity, tokens: FakeTokens(), clock: TestClock().clock)
+        let overview = try await api.overview()
+        #expect(overview.likedCount == 412 && overview.albumCount == 38 && overview.artistCount == 17 && overview.userID == "carpa")
+        #expect(overview.playlists.map(\.trackCount) == [12, 30, 4])
+        #expect(overview.playlists[0].artworkURL?.absoluteString == "https://i.scdn.co/image/big")
+        #expect(overview.playlists[1].artworkURL == nil)
+        #expect(overview.playlists.map(overview.canReadTracks) == [true, false, true])
+        // nessuna richiesta dei brani
+        #expect(!http.urls.contains { $0.contains("/items?") || $0.contains("/tracks?limit=50") })
+    }
+}
+
+@Suite struct DeezerArtworkTests {
+    @Test func copertinaDellaPlaylist() {
+        let url = DeezerReader.artwork(["picture": "https://cdn.example/p.jpg", "picture_xl": "https://cdn.example/xl.jpg"], "picture")
+        #expect(url?.absoluteString == "https://cdn.example/xl.jpg")
+        #expect(DeezerReader.artwork(["cover_big": "http://cdn.example/b.jpg"], "cover") == nil)
     }
 }

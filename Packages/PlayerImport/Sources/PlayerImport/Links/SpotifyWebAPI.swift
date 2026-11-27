@@ -14,10 +14,15 @@ public actor SpotifyWebAPI {
         public var owner: String?
         public var trackCount: Int?
         public var isCollaborative: Bool
+        /// La copertina più grande che il servizio dà.
+        public var artworkURL: URL?
+        /// L'identificativo di chi l'ha fatta.
+        public var ownerID: String?
 
-        public init(id: String, name: String, description: String? = nil, owner: String? = nil, trackCount: Int? = nil, isCollaborative: Bool = false) {
+        public init(id: String, name: String, description: String? = nil, owner: String? = nil, trackCount: Int? = nil, isCollaborative: Bool = false,
+                    artworkURL: URL? = nil) {
             self.id = id; self.name = name; self.description = description; self.owner = owner
-            self.trackCount = trackCount; self.isCollaborative = isCollaborative
+            self.trackCount = trackCount; self.isCollaborative = isCollaborative; self.artworkURL = artworkURL
         }
     }
 
@@ -54,7 +59,7 @@ public actor SpotifyWebAPI {
         var bundle = ImportBundle()
         bundle.collections.append(ImportedCollection(name: summary.name, kind: .playlist, description: summary.description, items: items,
                                                      origin: ImportOrigin.spotifyAPI, declaredCount: summary.trackCount,
-                                                     sourceURL: URL(string: "https://open.spotify.com/playlist/\(id)")))
+                                                     sourceURL: URL(string: "https://open.spotify.com/playlist/\(id)"), artworkURL: summary.artworkURL))
         if episodes > 0 { bundle.warnings.append("\(summary.name): \(episodes) entries that are not songs (episodes or removed items) were skipped.") }
         return bundle
     }
@@ -62,7 +67,7 @@ public actor SpotifyWebAPI {
     /// Una playlist dal suo identificativo, per esempio quello di un link.
     public func playlist(id: String) async throws -> ImportBundle {
         let id = try Self.checked(id)
-        let meta = try await get(try url("/playlists/\(id)?fields=id,name,description,collaborative,owner(display_name)"))
+        let meta = try await get(try url("/playlists/\(id)?fields=id,name,description,collaborative,owner(display_name),images"))
         return try await playlist(Self.summary(meta) ?? PlaylistSummary(id: id, name: "Playlist"))
     }
 
@@ -92,6 +97,37 @@ public actor SpotifyWebAPI {
         }
         guard !artists.isEmpty else { return ImportBundle() }
         return ImportBundle(collections: [ImportedCollection(name: "Followed Artists", kind: .artists, artists: artists, origin: ImportOrigin.spotifyAPI)])
+    }
+
+    /// Quello che c'è nella libreria, senza leggere i brani: i totali di preferiti, album e artisti e l'elenco delle
+    /// playlist con copertina e numero di brani. Poi si leggono solo le raccolte scelte.
+    public struct Overview: Sendable, Hashable {
+        public var likedCount: Int
+        public var playlists: [PlaylistSummary]
+        public var albumCount: Int
+        public var artistCount: Int
+        /// Chi ha dato il permesso.
+        public var userID: String?
+
+        public init(likedCount: Int, playlists: [PlaylistSummary], albumCount: Int, artistCount: Int, userID: String? = nil) {
+            self.likedCount = likedCount; self.playlists = playlists; self.albumCount = albumCount; self.artistCount = artistCount
+            self.userID = userID
+        }
+
+        /// Dal 2026 un'app in modalità sviluppo legge i brani solo delle playlist fatte dalla persona o a più mani:
+        /// di quelle seguite dà solo il nome. Per quelle serve l'export dei dati.
+        public func canReadTracks(of playlist: PlaylistSummary) -> Bool {
+            playlist.isCollaborative || playlist.ownerID == nil || playlist.ownerID == userID
+        }
+    }
+
+    public func overview() async throws -> Overview {
+        let me = JSON.text(try await get(try url("/me"))["id"])
+        let liked = JSON.int(try await get(try url("/me/tracks?limit=1&offset=0"))["total"]) ?? 0
+        let playlists = try await playlists()
+        let albums = JSON.int(try await get(try url("/me/albums?limit=1&offset=0"))["total"]) ?? 0
+        let artists = JSON.int(JSON.dict(try await get(try url("/me/following?type=artist&limit=1"))["artists"])?["total"]) ?? 0
+        return Overview(likedCount: liked, playlists: playlists, albumCount: albums, artistCount: artists, userID: me)
     }
 
     /// Tutta la libreria. Un pezzo che non si legge diventa un avviso e non ferma gli altri; il permesso scaduto invece ferma tutto.
@@ -205,7 +241,13 @@ public actor SpotifyWebAPI {
         let count = JSON.int(JSON.dict(entry["items"])?["total"]) ?? JSON.int(JSON.dict(entry["tracks"])?["total"])
         return PlaylistSummary(id: id, name: name, description: JSON.text(entry["description"]),
                                owner: JSON.text(JSON.dict(entry["owner"])?["display_name"]), trackCount: count,
-                               isCollaborative: JSON.bool(entry["collaborative"]) == true)
+                               isCollaborative: JSON.bool(entry["collaborative"]) == true, artworkURL: artwork(entry["images"]))
+            .with(ownerID: JSON.text(JSON.dict(entry["owner"])?["id"]))
+    }
+
+    /// La prima figura di un elenco `images` (il servizio mette la più grande per prima).
+    static func artwork(_ images: Any?) -> URL? {
+        JSON.dicts(images).lazy.compactMap { ImportArtwork.checked(text: JSON.text($0["url"])) }.first
     }
 
     /// I brani di una lista di voci, e quante non erano canzoni.
@@ -247,5 +289,13 @@ public actor SpotifyWebAPI {
                              addedAt: JSON.text(entry["added_at"]).flatMap(ImportDates.parse),
                              sourceService: id == nil ? nil : ImportService.spotify, sourceID: id,
                              sourceURL: id.flatMap { URL(string: "https://open.spotify.com/album/\($0)") })
+    }
+}
+
+extension SpotifyWebAPI.PlaylistSummary {
+    func with(ownerID: String?) -> Self {
+        var copy = self
+        copy.ownerID = ownerID
+        return copy
     }
 }

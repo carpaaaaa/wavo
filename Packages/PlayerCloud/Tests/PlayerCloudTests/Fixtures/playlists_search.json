@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "c0b274f3-51ba-40b1-914e-5c7f9463c12d",
+      "name": "Late night drives",
+      "description": "For the empty road home.",
+      "visibility": "public",
+      "collaborative": false,
+      "accent": "#F71735",
+      "cover": null,
+      "owner": {
+        "id": "1b257d85-212d-4d35-9e06-37d8825f22ac",
+        "handle": "ada",
+        "display_name": "Ada",
+        "avatar": null,
+        "accent": null
+      },
+      "item_count": 2,
+      "followers": 1,
+      "role": "follower",
+      "pinned": false,
+      "created_at": 1795781699068,
+      "updated_at": 1795781699072,
+      "artwork": "https://cdn.example.com/a.jpg"
+    }
+  ],
+  "next_cursor": "WzEsMTc5NTc4MTY5OTA3MiwiYzBiMjc0ZjMtNTFiYS00MGIxLTkxNGUtNWM3Zjk0NjNjMTJkIl0"
+}

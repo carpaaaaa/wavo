@@ -10,6 +10,8 @@ import WebKit
 final class ImpostazioniVere: ServizioImpostazioni {
     private let lettore: Lettore
     private let dentro: any ServizioImpostazioni
+    /// Vero quando l'ultima anteprima è quella finta dei fogli di prova: allora anche l'importazione resta lì.
+    private var provaInCorso = false
     private var finestraAccesso: NSWindow?
 
     init(lettore: Lettore, importazione: any ServizioImpostazioni) {
@@ -69,6 +71,33 @@ final class ImpostazioniVere: ServizioImpostazioni {
         }
         return try await Importazione.importaNellApp(file: file, link: link, avanzamento: avanzamento)
     }
+
+    /// L'anteprima vera. Solo il link finto dei fogli di prova resta alla prova.
+    func anteprimaImportazione(file: [URL], link: String?) async throws -> AnteprimaImportazione {
+        if file.isEmpty, link == Importazione.linkDiProva, Prova.valore("PROVA_IMPORTA") != nil {
+            provaInCorso = true
+            return try await dentro.anteprimaImportazione(file: file, link: link)
+        }
+        provaInCorso = false
+        return try await Importazione.anteprimaNellApp(file: file, link: link)
+    }
+
+    func importa(scelte: Set<String>, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        if provaInCorso { return try await dentro.importa(scelte: scelte, avanzamento: avanzamento) }
+        return try await Importazione.importaNellApp(scelte: scelte, avanzamento: avanzamento)
+    }
+
+    func collegaSpotify(clientID: String) async throws {
+        try await Importazione.collegaSpotifyNellApp(clientID: clientID)
+    }
+
+    var spotifyCollegato: Bool { Importazione.comune.spotify != nil }
+
+    func collegaYouTube(clientID: String, segreto: String) async throws {
+        try await Importazione.collegaYouTubeNellApp(clientID: clientID, segreto: segreto)
+    }
+
+    var youtubeCollegato: Bool { Importazione.comune.youtube != nil }
 
     func risolvi(incerto id: String, con brano: Track?) async {
         if await Importazione.risolviNellApp(incerto: id, con: brano) { return }

@@ -24,6 +24,10 @@ struct VistaAccesso: View {
     @State private var conto = 60
     /// Il browser con Discord si sta aprendo: non blocca gli altri pulsanti.
     @State private var attesaDiscord = false
+    /// Google è aperto nel browser.
+    @State private var attesaGoogle = false
+    /// L'accesso nel browser in corso (Google o Discord): «Cancel» lo annulla.
+    @State private var accessoNelBrowser: Task<Void, Never>?
 
     private var server: Server { .comune }
     /// Il servizio del server, quando c'è (con i dati di prova no).
@@ -105,7 +109,15 @@ struct VistaAccesso: View {
             if let avviso { RigaAvviso(avviso).padding(.horizontal, 14) }
             PillolaLarga(titolo: "Sign in", attesa: attesa, azione: entra)
                 .padding(.top, 6)
+            PillolaLarga(titolo: "Continue with Google", quieta: true, logo: "LogoGoogle", attesa: attesaGoogle, azione: conGoogle)
             PillolaLarga(titolo: "Continue with Discord", quieta: true, attesa: attesaDiscord, azione: conDiscord)
+            if attesaGoogle || attesaDiscord {
+                VStack(spacing: 4) {
+                    Text("Finish signing in in your browser").carattere(12).foregroundStyle(Tema.inchiostro2)
+                    PulsanteParole(titolo: "Cancel") { accessoNelBrowser?.cancel() }
+                }
+                .padding(.top, 4)
+            }
         }
     }
 
@@ -247,13 +259,25 @@ struct VistaAccesso: View {
         esegui { try await app.servizi.account.entra(login: login, password: password) }
     }
 
-    /// Col server apre il browser e torna subito: l'accesso finisce quando il browser riapre l'app.
+    /// Apre Google nel browser e aspetta che l'accesso torni all'app: se la persona è entrata, la pagina cambia da sola.
+    private func conGoogle() {
+        guard !attesaGoogle, !attesaDiscord else { return }
+        attesaGoogle = true
+        errore = nil
+        server.avvisoAccesso = nil
+        accessoNelBrowser = Task {
+            do { try await app.servizi.account.entraConGoogle() } catch { withAnimation(Tema.breve) { errore = error.localizedDescription } }
+            attesaGoogle = false
+        }
+    }
+
+    /// Lo stesso giro con Discord.
     private func conDiscord() {
-        guard !attesaDiscord else { return }
+        guard !attesaGoogle, !attesaDiscord else { return }
         attesaDiscord = true
         errore = nil
         server.avvisoAccesso = nil
-        Task {
+        accessoNelBrowser = Task {
             do { try await app.servizi.account.entraConDiscord() } catch { withAnimation(Tema.breve) { errore = error.localizedDescription } }
             attesaDiscord = false
         }

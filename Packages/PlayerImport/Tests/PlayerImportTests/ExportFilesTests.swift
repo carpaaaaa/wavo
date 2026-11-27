@@ -111,27 +111,38 @@ import Testing
         #expect(bundle.warnings == ["music library songs.csv: 1 rows without a title were skipped."])
     }
 
-    @Test func playlistDiSoleSigleChiedeITitoli() throws {
+    @Test func playlistDiSoleSigleEsceSenzaTitoli() throws {
         let file = try Fixture.file("takeout/Road trip-videos.csv")
         #expect(FileImporter.detect(file) == .takeoutPlaylist)
         let bundle = FileImporter.read(file)
-        // niente titoli nel file: niente brani inventati
-        #expect(bundle.collections.isEmpty)
-        #expect(bundle.warnings.count == 1)
-        #expect(bundle.warnings[0].hasPrefix("Road trip: needs titles.") && bundle.warnings[0].contains("3 videos"))
+        // niente titoli nel file: i brani escono con la sola sigla, il titolo si cerca dopo
+        let playlist = try #require(bundle.collections.first)
+        #expect(playlist.name == "Road trip" && playlist.kind == .playlist && playlist.origin == ImportOrigin.youtubeTakeout)
+        #expect(playlist.items.map(\.sourceID) == ["dQw4w9WgXcQ", "h5EofwRzit0", "u7K72X4eo_s"])
+        #expect(playlist.items.allSatisfy { $0.title.isEmpty && $0.sourceService == ImportService.youtube })
+        #expect(playlist.items[0].addedAt != nil)
+        #expect(bundle.warnings.isEmpty)
+        #expect(bundle.rows.first?.untitled == 3)
 
         let old = try Fixture.file("takeout/old-format.csv")
         #expect(FileImporter.detect(old) == .takeoutPlaylist)
         let oldBundle = FileImporter.read(old)
-        #expect(oldBundle.collections.isEmpty)
-        #expect(oldBundle.warnings[0].hasPrefix("Summer 2019: needs titles.") && oldBundle.warnings[0].contains("2 videos"))
+        #expect(oldBundle.collections.first?.name == "Summer 2019" && oldBundle.collections.first?.items.count == 2)
+    }
+
+    @Test func likedMusicDiTakeoutVaFraIPreferiti() {
+        let bundle = TakeoutReader.readPlaylist("Video ID,Playlist Video Creation Timestamp\ndQw4w9WgXcQ,2024-01-01T00:00:00+00:00\n",
+                                                fileName: "Liked music-videos.csv")
+        #expect(bundle.collections.first?.kind == .liked)
     }
 
     @Test func cartellaDiTakeout() throws {
         #expect(FileImporter.detect(try Fixture.file("takeout/playlists.csv")) == .takeoutIndex)
         let bundle = try FileImporter.read(at: Fixture.url("takeout"))
-        #expect(bundle.collections.map(\.name) == ["Library Songs"])
-        #expect(bundle.warnings.filter { $0.contains("needs titles") }.count == 2)
+        #expect(Set(bundle.collections.map(\.name)) == ["Library Songs", "Road trip", "Summer 2019"])
+        // le sigle della libreria danno già il titolo di un brano della playlist
+        let known = YouTubeTitles.library(in: bundle)
+        #expect(known["dQw4w9WgXcQ"]?.title == "Never Gonna Give You Up")
     }
 
     // MARK: M3U, testo, JSON

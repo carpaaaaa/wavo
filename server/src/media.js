@@ -81,7 +81,8 @@ export async function storeImage(c, { kind, ownerId, max, oldKey, set }) {
   }
 
   const image = { key: auth.newMediaKey(), ...found };
-  await c.env.MEDIA.put(image.key, bytes, { httpMetadata: { contentType: image.type } });
+  // La cache per un anno vale anche quando l'immagine si scarica direttamente da R2 (MEDIA_PUBLIC_URL).
+  await c.env.MEDIA.put(image.key, bytes, { httpMetadata: { contentType: image.type, cacheControl: 'public, max-age=31536000, immutable' } });
   try {
     await c.db.batch([
       c.db

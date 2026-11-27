@@ -360,7 +360,7 @@ import PlayerModels
         // Quello che mancava vale come le impostazioni di base.
         #expect(user.bio == "")
         #expect(user.status == nil)
-        #expect(BadgeID.catalogue.count == 18)
+        #expect(BadgeID.catalogue.count == 20)
     }
 
     @Test func notificaDiUnTipoNuovo() throws {
@@ -452,11 +452,51 @@ import PlayerModels
         #expect(HandleRules.normalize("  @Ada.Lovelace ") == "ada.lovelace")
         #expect(HandleRules.isWellFormed("ada_99"))
         #expect(HandleRules.isWellFormed("a.b"))
-        #expect(!HandleRules.isWellFormed("ab"))
+        #expect(HandleRules.isWellFormed("ab"))
+        #expect(HandleRules.isWellFormed("q"))
+        #expect(!HandleRules.isWellFormed(""))
         #expect(!HandleRules.isWellFormed(".ada"))
         #expect(!HandleRules.isWellFormed("ada."))
         #expect(!HandleRules.isWellFormed("a..b"))
         #expect(!HandleRules.isWellFormed("Ada"))
         #expect(!HandleRules.isWellFormed(String(repeating: "a", count: 25)))
+    }
+
+    // MARK: Aspetto della scheda
+
+    @Test func temaConCarattereEValoriNuovi() throws {
+        let tema = try JSONDecoder().decode(ProfileTheme.self, from: Data(##"{"colors":["#6E7FD8","#D07AA8"],"angle":180,"font":"serif"}"##.utf8))
+        #expect(tema == ProfileTheme(colors: ["#6E7FD8", "#D07AA8"], angle: 180, font: "serif"))
+        // senza carattere il campo manca anche quando si riscrive
+        let vecchio = try JSONDecoder().decode(ProfileTheme.self, from: Data(##"{"colors":["#000000"],"angle":135}"##.utf8))
+        #expect(vecchio.font == nil)
+        let scritto = String(decoding: try JSONEncoder().encode(vecchio), as: UTF8.self)
+        #expect(!scritto.contains("font"))
+        #expect(try JSONDecoder().decode(NameEffect.self, from: Data(#""wave""#.utf8)) == .wave)
+        #expect(try JSONDecoder().decode(RingStyle.self, from: Data(#""double""#.utf8)) == .double)
+    }
+
+    @Test func canzoniDelProfilo() throws {
+        var patch = ProfilePatch()
+        let brani = (1...4).map { Track(key: "isrc:T\($0)", title: "Song \($0)", artists: []) }
+        patch.anthems = brani
+        let scritto = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(patch)) as? [String: Any]
+        #expect((scritto?["anthems"] as? [Any])?.count == 3, "al server ne vanno al massimo 3")
+        patch.anthems = []
+        let vuoto = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(patch)) as? [String: Any]
+        #expect((vuoto?["anthems"] as? [Any])?.isEmpty == true)
+        patch.anthems = nil
+        let fermo = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(patch)) as? [String: Any]
+        #expect(fermo?["anthems"] == nil)
+    }
+
+    @Test func statisticheConAvanzamento() throws {
+        let nuove = try JSONDecoder().decode(MyStats.self, from: Data(##"{"total_seconds":889200,"season":{"id":"2026-11","seconds":1,"counted_seconds":1,"rank":3},"streak_days":41,"best_streak_days":41,"rooms_hosted":12,"top_playlist_followers":64,"days":[]}"##.utf8))
+        #expect(nuove.roomsHosted == 12)
+        #expect(nuove.topPlaylistFollowers == 64)
+        // un server più vecchio non li manda: restano nulli, non zero
+        let vecchie = try JSONDecoder().decode(MyStats.self, from: Data(##"{"total_seconds":0,"season":{"id":"2026-11","seconds":0,"counted_seconds":0,"rank":null},"streak_days":0,"best_streak_days":0,"days":[]}"##.utf8))
+        #expect(vecchie.roomsHosted == nil)
+        #expect(vecchie.topPlaylistFollowers == nil)
     }
 }

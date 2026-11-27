@@ -102,10 +102,33 @@ public struct DeezerCatalog: CatalogProvider {
     }
 
     public func charts() async throws -> Charts {
-        let raw: DZChart = try await fetch("/chart")
-        return Charts(tracks: (raw.tracks?.data ?? []).compactMap { Self.track($0) },
-                      albums: (raw.albums?.data ?? []).compactMap { Self.album($0) },
-                      artists: (raw.artists?.data ?? []).compactMap(Self.artist))
+        Self.charts(try await fetch("/chart"))
+    }
+
+    private static func charts(_ raw: DZChart) -> Charts {
+        Charts(tracks: (raw.tracks?.data ?? []).compactMap { Self.track($0) },
+               albums: (raw.albums?.data ?? []).compactMap { Self.album($0) },
+               artists: (raw.artists?.data ?? []).compactMap(Self.artist))
+    }
+
+    public func genres() async throws -> [Genre] {
+        let list: DZList<DZGenre> = try await fetch("/genre")
+        // il genere 0 è «tutti»: non è un genere
+        return (list.data ?? []).compactMap(Self.genre).filter { $0.id != 0 }
+    }
+
+    public func genreCharts(id: Int, limit: Int) async throws -> Charts {
+        Self.charts(try await fetch("/chart/\(id)", [("limit", String(max(1, min(limit, 100))))]))
+    }
+
+    public func genres(ofAlbum id: String) async throws -> [Genre] {
+        let raw: DZAlbum = try await fetch("/album/\(try number(id))")
+        return (raw.genres?.data ?? []).compactMap(Self.genre).filter { $0.id > 0 }
+    }
+
+    public func artistRadio(id: String, limit: Int) async throws -> [Track] {
+        let list: DZList<DZTrack> = try await fetch("/artist/\(try number(id))/radio", [("limit", String(max(1, min(limit, 100))))])
+        return (list.data ?? []).compactMap { Self.track($0) }
     }
 
     public func refresh(_ track: Track) async throws -> Track? {
@@ -184,6 +207,13 @@ public struct DeezerCatalog: CatalogProvider {
         var artist: DZArtist?
         var contributors: [DZArtist]?
         var tracks: DZList<DZTrack>?
+        /// Solo nella risposta di un album intero, non nelle liste.
+        var genres: DZList<DZGenre>?
+    }
+
+    struct DZGenre: Decodable {
+        var id: Loose?
+        var name: String?
     }
 
     struct DZTrack: Decodable {
@@ -256,6 +286,11 @@ public struct DeezerCatalog: CatalogProvider {
     /// Il tipo dell'album coi nomi che usa il resto del lettore: qui le raccolte si chiamano «compile».
     static func kind(_ recordType: String?) -> String? {
         recordType == "compile" ? "compilation" : recordType
+    }
+
+    static func genre(_ g: DZGenre) -> Genre? {
+        guard let id = g.id?.int, let name = g.name, !name.isEmpty else { return nil }
+        return Genre(id: id, name: name)
     }
 
     static func artist(_ a: DZArtist) -> Artist? {

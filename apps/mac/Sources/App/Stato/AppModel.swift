@@ -1,4 +1,5 @@
 import Foundation
+import PlayerCore
 import PlayerModels
 import PlayerWeb
 import PlayerAudio
@@ -33,6 +34,8 @@ final class AppModel {
         case playlist(String), album(String), artista(String)
         /// Il profilo di un'altra persona, per handle.
         case persona(String)
+        /// Un genere musicale: i brani, i dischi e gli artisti del momento.
+        case genere(Genre)
     }
 
     /// Quello che si apre sopra la finestra come foglio.
@@ -42,7 +45,7 @@ final class AppModel {
     }
 
     /// Le lastre che si aprono dalla barra del lettore.
-    enum Pannello: Hashable { case coda, jam }
+    enum Pannello: Hashable { case coda, jam, versioni }
 
     // Navigazione, con indietro e avanti come in un browser.
     private(set) var storia: [Pagina] = [.home]
@@ -59,6 +62,11 @@ final class AppModel {
 
     var riprendi: [Album] = []
     var perTe: [Track] = []
+    /// Cosa si è ascoltato su questo Mac, per i consigli e per non rimettere le stesse canzoni. Negli scatti fuori
+    /// schermo sta solo in memoria.
+    let cronologia = Cronologia(cartella: Server.fuoriSchermo ? nil : Nucleo.cartella())
+    /// Le sezioni della Home.
+    let scoperta = Scoperta()
     var playlist: [PlaylistBreve] = []
     var amici: [AmicoInAscolto] = []
 
@@ -90,6 +98,20 @@ final class AppModel {
         let catalogo = CatalogoVero(nucleo.catalogo)
         catalogo.cercaPersone = { [weak self] testo in (try? await self?.servizi.sociale.cercaPersone(testo)) ?? [] }
         servizi.catalogo = catalogo
+        // La riproduzione automatica: quando la coda sta finendo il lettore chiede altri brani, scelti sui gusti e su quello
+        // che suona, mai una canzone già sentita. La cronologia resta sul Mac.
+        cronologia.trovaGeneri = { [nucleo] album in await nucleo.consigli.genres(ofAlbum: album) }
+        lettore.haSuonato = { [weak self] brano in
+            guard let self else { return }
+            // di chi è la cronologia lo decide l'account di adesso, non l'ultima volta che si è aperta la Home
+            self.cronologia.usa(account: self.servizi.account.account?.id)
+            self.cronologia.registra(brano)
+        }
+        lettore.giaAscoltate = { [weak self] in self?.cronologia.recenti() ?? [] }
+        lettore.trovaAltri = { [weak self, nucleo] dopo, evitando, recenti, quanti in
+            let gusti = await MainActor.run { Taste.topArtists(plays: self?.cronologia.ascolti ?? [], limit: 6).map(\.artist) }
+            return await nucleo.consigli.more(after: dopo, taste: gusti, recentArtists: recenti, avoiding: evitando, count: quanti)
+        }
         // Le sorgenti vere stanno nel lettore; l'importazione è quella vera (resta di prova solo il link finto dei fogli di prova).
         servizi.impostazioni = ImpostazioniVere(lettore: lettore, importazione: servizi.impostazioni)
         lettore.cartella = Nucleo.cartella().appending(path: "Sorgenti")

@@ -1,11 +1,19 @@
 // Come un utente esce in JSON: la vista privata (solo per lui), quella pubblica (il profilo visto da un altro)
 // e quella compatta (dentro agli elenchi: amici, proprietario di una playlist, persone in una stanza).
 
+// Dove stanno le immagini per chi le scarica: di base GET /v1/media/<chiave> su questo server; con MEDIA_PUBLIC_URL
+// (lo spazio R2 aperto su un suo indirizzo) le scarica direttamente da lì, senza passare dal Worker e senza contare
+// come richiesta. Lo fissa index.js a ogni richiesta: è uguale per tutte, viene dalla configurazione.
+let mediaBase = '/v1/media/';
+export function useMediaBase(url) {
+  mediaBase = typeof url === 'string' && /^https:\/\//.test(url) ? `${url.replace(/\/+$/, '')}/` : '/v1/media/';
+}
+
 /** Un'immagine salvata (colonna JSON { key, type, animated }) com'è nelle risposte, o null. */
 export function mediaJson(raw) {
   if (!raw) return null;
   const m = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  return { url: `/v1/media/${m.key}`, type: m.type, animated: Boolean(m.animated) };
+  return { url: `${mediaBase}${m.key}`, type: m.type, animated: Boolean(m.animated) };
 }
 
 /** La chiave R2 di un'immagine salvata, o null. */
@@ -41,6 +49,13 @@ export function compactFrom(row) {
   return { id: row.u_id, handle: row.u_handle, display_name: row.u_display_name, avatar: mediaJson(row.u_avatar), accent: row.u_accent ?? null };
 }
 
+/** Le canzoni del profilo dalla colonna anthem, che può tenere un brano solo o un elenco. */
+function songsOf(u) {
+  const valore = parse(u.anthem, null);
+  if (Array.isArray(valore)) return valore;
+  return valore ? [valore] : [];
+}
+
 // La parte del profilo uguale nelle due viste. `extras`: { badges, featured } da src/badges.js.
 function profileOf(u, now, extras) {
   return {
@@ -61,7 +76,10 @@ function profileOf(u, now, extras) {
     avatar_ring: parse(u.avatar_ring, null),
     status: statusOf(u, now),
     showcase: parse(u.showcase, []),
-    anthem: parse(u.anthem, null),
+    // Le canzoni del profilo stanno nella colonna anthem: un brano solo (come prima) o un elenco fino a 3.
+    // anthem resta il primo, per chi conosce solo quello.
+    anthem: songsOf(u)[0] ?? null,
+    anthems: songsOf(u),
     links: parse(u.links, []),
     badges: extras?.badges ?? [],
     featured_badges: extras?.featured ?? [],
@@ -85,6 +103,7 @@ export function privateUser(u, now, extras = null) {
     email: u.email ?? null,
     email_verified: Boolean(u.email && u.email_verified),
     has_password: Boolean(u.password_hash),
+    google: Boolean(u.google_sub),
     needs_handle_review: Boolean(u.needs_handle_review),
     language: u.language ?? 'en',
     privacy: {

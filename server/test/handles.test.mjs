@@ -19,7 +19,7 @@ test('regole di scrittura: da 3 a 24 fra a-z, 0-9, _ e punto; niente punto ai bo
   for (const good of ['abc', 'a.b', 'anna_rossi', 'x'.repeat(24), '123', '_sotto_', 'a.b.c', 'dj_2000']) {
     assert.deepEqual(await check(good), { available: true }, good);
   }
-  for (const bad of ['ab', 'x'.repeat(25), '.inizio', 'fine.', 'due..punti', 'con spazio', 'trattino-no', 'accénto', 'emoji🎧', 'a/b', '']) {
+  for (const bad of ['x'.repeat(25), '.inizio', 'fine.', 'due..punti', 'con spazio', 'trattino-no', 'accénto', 'emoji🎧', 'a/b', '']) {
     assert.deepEqual(await check(bad), { available: false, reason: 'invalid' }, bad);
   }
   // Maiuscole e @ davanti si normalizzano: non sono un errore.
@@ -39,7 +39,7 @@ test('parole riservate, compreso il nome del prodotto (anche quello dato da APP_
   const res = await signup('Admin', 'riservato@example.com');
   assert.equal(res.status, 400);
   assert.equal(res.body.error, 'handle_reserved');
-  assert.equal((await signup('no', 'corto@example.com')).body.error, 'invalid_handle');
+  assert.equal((await signup('no.', 'corto@example.com')).body.error, 'invalid_handle');
 
   assert.equal(handleProblem({}, 'altronome'), null);
   assert.equal(handleProblem({ APP_NAME: 'Altro Nome' }, 'altronome'), 'reserved');
@@ -123,7 +123,7 @@ test('al massimo 2 cambi ogni 14 giorni', async () => {
 test('un handle non valido, riservato o preso non consuma un cambio', async () => {
   const anna = await w.account('prudente');
   await w.account('occupato');
-  assert.equal((await rename(anna, 'no')).body.error, 'invalid_handle');
+  assert.equal((await rename(anna, '.no')).body.error, 'invalid_handle');
   assert.equal((await rename(anna, 'admin')).body.error, 'handle_reserved');
   assert.equal((await rename(anna, 'occupato')).body.error, 'handle_taken');
   assert.equal((await rename(anna, 42)).body.error, 'invalid_handle');
@@ -136,4 +136,13 @@ test('la riserva dura 14 giorni esatti dal cambio', async () => {
   await rename(anna, 'durata.nuova');
   const hold = await w.db.prepare('SELECT until FROM handle_holds WHERE handle = ?1').bind('durata').first();
   assert.ok(hold.until >= before + 14 * DAY && hold.until <= Date.now() + 14 * DAY);
+});
+
+test('niente minimo di 3 caratteri: anche un @nome da 1 o 2 caratteri va bene', async () => {
+  for (const handle of ['q', 'z9', 'x_']) {
+    const res = await w.call('GET', `/v1/handles/check?handle=${handle}`);
+    assert.deepEqual(res.body, { available: true }, handle);
+  }
+  assert.deepEqual((await w.call('GET', '/v1/handles/check?handle=me')).body, { available: false, reason: 'reserved' }, 'le parole riservate restano riservate');
+  assert.equal((await w.call('GET', '/v1/handles/check?handle=.')).body.reason, 'invalid');
 });

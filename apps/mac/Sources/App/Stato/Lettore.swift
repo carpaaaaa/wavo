@@ -52,13 +52,52 @@ final class Lettore {
     private(set) var sorgenteCorrente: String?
     private(set) var soloAnteprima = false
     var casuale = false { didSet { if casuale != oldValue { mescola(casuale) } } }
-    var ripeti: Ripeti = .no
+    var ripeti: Ripeti = .no {
+        // con la ripetizione accesa si è scelto di ripetere: niente brani nuovi; spenta, la coda riprende a rifornirsi
+        didSet { if ripeti != oldValue { if ripeti == .no { rifornisciSeServe() } else { annullaRifornimento() } } }
+    }
     var preferiti: Set<String> = []
+
+    // MARK: Brani che non finiscono mai
+
+    /// Con la riproduzione automatica, finiti i brani della coda ne arrivano sempre di nuovi: simili a quelli che suonano,
+    /// mai una canzone già sentita. Si spegne dalle impostazioni; con la ripetizione accesa (di un brano o di tutto) non
+    /// parte, perché lì si è scelto di ripetere.
+    var continua: Bool = UserDefaults.standard.object(forKey: "continuaConSimili") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(continua, forKey: "continuaConSimili")
+            if continua { rifornisciSeServe() } else { annullaRifornimento() }
+        }
+    }
+    /// I brani della coda arrivati da soli: il pannello li mette sotto un titolo a parte.
+    private(set) var automatici: Set<String> = []
+    /// Chi trova altri brani quando la coda sta finendo (lo imposta l'app): da dove si continua, le canzoni da non
+    /// rimettere (`SongIdentity`), gli artisti appena sentiti, quanti ne servono. Senza, la coda finisce com'era.
+    @ObservationIgnored var trovaAltri: (@MainActor (_ dopo: Track, _ evitando: Set<String>, _ artistiRecenti: Set<String>, _ quanti: Int) async -> [Track])?
+    /// Chi vuole sapere di ogni brano ascoltato davvero (almeno una trentina di secondi): la cronologia.
+    @ObservationIgnored var haSuonato: (@MainActor (Track) -> Void)?
+    /// Le canzoni sentite negli ultimi avvii, da non rimettere neanche adesso (le dà la cronologia).
+    @ObservationIgnored var giaAscoltate: (@MainActor () -> Set<String>)?
+    /// Le canzoni partite in questa sessione, per `SongIdentity`: crescono e non si svuotano mai.
+    @ObservationIgnored private var suonati: Set<String> = []
+    @ObservationIgnored private var artistiRecenti: [String] = []
+    @ObservationIgnored private var rifornimento: Task<Void, Never>?
+    /// Dice quale rifornimento è quello in corso: cresce a ogni coda nuova e a ogni annullamento, e la risposta di uno
+    /// vecchio non si usa mai.
+    @ObservationIgnored private var tokenRifornimento = 0
+    /// Le canzoni tolte a mano dalla coda: non si riconsigliano.
+    @ObservationIgnored private var scartati: Set<String> = []
+    /// Vero quando il brano è finito e si aspettano i nuovi per andare avanti.
+    @ObservationIgnored private var aspettaAltri = false
+    @ObservationIgnored private var ascolto: Task<Void, Never>?
 
     // Il testo del brano in corso.
     var righe: [RigaATempo] = []
     /// Il testo senza tempi, quando è l'unico che c'è.
     var testoSemplice: String?
+    /// Vero quando la ricerca è finita e di questo brano non c'è nessun testo: la pagina mette la copertina al centro.
+    /// Cambia solo a ricerca finita (non mentre si cerca), così la pagina non salta a ogni brano.
+    private(set) var senzaTesto = false
     /// Vero se i tempi delle parole vengono dalla fonte, falso se sono stimati dalla riga.
     var paroleVere = false
     /// Chi va a prendere il testo di un brano (lo imposta l'app).
@@ -100,6 +139,7 @@ final class Lettore {
     private var motoreFile: AudioEngine?
     /// Chi chiede alle sorgenti, in ordine, e ricorda chi ha risposto.
     @ObservationIgnored private var risolutore: SourceResolver?
+    @ObservationIgnored private var sorgenteWeb: YouTubeMusicSource?
     @ObservationIgnored private var richiesta: Task<Void, Never>?
     @ObservationIgnored private var ordineOriginale: [Track]?
 
@@ -187,7 +227,10 @@ final class Lettore {
     // MARK: Comandi
 
     /// La jam in cui si è, se si è in una.
-    @ObservationIgnored weak var stanza: (any Stanza)?
+    @ObservationIgnored weak var stanza: (any Stanza)? {
+        // in una jam la coda la decide la stanza: i brani in arrivo per questa non servono più
+        didSet { if stanza != nil { annullaRifornimento() } else { rifornisciSeServe() } }
+    }
     /// Dove portare il brano appena caricato (in una jam si entra a brano già iniziato).
     @ObservationIgnored private var posizioneIniziale: Double?
 
@@ -196,6 +239,9 @@ final class Lettore {
         corrente = brano
         coda = nuova.isEmpty ? [brano] : nuova
         ordineOriginale = nil
+        // una coda nuova: quelli in arrivo per la vecchia non servono più
+        annullaRifornimento()
+        automatici = []
         if casuale { mescola(true) }
         avvia(brano)
     }
@@ -252,7 +298,11 @@ final class Lettore {
 
     func avanti() {
         if let stanza { stanza.avanti(); return }
-        guard let prossimo = successivo(daSolo: false) else { return }
+        guard let prossimo = successivo(daSolo: false) else {
+            // in fondo alla coda con la riproduzione automatica: non si ricomincia da capo, se ne cercano di nuovi
+            if riproduzioneAutomatica { aspettaAltri = true; rifornisciSubito() }
+            return
+        }
         corrente = prossimo
         avvia(prossimo)
     }
@@ -264,6 +314,8 @@ final class Lettore {
         }
         if posizioneOra() > 3 { cerca(a: 0); return }
         guard let corrente, let qui = coda.firstIndex(of: corrente), !coda.isEmpty else { return }
+        // al primo brano con la riproduzione automatica non si salta in fondo: si ricomincia questo
+        if qui == 0, riproduzioneAutomatica { cerca(a: 0); return }
         let prima = coda[(qui - 1 + coda.count) % coda.count]
         self.corrente = prima
         avvia(prima)
@@ -344,8 +396,14 @@ final class Lettore {
     /// Toglie dalla coda un brano che deve ancora suonare (`posto` conta dai prossimi).
     func togliDaiProssimi(_ posto: Int) {
         guard let corrente, let qui = coda.firstIndex(of: corrente), coda.indices.contains(qui + 1 + posto) else { return }
-        coda.remove(at: qui + 1 + posto)
-        if posto == 0 { preparaSuccessivo() }
+        let tolto = coda.remove(at: qui + 1 + posto)
+        scartati.insert(SongIdentity.key(tolto))
+        if posto == 0 {
+            // il motore non deve tenersi pronto il brano appena tolto, nemmeno per il tempo di cercare quello nuovo
+            motore?.prepareNext(nil)
+            motoreFile?.prepareNext(nil)
+            preparaSuccessivo()
+        }
     }
 
     /// Sposta un brano fra i prossimi.
@@ -361,6 +419,7 @@ final class Lettore {
     /// Toglie tutto quello che deve ancora suonare.
     func svuotaProssimi() {
         guard let corrente, let qui = coda.firstIndex(of: corrente) else { return }
+        scartati.formUnion(coda.dropFirst(qui + 1).map(SongIdentity.key))
         coda = Array(coda.prefix(qui + 1))
         motore?.prepareNext(nil)
         motoreFile?.prepareNext(nil)
@@ -380,8 +439,122 @@ final class Lettore {
         guard let corrente, let qui = coda.firstIndex(of: corrente) else { return nil }
         if daSolo, ripeti == .uno { return corrente }
         if qui + 1 < coda.count { return coda[qui + 1] }
-        // in fondo: da capo se si ripete tutto (o se l'ha chiesto la persona premendo avanti)
-        return ripeti == .tutto || !daSolo ? coda.first : nil
+        if ripeti == .tutto { return coda.first }
+        // in fondo con la riproduzione automatica non si ricomincia mai: si cercano brani nuovi (`rifornisciSeServe`)
+        if riproduzioneAutomatica { return nil }
+        // senza: da capo solo se l'ha chiesto la persona premendo avanti
+        return !daSolo ? coda.first : nil
+    }
+
+    /// Vero se in fondo alla coda si va avanti con brani nuovi: acceso, non in una jam (la stanza decide), senza
+    /// ripetizione, e con chi li trova.
+    private var riproduzioneAutomatica: Bool { continua && stanza == nil && ripeti == .no && trovaAltri != nil }
+
+    /// Un brano è partito: si segna come sentito, lo si dice alla cronologia e si guarda se la coda sta finendo.
+    private func inizia(_ brano: Track) {
+        suonati.insert(SongIdentity.key(brano))
+        artistiRecenti.append(SongIdentity.artistKey(brano))
+        if artistiRecenti.count > 12 { artistiRecenti.removeFirst(artistiRecenti.count - 12) }
+        // conta come ascoltato solo dopo una trentina di secondi: i brani saltati non entrano nella cronologia
+        ascolto?.cancel()
+        ascolto = Task { [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, let self, self.corrente?.key == brano.key else { return }
+                if self.posizioneOra() >= min(30, max(10, self.durata * 0.5)) {
+                    self.haSuonato?(brano)
+                    return
+                }
+            }
+        }
+        rifornisciSeServe()
+    }
+
+    /// Quanti brani restano dopo quello in corso.
+    private var restanti: Int {
+        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return 0 }
+        return coda.count - qui - 1
+    }
+
+    /// Con meno di quattro brani davanti si chiedono i prossimi, così sono già lì (e preparati) prima che serva.
+    private func rifornisciSeServe() {
+        guard riproduzioneAutomatica, rifornimento == nil, restanti < 4 else { return }
+        rifornisciSubito()
+    }
+
+    private func rifornisciSubito() {
+        guard rifornimento == nil, riproduzioneAutomatica, let trovaAltri, let corrente else { return }
+        // si continua da dove finisce la coda, così la radio si sposta piano piano invece di restare vicina al primo brano
+        let seme = coda.last ?? corrente
+        let evitare = suonati.union(coda.map(SongIdentity.key)).union(scartati).union(giaAscoltate?() ?? [])
+        // gli artisti appena sentiti e quelli già in coda in fondo: non si ricomincia con lo stesso
+        let recenti = Set(artistiRecenti.suffix(6)).union(coda.suffix(2).map(SongIdentity.artistKey))
+        tokenRifornimento += 1
+        let mio = tokenRifornimento
+        rifornimento = Task { [weak self] in
+            let nuovi = await trovaAltri(seme, evitare, recenti, 10)
+            guard let self, !Task.isCancelled, mio == self.tokenRifornimento else { return }
+            self.rifornimento = nil
+            self.aggiungiAutomatici(nuovi)
+        }
+        // se il catalogo non risponde non si aspetta per sempre: dopo 25 secondi quel rifornimento si lascia, e al brano
+        // dopo (o a un nuovo «avanti») si riprova
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            guard let self, mio == self.tokenRifornimento, self.rifornimento != nil else { return }
+            self.annullaRifornimento(rimettiInAttesa: true)
+        }
+    }
+
+    /// Lascia il rifornimento in corso: la risposta che arrivasse dopo non si usa. Se si aspettava per andare avanti,
+    /// ci si ferma com'è a fine coda.
+    private func annullaRifornimento(rimettiInAttesa: Bool = false) {
+        tokenRifornimento += 1
+        rifornimento?.cancel()
+        rifornimento = nil
+        let aspettava = aspettaAltri
+        aspettaAltri = false
+        if rimettiInAttesa, aspettava { raccontaOra() }
+    }
+
+    /// I brani nuovi arrivati: in coda, senza mai una canzone già sentita, già in coda o tolta a mano. Se il brano era
+    /// finito mentre si aspettava, si passa al primo.
+    private func aggiungiAutomatici(_ nuovi: [Track]) {
+        // nel frattempo può essere cambiato tutto (jam, ripetizione, interruttore): allora non si aggiunge niente
+        guard riproduzioneAutomatica else { aspettaAltri = false; return }
+        var viste = suonati.union(coda.map(SongIdentity.key)).union(scartati)
+        let veri = nuovi.filter { viste.insert(SongIdentity.key($0)).inserted }
+        let aspettava = aspettaAltri
+        aspettaAltri = false
+        guard !veri.isEmpty else {
+            if aspettava { raccontaOra() }
+            return
+        }
+        coda.append(contentsOf: veri)
+        ordineOriginale?.append(contentsOf: veri)
+        automatici.formUnion(veri.map(\.key))
+        preparaSuccessivo()
+        if aspettava, let prossimo = successivo(daSolo: true) {
+            corrente = prossimo
+            avvia(prossimo)
+        }
+    }
+
+    /// Un brano consigliato che non si riesce a suonare non ferma la musica: si toglie e si passa al prossimo.
+    private func scartaAutomatico(_ brano: Track) {
+        let prossimo = successivo(daSolo: true)
+        coda.removeAll { $0 == brano }
+        ordineOriginale?.removeAll { $0 == brano }
+        automatici.remove(brano.key)
+        if let prossimo, prossimo != brano {
+            corrente = prossimo
+            avvia(prossimo)
+        } else if let ultimo = coda.last {
+            // era l'ultimo: se ne chiedono altri, e si riparte dal primo che arriva
+            corrente = ultimo
+            aspettaAltri = true
+            rifornisciSubito()
+        }
     }
 
     /// Mescola quello che deve ancora suonare; tornando indietro rimette l'ordine di prima.
@@ -398,6 +571,9 @@ final class Lettore {
     }
 
     private func avvia(_ brano: Track) {
+        // chi ha scelto un brano con le sue mani non deve vedersi passare avanti dai brani che arrivano dopo
+        aspettaAltri = false
+        inizia(brano)
         avviso = nil
         soloAnteprima = false
         sorgenteCorrente = nil
@@ -417,6 +593,7 @@ final class Lettore {
             guard !Task.isCancelled, self.corrente?.key == brano.key else { return }
             guard let trovato = risposta.playable else {
                 self.inCaricamento = false
+                if self.automatici.contains(brano.key), self.stanza == nil { self.scartaAutomatico(brano); return }
                 self.avviso = "Can't find this song"
                 self.raccontaOra()
                 return
@@ -501,6 +678,7 @@ final class Lettore {
             self.preparaSuccessivo()
         }
         let web = YouTubeMusicSource(transport: nuovo, cacheDirectory: cartella)
+        sorgenteWeb = web
         var sorgenti: [any PlaybackSource] = [web] + sorgentiAperte
         #if DEBUG
         // per provare il motore dei file: senza il lettore web rispondono solo le sorgenti aperte
@@ -520,11 +698,96 @@ final class Lettore {
         return creato
     }
 
+    #if DEBUG
+    /// Per le prove: cosa risponde il sito per un brano, riga per riga, e cosa ne dice il confronto.
+    func diagnosi(_ brano: Track) async -> [String] {
+        _ = accendi()
+        // il sito si apre prima di chiedergli qualcosa, come fa l'app all'avvio
+        await motore?.warmUp()
+        guard let web = sorgenteWeb else { return ["nessuna sorgente web"] }
+        let domanda = YouTubeMusicSource.query(for: brano)
+        var fuori = ["domanda: \(domanda)", "cercato: \(brano.title) | \(brano.artistLine) | \(brano.album?.title ?? "") | \(brano.durationMs ?? 0) ms"]
+        do {
+            let righe = try await web.search(domanda, limit: 10)
+            if righe.isEmpty { fuori.append("il sito non ha dato nessuna riga") }
+            let voluto = TrackMatcher.Candidate(brano)
+            for riga in righe {
+                let candidato = TrackMatcher.Candidate(riga)
+                fuori.append("\(TrackMatcher.verdict(voluto, candidato)) \(String(format: "%.2f", TrackMatcher.score(voluto, candidato))) | \(riga.title) | \(riga.artistLine) | \(riga.album?.title ?? "") | \(riga.durationMs ?? 0) ms")
+            }
+        } catch {
+            fuori.append("errore: \(error)")
+        }
+        // la stessa ricerca senza filtro e con ogni tipo di video, per vedere dove sta quello che manca
+        if let motore {
+            for testo in [brano.title, domanda] {
+                for filtro in [nil, YouTubeMusicSource.songsParamsForProofs] as [String?] {
+                    fuori.append("-- \(testo) | filtro \(filtro == nil ? "nessuno" : "brani")")
+                    guard let dati = try? await motore.searchJSON(query: testo, params: filtro) else { fuori.append("nessuna risposta"); continue }
+                    for riga in WebSearchParser.songs(from: dati, keeping: nil) {
+                        fuori.append("\(riga.kind ?? "?") | \(riga.title) | \(riga.artistLine) | \(riga.album?.title ?? "") | \(riga.durationMs ?? 0) ms")
+                    }
+                }
+            }
+        }
+        return fuori
+    }
+    #endif
+
     /// Accende il lettore web prima che serva (all'avvio dell'app): il primo brano parte prima.
     func preparaMotore() {
         guard !perFinta else { return }
         _ = accendi()
     }
+
+    // MARK: Altre versioni
+
+    /// Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione sul sito (non in una
+    /// jam: lì suona quello che decide la stanza).
+    var puoCercareVersioni: Bool { soloAnteprima && corrente != nil && stanza == nil }
+
+    /// Le altre versioni del brano in corso che ha il sito, anche caricate da altri; nullo se il sito non risponde.
+    func cercaVersioni() async -> [WebVersion]? {
+        guard let brano = corrente else { return nil }
+        #if DEBUG
+        if Prova.valore("PROVA_VERSIONI") != nil { return Self.versioniDiProva }
+        #endif
+        _ = accendi()
+        guard let web = sorgenteWeb else { return nil }
+        return try? await web.versions(of: brano)
+    }
+
+    /// Suona quella versione al posto dell'anteprima e la ricorda per questo brano: le volte dopo parte da sola.
+    func suonaVersione(_ versione: WebVersion) {
+        guard let brano = corrente, let web = sorgenteWeb else { return }
+        Task { [weak self] in
+            await web.choose(versione, for: brano)
+            // quello che le sorgenti avevano risposto per questo brano non vale più
+            await self?.risolutore?.forget(brano)
+            guard let self, self.corrente?.key == brano.key else { return }
+            self.avvia(brano)
+            // se quel video non parte (bloccato, tolto) la scelta non resta per mesi: dopo un po' si dimentica, e la volta
+            // dopo il brano si cerca come prima
+            try? await Task.sleep(for: .seconds(15))
+            guard self.corrente?.key == brano.key, let perche = self.avviso, perche != "Preview only" else { return }
+            await web.forget(brano)
+            await self.risolutore?.forget(brano)
+        }
+    }
+
+    #if DEBUG
+    /// Per le catture: il brano in corso suona solo l'anteprima.
+    func provaAnteprima() {
+        soloAnteprima = true
+        avviso = "Preview only"
+    }
+
+    private static let versioniDiProva = [
+        WebVersion(videoID: "AAAAAAAAAAA", title: "Gxldchainnn", artistLine: "Radical", durationMs: 132_000, isOfficial: false),
+        WebVersion(videoID: "BBBBBBBBBBB", title: "YOUNG RADICAL - GXLDCHAINNN [INSTRUMENTAL]", artistLine: "prometazina", isOfficial: false),
+        WebVersion(videoID: "CCCCCCCCCCC", title: "Radical - Gxldchainnn {slowed + reverb}", artistLine: "Frank", isOfficial: false),
+    ]
+    #endif
 
     // MARK: Sorgenti, per le impostazioni
 
@@ -587,6 +850,8 @@ final class Lettore {
         guard let brano = coda.first(where: { $0.key == chiave }), brano != corrente else { return }
         corrente = brano
         avviso = nil
+        aspettaAltri = false
+        inizia(brano)
         cercaTesto(brano)
         raccontaOra()
         // la durata del brano nuovo arriva poco dopo il passaggio
@@ -603,6 +868,10 @@ final class Lettore {
         if let prossimo = successivo(daSolo: true) {
             corrente = prossimo
             avvia(prossimo)
+        } else if riproduzioneAutomatica {
+            // fine della coda: ne arrivano di nuovi, e si riparte da quelli
+            aspettaAltri = true
+            rifornisciSubito()
         } else {
             raccontaOra()
         }
@@ -662,6 +931,7 @@ final class Lettore {
             self.testoSemplice = esito.semplice
             self.paroleVere = esito.paroleVere
             self.testoSenzaTempiSeAnteprima()
+            self.senzaTesto = self.righe.isEmpty && self.testoSemplice == nil
         }
     }
 

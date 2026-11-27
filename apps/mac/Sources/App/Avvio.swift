@@ -1,4 +1,6 @@
 import AppKit
+import PlayerCore
+import PlayerModels
 import SwiftUI
 
 /// Il punto d'avvio. Di norma parte l'app; con la variabile `SCATTO` disegna invece la finestra fuori dallo
@@ -6,6 +8,9 @@ import SwiftUI
 @main
 enum Avvio {
     static func main() {
+        // Le immagini (foto, banner, copertine) restano sul Mac: il server le manda con la cache di un anno, ma la cache
+        // di serie è piccola e le riscaricherebbe. 64 MB in memoria, 512 MB su disco: meno richieste, meno costi.
+        URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
         #if DEBUG
         // prova dell'importazione senza finestre: legge il file, confronta col catalogo, scrive il resoconto
         if let file = ProcessInfo.processInfo.environment["PROVA_IMPORTA_FILE"] { Importazione.provaSenzaFinestre(file: file) }
@@ -47,6 +52,7 @@ struct PlayerApp: App {
                 Button("Next") { app.lettore.avanti() }.keyboardShortcut(.rightArrow, modifiers: .command)
                 Button("Previous") { app.lettore.indietro() }.keyboardShortcut(.leftArrow, modifiers: .command)
                 Divider()
+                Toggle("Autoplay", isOn: Binding(get: { app.lettore.continua }, set: { app.lettore.continua = $0 }))
                 Button("Lyrics") { if app.lettore.haBrano { app.testoAperto.toggle() } }.keyboardShortcut("l", modifiers: .command)
             }
         }
@@ -56,9 +62,12 @@ struct PlayerApp: App {
 /// Disegna la finestra fuori dallo schermo e la salva. Variabili: `SCATTO` (dove salvare), `SCATTO_TEMA`
 /// (`chiaro`, `scuro`), `SCATTO_MISURA` (`1280x800`), `SCATTO_RICERCA` (il testo nel campo di ricerca) e
 /// `SCATTO_VISTA`: `home`, `testo`, `suono`, `profilo`, `cerca`, `libreria`, `amici`, `classifica`, `impostazioni`,
-/// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `pannello:coda`, `pannello:jam`, `accesso`,
-/// e per i fogli (disegnati da soli, al centro) `foglio:modificaProfilo`, `foglio:importa`, `foglio:nuovaPlaylist`,
-/// `foglio:playlist:<id>`.
+/// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `pannello:coda`, `pannello:jam`, `accesso`, `sceltaHandle`,
+/// e per i fogli (disegnati da soli, al centro) `foglio:modificaProfilo`, `foglio:importa`, `foglio:nuovaPlaylist`, `foglio:badge`,
+/// `foglio:badge:<handle>`,
+/// `foglio:playlist:<id>`; `genere:<id>:<nome>` la pagina di un genere. Per la Home: `PROVA_NUOVO=1` è chi comincia adesso
+/// (niente cronologia), `SCATTO_PAUSA=<secondi>` aspetta più a lungo la rete, e una misura alta (`SCATTO_MISURA=1280x2700`)
+/// la mostra tutta in un colpo solo.
 @MainActor
 enum Scatto {
     static func esegui(percorso: String) {
@@ -86,6 +95,10 @@ enum Scatto {
                         if argomento == "modificaProfilo" { FoglioModificaProfilo() }
                         else if argomento == "importa" { FoglioImporta() }
                         else if argomento == "nuovaPlaylist" { FoglioPlaylist(id: nil) }
+                        // la finestra dei badge: «badge» il mio profilo, «badge:<handle>» quello di un altro
+                        else if argomento == "badge" || argomento.hasPrefix("badge:") {
+                            FoglioBadge(handle: argomento.split(separator: ":").dropFirst().first.map(String.init))
+                        }
                         else { FoglioPlaylist(id: argomento.split(separator: ":").last.map(String.init)) }
                     }
                     .background(Tema.fondo, in: .rect(cornerRadius: 16))
@@ -116,25 +129,111 @@ enum Scatto {
             // `SCATTO_BRANO` sceglie quale brano delle classifiche far partire (di serie il primo)
             let posto = Int(ambiente["SCATTO_BRANO"] ?? "") ?? 0
             let partenza = Date()
-            if modello.perTe.indices.contains(posto) { modello.lettore.suona(modello.perTe[posto], coda: modello.perTe) }
+            // `SCATTO_CERCA=<testo>` fa partire un brano trovato cercando nel catalogo vero (`SCATTO_CERCA_POSTO` sceglie
+            // quale risultato): serve a vedere da quale sorgente suona una canzone precisa
+            var trovati: [Track] = []
+            var diagnosi: [String] = []
+            if let testo = ambiente["SCATTO_CERCA"], vero {
+                trovati = (try? await modello.nucleo.catalogo.searchTracks(testo, limit: 8)) ?? []
+                let scelta = Int(ambiente["SCATTO_CERCA_POSTO"] ?? "") ?? 0
+                if trovati.indices.contains(scelta) {
+                    #if DEBUG
+                    if ambiente["SCATTO_DIAGNOSI"] == "1" { diagnosi = await modello.lettore.diagnosi(trovati[scelta]) }
+                    #endif
+                    modello.lettore.suona(trovati[scelta])
+                }
+            } else if modello.perTe.indices.contains(posto) {
+                modello.lettore.suona(modello.perTe[posto], coda: modello.perTe)
+            }
             if vero {
                 // quanto ci vuole perché il brano si senta: il primo istante in cui la posizione supera due decimi
                 let attesa = Double(ambiente["SCATTO_ATTESA"] ?? "") ?? 14
                 var primoSuono: Double?
+                // la pagina del testo: quando cambia fra «con testo» e «senza testo» (si vede se salta)
+                var cambiTesto: [[String: Any]] = []
+                // i brani che si sono susseguiti, con quando sono partiti (per vedere che la coda va avanti da sola)
+                var sequenza: [[String: Any]] = []
+                var ultimoBrano = ""
+                // `SCATTO_FINE=<secondi>`: dopo il primo suono si salta a quei secondi dalla fine, per far finire il brano da solo
+                // senza aspettare tre minuti; `campioni` dice la posizione ogni secondo (un riavvio si vede come un salto indietro)
+                var saltato = false
+                var campioni: [[String: Any]] = []
+                var ultimoCampione = Date.distantPast
+                var ultimo = ""
                 while Date().timeIntervalSince(partenza) < attesa {
+                    if let c = modello.lettore.corrente, c.key != ultimoBrano {
+                        ultimoBrano = c.key
+                        sequenza.append(["a": (Date().timeIntervalSince(partenza) * 10).rounded() / 10, "titolo": c.title, "artista": c.artistLine,
+                                         "automatico": modello.lettore.automatici.contains(c.key), "inCoda": modello.lettore.coda.count])
+                    }
+                    if let fine = Double(ambiente["SCATTO_FINE"] ?? ""), !saltato, !modello.lettore.inCaricamento,
+                       modello.lettore.posizioneOra() > 3, modello.lettore.durata > fine + 20 {
+                        saltato = true
+                        modello.lettore.cerca(a: modello.lettore.durata - fine)
+                    }
+                    if Date().timeIntervalSince(ultimoCampione) >= 1 {
+                        ultimoCampione = Date()
+                        campioni.append(["a": (Date().timeIntervalSince(partenza) * 10).rounded() / 10,
+                                         "pos": (modello.lettore.posizioneOra() * 10).rounded() / 10, "brano": modello.lettore.corrente?.title ?? ""])
+                    }
+                    let stato = "\(modello.lettore.senzaTesto)/\(modello.lettore.righe.count)/\(modello.lettore.testoSemplice != nil)"
+                    if stato != ultimo {
+                        ultimo = stato
+                        cambiTesto.append(["a": (Date().timeIntervalSince(partenza) * 10).rounded() / 10, "senzaTesto": modello.lettore.senzaTesto,
+                                           "righe": modello.lettore.righe.count, "semplice": modello.lettore.testoSemplice != nil])
+                    }
                     if primoSuono == nil, !modello.lettore.inCaricamento, modello.lettore.posizioneOra() > 0.2 {
                         primoSuono = Date().timeIntervalSince(partenza) - modello.lettore.posizioneOra()
                     }
                     try? await Task.sleep(for: .milliseconds(50))
                 }
+                // `SCATTO_VERSIONE=<posto>`: si cercano le altre versioni del brano e si suona quella scelta (0 è la prima)
+                var versioniTrovate: [String] = []
+                var dopoLaScelta: [String: Any] = [:]
+                if let posto = Int(ambiente["SCATTO_VERSIONE"] ?? ""), modello.lettore.puoCercareVersioni {
+                    let trovate = await modello.lettore.cercaVersioni() ?? []
+                    versioniTrovate = trovate.map { "\($0.isOfficial ? "ufficiale" : "upload") | \($0.title) | \($0.artistLine) | \($0.durationMs ?? 0) ms | \($0.videoID)" }
+                    if trovate.indices.contains(posto) {
+                        modello.lettore.suonaVersione(trovate[posto])
+                        try? await Task.sleep(for: .seconds(14))
+                        let d = modello.lettore
+                        dopoLaScelta = ["brano": d.corrente?.title ?? "", "sorgente": d.sorgenteCorrente ?? "", "anteprima": d.soloAnteprima, "avviso": d.avviso ?? "",
+                                        "suona": d.suona, "posizione": d.posizioneOra(), "durata": d.durata]
+                    }
+                }
                 let l = modello.lettore
-                let fatti: [String: Any] = ["brano": l.corrente?.title ?? "", "artista": l.corrente?.artistLine ?? "", "suona": l.suona,
+                let fatti: [String: Any] = ["versioni": versioniTrovate, "dopoLaScelta": dopoLaScelta,"brano": l.corrente?.title ?? "", "artista": l.corrente?.artistLine ?? "", "suona": l.suona,
                                             "inCaricamento": l.inCaricamento, "posizione": l.posizioneOra(), "durata": l.durata,
                                             "avviso": l.avviso ?? "", "righeTesto": l.righe.count, "paroleVere": l.paroleVere,
                                             "sorgente": l.sorgenteCorrente ?? "", "anteprima": l.soloAnteprima,
-                                            "secondiAlPrimoSuono": primoSuono ?? -1]
+                                            "secondiAlPrimoSuono": primoSuono ?? -1, "cambiTesto": cambiTesto,
+                                            "diagnosi": diagnosi, "sequenza": sequenza, "campioni": campioni,
+                                            "trovatiNelCatalogo": trovati.map { "\($0.title) | \($0.artistLine) | \($0.album?.title ?? "") | \($0.key)" }]
                 try? JSONSerialization.data(withJSONObject: fatti, options: [.prettyPrinted, .sortedKeys])
                     .write(to: URL(fileURLWithPath: percorso + ".json"))
+            }
+            // `SCATTO_INFINITA=<n>`: da un brano si preme «avanti» n volte, e si scrive cosa è suonato. La coda deve
+            // andare avanti da sola con brani nuovi, mai due volte la stessa canzone.
+            if let giri = Int(ambiente["SCATTO_INFINITA"] ?? ""), !vero {
+                var titoli: [String] = [], identita: [String] = [], doppioni: [String] = [], fermi = 0
+                @MainActor func nota() {
+                    guard let c = modello.lettore.corrente else { return }
+                    let i = SongIdentity.key(c)
+                    if identita.contains(i) { doppioni.append("\(c.title) | \(c.artistLine)") }
+                    identita.append(i); titoli.append("\(c.title) | \(c.artistLine)" + (modello.lettore.automatici.contains(c.key) ? " [auto]" : ""))
+                }
+                nota()
+                for _ in 0..<giri {
+                    let prima = modello.lettore.corrente?.key
+                    modello.lettore.avanti()
+                    var tentativi = 0
+                    while modello.lettore.corrente?.key == prima, tentativi < 400 { try? await Task.sleep(for: .milliseconds(50)); tentativi += 1 }
+                    if modello.lettore.corrente?.key == prima { fermi += 1; break }
+                    nota()
+                }
+                let fatti: [String: Any] = ["richiesti": giri, "suonati": titoli.count, "doppioni": doppioni, "fermatoSenzaBrani": fermi, "titoli": titoli,
+                                            "automaticiInCoda": modello.lettore.automatici.count]
+                try? JSONSerialization.data(withJSONObject: fatti, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: percorso + ".json"))
             }
             if !vero { modello.lettore.cerca(a: 4.6) }
             if let ricerca = ambiente["SCATTO_RICERCA"] { modello.ricerca = ricerca }
@@ -155,11 +254,24 @@ enum Scatto {
             case "album": modello.vai(.album(argomento))
             case "artista": modello.vai(.artista(argomento))
             case "persona": modello.vai(.persona(argomento))
-            case "pannello": modello.pannello = argomento == "jam" ? .jam : .coda
+            case "genere":
+                // `genere:<id>:<nome>`, per esempio `genere:132:Pop`
+                let pezzi = argomento.split(separator: ":", maxSplits: 1).map(String.init)
+                if let id = pezzi.first.flatMap({ Int($0) }) { modello.vai(.genere(Genre(id: id, name: pezzi.count > 1 ? pezzi[1] : "Genre"))) }
+            case "pannello":
+                modello.pannello = switch argomento { case "jam": .jam; case "versioni": .versioni; default: .coda }
+                #if DEBUG
+                // `pannello:versioni` mostra un brano che suona solo l'anteprima (con `PROVA_VERSIONI=1` le versioni sono finte)
+                if argomento == "versioni" { modello.lettore.provaAnteprima() }
+                #endif
+            case "sceltaHandle":
+                // la pagina del primo @nome, come la vede chi è appena entrato con Google o Discord
+                if let prova = modello.servizi.account as? ProvaAccount { prova.account?.scegliHandle = true; prova.account?.handle = "user_k3m9x2qp7a4b" }
             default: break
             }
             // il tempo di scaricare le copertine e di finire i movimenti
-            try? await Task.sleep(for: .seconds(4))
+            // `SCATTO_PAUSA` allunga l'attesa (la Home chiede tutto alla rete: ci mette qualche secondo in più)
+            try? await Task.sleep(for: .seconds(Double(ambiente["SCATTO_PAUSA"] ?? "") ?? 4))
             if let contenuto = finestra.contentView, let immagine = contenuto.bitmapImageRepForCachingDisplay(in: contenuto.bounds) {
                 contenuto.cacheDisplay(in: contenuto.bounds, to: immagine)
                 try? immagine.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: percorso))

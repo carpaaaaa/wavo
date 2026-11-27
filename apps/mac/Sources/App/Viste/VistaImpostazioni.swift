@@ -13,6 +13,10 @@ struct VistaImpostazioni: View {
     /// La sorgente che si sta trascinando.
     @State private var presa: String?
     @State private var chiedeElimina = false
+    /// Il collegamento di Google o Discord in corso (si aspetta il browser) e l'ultimo avviso.
+    @State private var collegando: AccountEsterno?
+    @State private var collegamento: Task<Void, Never>?
+    @State private var avvisoCollega: String?
     @State private var conferma = ""
     @State private var avviso: String?
 
@@ -222,8 +226,11 @@ struct VistaImpostazioni: View {
             TitoloTessera("Account")
             if let account = app.servizi.account.account {
                 VStack(spacing: 10) {
-                    dato("Email", account.email)
+                    if !account.email.isEmpty { dato("Email", account.email) }
                     dato("Name", "@" + account.handle)
+                    rigaEsterno(.google, collegato: account.google, dettaglio: nil)
+                    rigaEsterno(.discord, collegato: account.discord != nil, dettaglio: account.discord.map { "@" + $0 })
+                    if let avvisoCollega { RigaAvviso(avvisoCollega) }
                 }
                 HStack(spacing: 8) {
                     pulsante("Sign out") { Task { await app.servizi.account.esci() } }
@@ -266,6 +273,39 @@ struct VistaImpostazioni: View {
 
     private func confermato(_ account: Account) -> Bool {
         conferma.trimmingCharacters(in: CharacterSet(charactersIn: "@ ")).lowercased() == account.handle
+    }
+
+    /// Google o Discord: collegato o no, e il tasto per cambiarlo. Collegando si apre il browser; finché non si torna,
+    /// il tasto annulla.
+    private func rigaEsterno(_ esterno: AccountEsterno, collegato: Bool, dettaglio: String?) -> some View {
+        HStack(spacing: 10) {
+            if esterno == .google { Image("LogoGoogle").resizable().scaledToFit().frame(width: 14, height: 14) }
+            Text(esterno.nome).carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+            Spacer(minLength: 0)
+            if collegando == esterno {
+                Text("Finish in your browser").carattere(12.5).foregroundStyle(Tema.inchiostro2)
+                pulsante("Cancel") { collegamento?.cancel() }
+            } else {
+                Text(collegato ? (dettaglio ?? "Connected") : "Not connected").carattere(13).foregroundStyle(Tema.inchiostro2)
+                pulsante(collegato ? "Disconnect" : "Connect") { cambia(esterno, collegato: collegato) }
+                    .disabled(collegando != nil)
+            }
+        }
+    }
+
+    private func cambia(_ esterno: AccountEsterno, collegato: Bool) {
+        avvisoCollega = nil
+        if collegato {
+            Task {
+                do { try await app.servizi.account.scollega(esterno) } catch { withAnimation(Tema.breve) { avvisoCollega = error.localizedDescription } }
+            }
+            return
+        }
+        collegando = esterno
+        collegamento = Task {
+            do { try await app.servizi.account.collega(esterno) } catch { withAnimation(Tema.breve) { avvisoCollega = error.localizedDescription } }
+            collegando = nil
+        }
     }
 
     private func dato(_ titolo: String, _ valore: String) -> some View {

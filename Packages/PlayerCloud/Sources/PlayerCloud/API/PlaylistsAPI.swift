@@ -65,6 +65,18 @@ extension APIClient {
         try await json("GET", ["playlists"], query: queryItems(["cursor": cursor, "limit": limit.map(String.init)]))
     }
 
+    /// `GET /v1/playlists/search?q=`: le playlist pubbliche per pezzo del nome o della descrizione, le più seguite prima,
+    /// a pagine (20 di base, al massimo 50). Con meno di 2 caratteri l'elenco è vuoto, quindi si può chiamare a ogni tasto.
+    /// Ogni voce ha `role` (per sapere se mostrare «segui») e `artwork` per quelle senza copertina.
+    public func searchPlaylists(_ text: String, cursor: String? = nil, limit: Int? = nil) async throws -> Page<Playlist> {
+        try await json("GET", ["playlists", "search"], query: queryItems(["q": text, "cursor": cursor, "limit": limit.map(String.init)]))
+    }
+
+    /// `GET /v1/playlists/popular`: le playlist pubbliche più seguite degli altri, con almeno un brano. A pagine.
+    public func popularPlaylists(cursor: String? = nil, limit: Int? = nil) async throws -> Page<Playlist> {
+        try await json("GET", ["playlists", "popular"], query: queryItems(["cursor": cursor, "limit": limit.map(String.init)]))
+    }
+
     /// `POST /v1/playlists`.
     public func createPlaylist(name: String, description: String? = nil, visibility: PlaylistVisibility? = nil,
                                collaborative: Bool? = nil, accent: String? = nil) async throws -> Playlist {

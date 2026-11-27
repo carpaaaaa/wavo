@@ -2,7 +2,7 @@ import PlayerModels
 import SwiftUI
 
 /// La finestra: una fila di icone a sinistra, i contenuti su un piano unico, la barra del lettore in basso,
-/// larga quanto la finestra e di vetro: i contenuti le scorrono sotto.
+/// larga quanto la finestra e piena: i contenuti finiscono sopra di lei.
 struct Finestra: View {
     @Environment(AppModel.self) private var app
     @Namespace private var spazio
@@ -10,6 +10,8 @@ struct Finestra: View {
     var body: some View {
         if app.servizi.account.account == nil {
             VistaAccesso()
+        } else if app.servizi.account.account?.scegliHandle == true {
+            VistaSceltaHandle()
         } else {
             finestra
         }
@@ -48,6 +50,7 @@ struct Finestra: View {
                   switch pannello {
                   case .coda: PannelloCoda()
                   case .jam: PannelloJam()
+                  case .versioni: PannelloVersioni()
                   }
               }
               .frame(maxWidth: .infinity, alignment: .trailing)
@@ -97,6 +100,7 @@ struct Finestra: View {
         case .album(let id): VistaRaccolta(tipo: .album, id: id).id(id)
         case .artista(let id): VistaArtista(id: id).id(id)
         case .persona(let handle): VistaPersona(handle: handle).id(handle)
+        case .genere(let genere): VistaGenere(genere: genere).id(genere.id)
         }
     }
 }
@@ -218,7 +222,7 @@ struct BarraAlta: View {
             }
             HStack(spacing: 9) {
                 Icona("magnifyingglass", misura: 13).foregroundStyle(Tema.inchiostro3)
-                TextField("Songs, artists, @friends", text: $app.ricerca)
+                TextField("Songs, artists, playlists, @friends", text: $app.ricerca)
                     .textFieldStyle(.plain)
                     .carattere(13)
                     .foregroundStyle(Tema.inchiostro)

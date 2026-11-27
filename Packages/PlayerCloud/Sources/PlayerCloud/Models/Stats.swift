@@ -33,12 +33,18 @@ public struct MyStats: Codable, Hashable, Sendable {
     public var bestStreakDays: Int
     /// Gli ultimi 30 giorni UTC, dal più vecchio, zeri compresi.
     public var days: [Day]
+    /// Le stanze ospitate in cui sono entrate almeno 3 persone (il badge host). Nullo da un server più vecchio.
+    public var roomsHosted: Int?
+    /// Le persone che seguono la mia playlist pubblica più seguita (i badge del curatore). Nullo da un server più vecchio.
+    public var topPlaylistFollowers: Int?
 
     enum CodingKeys: String, CodingKey {
         case season, days
         case totalSeconds = "total_seconds"
         case streakDays = "streak_days"
         case bestStreakDays = "best_streak_days"
+        case roomsHosted = "rooms_hosted"
+        case topPlaylistFollowers = "top_playlist_followers"
     }
 }
 

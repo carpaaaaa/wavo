@@ -91,9 +91,34 @@ final class ServerLibreria: ServizioLibreria {
         return Raccolta(id: lista.id, tipo: .playlist, titolo: lista.name, sottotitolo: lista.owner.displayName, descrizione: lista.description,
                         copertina: Converti.media(lista.cover, client), visibilita: visibilita, collaborativa: lista.collaborative,
                         collaboratori: collaboratori, proprietario: proprietario, mia: lista.role == .owner, seguita: lista.role == .follower,
+                        seguaci: lista.visibility == .public ? lista.followers : nil,
                         voci: pagina.items.map { voce in
                             VoceRaccolta(id: voce.id, brano: voce.track, aggiuntoDa: voce.addedBy.flatMap { chi[$0] }, aggiuntoIl: voce.addedAt.date)
                         })
+    }
+
+    /// Le playlist pubbliche trovate sul server, le più seguite prima (al massimo 20). Senza brani: la pagina li legge
+    /// quando si apre. Per quelle senza copertina la figura è quella del primo brano, che il server manda già.
+    func cercaPlaylist(_ testo: String) async throws -> [Raccolta] {
+        let client = self.client
+        let pulito = testo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pulito.count >= 2 else { return [] }
+        return schede(try await alServer { try await client.searchPlaylists(pulito, limit: 20) }.items)
+    }
+
+    /// Le pubbliche più seguite degli altri, per la fila sulla Home (al massimo 12).
+    func playlistPopolari() async throws -> [Raccolta] {
+        let client = self.client
+        return schede(try await alServer { try await client.popularPlaylists(limit: 12) }.items)
+    }
+
+    /// Le playlist della scoperta come schede, senza brani. Senza copertina, la figura che il server manda già.
+    private func schede(_ elenco: [Playlist]) -> [Raccolta] {
+        elenco.map { lista in
+            var scheda = raccolta(PlaylistPage(playlist: lista, items: [], nextCursor: nil), [])
+            if scheda.copertina == nil { scheda.copertina = lista.artwork ?? figura(di: lista.id) }
+            return scheda
+        }
     }
 
     func crea(nome: String) async throws -> Raccolta {
@@ -132,6 +157,25 @@ final class ServerLibreria: ServizioLibreria {
             }
         }
         lette[id] = nil
+    }
+
+    func imposta(collaboratori: [Persona], in id: String) async throws {
+        let client = self.client
+        defer { lette[id] = nil }
+        let prima = try await alServer { try await client.playlist(id: id, limit: 1).playlist }
+        let adesso = Set((prima.collaborators ?? []).map(\.id))
+        let voluti = Set(collaboratori.map(\.id))
+        // prima chi esce, così il tetto dei cinquanta non ferma chi entra
+        for utente in adesso.subtracting(voluti).sorted() {
+            try await alServer { try await client.removePlaylistCollaborator(id: id, userID: utente) }
+        }
+        for persona in collaboratori where !adesso.contains(persona.id) {
+            do {
+                try await alServer { try await client.addPlaylistCollaborator(id: id, userID: persona.id) }
+            } catch let errore as Avviso {
+                throw Avviso("\(persona.nome) couldn't be added. \(errore.testo)")
+            }
+        }
     }
 
     func impostaCopertina(_ id: String, file: URL?) async throws -> URL? {

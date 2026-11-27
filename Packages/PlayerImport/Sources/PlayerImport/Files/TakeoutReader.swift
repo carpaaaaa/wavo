@@ -49,19 +49,25 @@ enum TakeoutReader {
         return bundle
     }
 
-    /// Una playlist di Takeout: si contano i video e si dice che mancano i titoli. Niente raccolta.
+    /// Una playlist di Takeout. Il file porta solo le sigle dei video: ogni brano esce senza titolo, con la sigla come
+    /// riferimento, e il titolo si cerca dopo (`YouTubeTitles`), solo per le playlist scelte. Niente si inventa.
     static func readPlaylist(_ text: String, fileName: String) -> ImportBundle {
         let rows = DelimitedText.records(text)
         var name = ImportText.stem(fileName)
         for suffix in ["-videos", " videos", "_videos"] where name.lowercased().hasSuffix(suffix) {
             name = String(name.dropLast(suffix.count))
         }
-        var count = 0
+        var items: [ImportedTrack] = []
         var inVideos = false
         var titleColumn: Int?
+        var addedColumn: Int?
         for (index, row) in rows.enumerated() {
             let keys = row.map(ImportText.columnKey)
-            if keys.first == "videoid" { inVideos = true; continue }
+            if keys.first == "videoid" {
+                inVideos = true
+                addedColumn = keys.firstIndex { $0.contains("creationtimestamp") || $0 == "timecreated" || $0.contains("addedat") }
+                continue
+            }
             if index == 0, keys.contains("playlistid") {
                 // formato vecchio: la prima riga descrive la playlist, e il suo nome sta nella seconda
                 titleColumn = keys.firstIndex(of: "title") ?? keys.firstIndex(of: "playlisttitleoriginal")
@@ -71,9 +77,17 @@ enum TakeoutReader {
                 if titleColumn < row.count, let title = row[titleColumn].trimmed.nilIfEmpty { name = title }
                 continue
             }
-            if inVideos, let id = row.first?.trimmed, !id.isEmpty { count += 1 }
+            guard inVideos, let id = row.first?.trimmed, let ref = SourceRef.track(from: id, hint: ImportService.youtube) else { continue }
+            var track = ImportedTrack(title: "", artist: "")
+            track.sourceService = ref.service; track.sourceID = ref.id; track.sourceURL = ref.url
+            if let addedColumn, addedColumn < row.count { track.addedAt = ImportDates.parse(row[addedColumn].trimmed) }
+            items.append(track)
         }
-        guard count > 0 else { return ImportBundle(warnings: ["\(fileName): the playlist is empty."]) }
-        return ImportBundle(warnings: ["\(name): needs titles. The export lists \(count) videos by their id only, with no song or artist names, so nothing was imported from this playlist."])
+        guard !items.isEmpty else { return ImportBundle(warnings: ["\(fileName): the playlist is empty."]) }
+        // «Liked music» e «Liked videos» sono i cuori di YouTube: vanno fra i preferiti
+        let folded = name.lowercased()
+        let kind: CollectionKind = folded == "liked music" ? .liked : .playlist
+        return ImportBundle(collections: [ImportedCollection(name: name, kind: kind, items: items, origin: ImportOrigin.youtubeTakeout,
+                                                             completeness: .bestEffort)])
     }
 }

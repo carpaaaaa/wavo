@@ -58,6 +58,8 @@ public actor PresenceReporter {
     private let clock: any CloudClock
 
     private var desired: Report?
+    /// L'intervallo deciso dal server (`Pulse.presenceSeconds`), al posto di quello della configurazione.
+    private var heartbeatOverride: TimeInterval?
     private var dirty = false
     private var sending = false
     private var lastCall: Date?
@@ -152,12 +154,23 @@ public actor PresenceReporter {
 
     // MARK: - Tempi
 
+    /// L'intervallo fra due chiamate quando suona e non cambia niente.
+    public var heartbeat: TimeInterval { heartbeatOverride ?? configuration.heartbeat }
+
+    /// Il server chiede un altro intervallo (`Pulse.presenceSeconds`): vale dalla prossima chiamata.
+    public func setHeartbeat(_ seconds: TimeInterval) {
+        let nuovo = max(seconds, configuration.minimumGap)
+        guard nuovo != heartbeat else { return }
+        heartbeatOverride = nuovo
+        schedule()
+    }
+
     /// Quando deve partire la prossima chiamata, o nullo se non c'è niente da dire.
     private func nextDeadline(now: Date) -> Date? {
         guard let report = desired, halt == nil else { return nil }
         let gapEnd = lastCall.map { $0.addingTimeInterval(configuration.minimumGap) } ?? now
         if dirty { return max(now, gapEnd, retryAt ?? now) }
-        if serverPlaying, report.playing { return max(now, (lastCall ?? now).addingTimeInterval(configuration.heartbeat)) }
+        if serverPlaying, report.playing { return max(now, (lastCall ?? now).addingTimeInterval(heartbeat)) }
         return nil
     }
 
@@ -203,6 +216,8 @@ public actor PresenceReporter {
             retryAt = nil
             serverPlaying = report.playing
             isShared = result.shared
+            // il server può allungare o accorciare l'intervallo anche per chi non fa mai il controllo periodico
+            if let seconds = result.presenceSeconds { heartbeatOverride = max(TimeInterval(seconds), configuration.minimumGap) }
             lastError = nil
         case .failure(let error):
             failed(error)

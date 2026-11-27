@@ -1,4 +1,5 @@
 import Foundation
+import PlayerCore
 import PlayerModels
 
 /// Dati di prova per vedere l'interfaccia piena finché account e amici veri non sono collegati:
@@ -14,6 +15,20 @@ enum Dimostrazione {
 
         app.perTe = tracce
         app.riprendi = Array(album.prefix(6))
+        // La cronologia di prova: gli ascolti di chi guarda la Home, di tre generi, con qualche canzone ripetuta.
+        // `PROVA_NUOVO=1` la lascia vuota: è chi comincia adesso, e la Home si riempie solo dalle classifiche.
+        if Prova.valore("PROVA_NUOVO") == nil {
+            var recenti: [Track] = []
+            var generi: [String: [Genre]] = [:]
+            for (genere, quanti) in [(Genre(id: 152, name: "Rock"), 14), (Genre(id: 106, name: "Electro"), 8), (Genre(id: 116, name: "Rap/Hip Hop"), 6)] {
+                let brani = (try? await app.nucleo.catalogo.genreCharts(id: genere.id, limit: 24).tracks) ?? []
+                for brano in brani.prefix(quanti) {
+                    recenti.append(brano)
+                    if let album = brano.album?.id { generi[album] = [genere] }
+                }
+            }
+            app.cronologia.riempi(con: recenti, generi: generi, ripetuti: Array(recenti.filter { $0.album != nil }.prefix(7)))
+        }
         app.playlist = zip(["notti in tangenziale", "buonumore", "da corsa", "rap ita", "chitarre", "piano piano", "compiti", "estate 26"], album.dropFirst(2))
             .map { PlaylistBreve(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }
         // Persone, profilo e amici vengono dal mondo di prova, che riusa le stesse classifiche.

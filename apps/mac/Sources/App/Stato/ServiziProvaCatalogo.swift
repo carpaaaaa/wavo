@@ -179,6 +179,27 @@ enum PersoneProva {
         return trovata
     }
 
+    /// Come il server: le pubbliche (anche le mie) per pezzo del nome o della descrizione, le più seguite prima.
+    func cercaPlaylist(_ testo: String) async throws -> [Raccolta] {
+        let cercato = Normalize.fold(testo.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard cercato.count >= 2 else { return [] }
+        await pronta()
+        return raccolte
+            .filter { $0.visibilita == .pubblica && (Normalize.fold($0.titolo).contains(cercato) || Normalize.fold($0.descrizione).contains(cercato)) }
+            .sorted { ($0.seguaci ?? 0) > ($1.seguaci ?? 0) }
+            .map { var trovata = $0; trovata.voci = []; trovata.copertina = $0.figura; return trovata }
+    }
+
+    /// Come il server: le pubbliche degli altri con almeno un brano, le più seguite prima.
+    func playlistPopolari() async throws -> [Raccolta] {
+        await pronta()
+        return raccolte
+            .filter { $0.visibilita == .pubblica && !$0.mia && !$0.voci.isEmpty }
+            .sorted { ($0.seguaci ?? 0) > ($1.seguaci ?? 0) }
+            .prefix(12)
+            .map { var trovata = $0; trovata.voci = []; trovata.copertina = $0.figura; return trovata }
+    }
+
     func crea(nome: String) async throws -> Raccolta {
         await pronta()
         contatore += 1
@@ -194,6 +215,8 @@ enum PersoneProva {
             $0.descrizione = raccolta.descrizione
             $0.visibilita = raccolta.visibilita
             $0.collaborativa = raccolta.collaborativa
+            // seguirla conta una persona in più, come sul server
+            if $0.seguita != raccolta.seguita, let seguaci = $0.seguaci { $0.seguaci = max(0, seguaci + (raccolta.seguita ? 1 : -1)) }
             $0.seguita = raccolta.seguita
         }
     }
@@ -268,6 +291,13 @@ enum PersoneProva {
         if seguito { artisti.insert(artista, at: 0) }
     }
 
+    func imposta(collaboratori: [Persona], in id: String) async throws {
+        await pronta()
+        // come sul server: solo amici, al massimo cinquanta
+        guard collaboratori.count <= 50 else { throw Avviso("A playlist can have up to 50 collaborators.") }
+        try cambia(id) { $0.collaboratori = collaboratori }
+    }
+
     private func cambia(_ id: String, _ modifica: (inout Raccolta) -> Void) throws {
         guard let posto = raccolte.firstIndex(where: { $0.id == id }) else { throw Avviso("This playlist is gone") }
         modifica(&raccolte[posto])
@@ -288,21 +318,25 @@ enum PersoneProva {
         async let corde = CatalogoPubblico.brani("/chart/152/tracks?limit=16")
         async let lente = CatalogoPubblico.brani("/chart/85/tracks?limit=14")
         // le stesse copertine che la fila a sinistra dà alle playlist
-        async let copertine = CatalogoPubblico.dischi("/chart/0/albums?limit=12")
+        async let copertine = CatalogoPubblico.dischi("/chart/0/albums?limit=20")
         let tutti = await generale
         let figure = await Array(copertine.dropFirst(2))
         let (blu, pop, dance, rap, rock, quiete) = await (notte, allegre, svelte, rime, corde, lente)
 
         let io = PersoneProva.io, giulia = PersoneProva.giulia, tommi = PersoneProva.tommi, sara = PersoneProva.sara, leo = PersoneProva.leo
+        let bea = PersoneProva.bea, dario = PersoneProva.dario
+        // `seguita` di base: le mie no, quelle degli altri sì (stanno nella libreria perché le seguo)
         func lista(_ nome: String, _ testo: String, _ scelti: [Track], da chi: [Persona], _ visibilita: Raccolta.Visibilita,
-                   di padrone: Persona, con collaboratori: [Persona] = [], insieme: Bool = false) -> Raccolta {
+                   di padrone: Persona, con collaboratori: [Persona] = [], insieme: Bool = false,
+                   seguita: Bool? = nil, seguaci: Int? = nil, figura: Int? = nil) -> Raccolta {
             let posto = raccolte.count
             // se una classifica di genere non risponde, un pezzo di quella generale
             let brani = scelti.count >= 6 ? scelti : Array(tutti.brani.dropFirst(posto * 7).prefix(14))
             // l'identificativo è il nome, come nella fila a sinistra
             return Raccolta(id: nome, tipo: .playlist, titolo: nome, sottotitolo: padrone.nome, descrizione: testo,
-                            copertina: figure.dropFirst(posto).first?.artwork, visibilita: visibilita, collaborativa: insieme,
-                            collaboratori: collaboratori, mia: padrone.id == io.id, seguita: padrone.id != io.id,
+                            copertina: figure.dropFirst(figura ?? posto).first?.artwork, visibilita: visibilita, collaborativa: insieme,
+                            collaboratori: collaboratori, proprietario: padrone, mia: padrone.id == io.id,
+                            seguita: seguita ?? (padrone.id != io.id), seguaci: visibilita == .pubblica ? (seguaci ?? 0) : nil,
                             voci: brani.enumerated().map { riga, brano in
                                 VoceRaccolta(id: "\(nome)-\(riga)", brano: brano, aggiuntoDa: chi[riga % chi.count],
                                              aggiuntoIl: Date(timeIntervalSinceNow: -Double(riga * 41 + 9) * 3600))
@@ -310,12 +344,26 @@ enum PersoneProva {
         }
         raccolte.append(lista("notti in tangenziale", "For when you're heading home late and the road is empty.", blu, da: [io], .privata, di: io))
         raccolte.append(lista("buonumore", "Three of us keep it: everyone adds whatever they feel like.", pop,
-                              da: [io, giulia, io, tommi, giulia, io, io, tommi], .pubblica, di: io, con: [giulia, tommi], insieme: true))
+                              da: [io, giulia, io, tommi, giulia, io, io, tommi], .pubblica, di: io, con: [giulia, tommi], insieme: true, seguaci: 12))
         raccolte.append(lista("da corsa", "", dance, da: [io], .link, di: io))
         // nelle playlist degli altri il primo collaboratore è chi l'ha fatta
-        raccolte.append(lista("rap ita", "Only stuff that hits, updated whenever something good comes out.", rap, da: [sara], .pubblica, di: sara, con: [sara]))
+        raccolte.append(lista("rap ita", "Only stuff that hits, updated whenever something good comes out.", rap, da: [sara], .pubblica, di: sara, con: [sara],
+                              seguaci: 845))
         raccolte.append(lista("chitarre", "", rock, da: [io], .privata, di: io))
-        raccolte.append(lista("piano piano", "Slow Sundays.", quiete, da: [leo], .pubblica, di: leo, con: [leo]))
+        raccolte.append(lista("piano piano", "Slow Sundays.", quiete, da: [leo], .pubblica, di: leo, con: [leo], seguaci: 156))
+        // pubbliche degli altri che non seguo: non stanno nella libreria, si trovano cercando (e si possono seguire).
+        // Copertine da 8 in su: le prime le usa già la colonna fissa della dimostrazione.
+        let fette = { (da: Int) in Array(tutti.brani.dropFirst(da).prefix(12)) }
+        raccolte.append(lista("late night drives", "Empty roads, low lights, one more song before home.", blu.count >= 6 ? blu : fette(4),
+                              da: [tommi], .pubblica, di: tommi, con: [tommi], seguita: false, seguaci: 1284, figura: 8))
+        raccolte.append(lista("night swim", "Warm water, cold drinks, slow synths after midnight.", fette(16),
+                              da: [giulia], .pubblica, di: giulia, con: [giulia], seguita: false, seguaci: 362, figura: 9))
+        raccolte.append(lista("focus, no lyrics", "Instrumental only. For deep work and long reads.", quiete.count >= 6 ? quiete : fette(28),
+                              da: [bea], .pubblica, di: bea, con: [bea], seguita: false, seguaci: 2041, figura: 10))
+        raccolte.append(lista("sunday reset", "Coffee, plants, laundry. Nothing loud, all night long if needed.", fette(40),
+                              da: [dario], .pubblica, di: dario, con: [dario], seguita: false, seguaci: 97, figura: 11))
+        raccolte.append(lista("gym at night", "", Array(dance.dropFirst(23)).count >= 6 ? Array(dance.dropFirst(23)) : fette(48),
+                              da: [leo], .pubblica, di: leo, con: [leo], seguita: false, seguaci: 0, figura: 12))
 
         amati = [0, 2, 3, 5, 7, 8, 10, 11, 13, 15, 18, 21].compactMap { tutti.brani.dropFirst($0).first }
         var visti: Set<String> = []

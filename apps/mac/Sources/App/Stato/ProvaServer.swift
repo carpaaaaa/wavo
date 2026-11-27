@@ -133,11 +133,11 @@ enum ProvaServer {
 
         // 4. i controlli dell'handle, come mentre si scrive
         let esiti: [String: String] = [
-            "admin": "\(await account.handleLibero("admin"))", "a": "\(await account.handleLibero("a"))",
+            "admin": "\(await account.handleLibero("admin"))", "a.": "\(await account.handleLibero("a."))",
             handleA: "\(await account.handleLibero(handleA))", handleB: "\(await account.handleLibero(handleB))",
         ]
         fatti.passo("handle_checks", ok: esiti["admin"] == "riservato" && esiti[handleA] == "libero" && esiti[handleB] == "libero"
-                    && esiti["a"]?.hasPrefix("nonValido") == true, esiti)
+                    && esiti["a."]?.hasPrefix("nonValido") == true, esiti)
 
         // il materiale: le classifiche del catalogo (copertine vere), o brani inventati senza rete
         for _ in 0..<40 where app.perTe.count < 8 || app.riprendi.count < 6 { try? await Task.sleep(for: .milliseconds(250)) }
@@ -274,11 +274,18 @@ enum ProvaServer {
         // 10. l'amico collabora: chi ha messo ogni brano
         if !listaID.isEmpty, !idB.isEmpty {
             do {
-                try await server.client.addPlaylistCollaborator(id: listaID, userID: idB)
+                // dal foglio della playlist: si sceglie l'amico (aggiunge e toglie per differenza)
+                try await libreria.imposta(collaboratori: [Persona(id: idB, handle: handleB, nome: handleB)], in: listaID)
                 _ = try await clientB.addPlaylistItems(id: listaID, tracks: [brani[4]])
                 let letta = try await libreria.playlist(listaID)
                 fatti.passo("playlist_collaboration", ok: letta.voci.last?.aggiuntoDa?.handle == handleB && letta.collaboratori.contains { $0.handle == handleB },
                             ["playlist": riassunto(letta)])
+                try await libreria.imposta(collaboratori: [], in: listaID)
+                let tolto = try await libreria.playlist(listaID)
+                try await libreria.imposta(collaboratori: [Persona(id: idB, handle: handleB, nome: handleB)], in: listaID)
+                let rimesso = try await libreria.playlist(listaID)
+                fatti.passo("playlist_collaborators_choice", ok: tolto.collaboratori.isEmpty && rimesso.collaboratori.map(\.handle) == [handleB],
+                            ["removed": tolto.collaboratori.map(\.handle), "back": rimesso.collaboratori.map(\.handle)])
             } catch {
                 fatti.passo("playlist_collaboration", ok: false, ["error": error.localizedDescription])
             }
@@ -473,6 +480,15 @@ enum ProvaServer {
                     ["profile": app.profilo?.nome ?? "", "rail_playlists": app.playlist.map(\.nome), "friends_listening": app.amici.map { "\($0.nome): \($0.brano?.title ?? "")" },
                      "liked_keys": Array(app.lettore.preferiti).sorted(), "shelf_playlists": Scaffale.comune.playlist.map(\.titolo)])
 
+        // 15a. il controllo periodico (GET /v1/me/pulse): una richiesta, amici in ascolto e i tempi del server
+        do {
+            app.amici = []
+            let attesa = await server.controlloPeriodico()
+            let battito = await server.reporter.heartbeat
+            fatti.passo("pulse", ok: attesa == 120 && battito == 300 && !app.amici.isEmpty,
+                        ["next_seconds": attesa ?? -1, "presence_seconds": battito, "friends_listening": app.amici.map(\.nome)])
+        }
+
         // 15b. un cuore messo da un altro dispositivo: aprire la Libreria non deve toglierlo
         do {
             _ = try await server.client.saveToLibrary(brani[1])
@@ -482,6 +498,36 @@ enum ProvaServer {
                         ["server_liked": amati.map(\.title), "player_has_it": app.lettore.preferiti.contains(brani[1].key)])
         } catch {
             fatti.passo("like_from_elsewhere", ok: false, ["error": error.localizedDescription])
+        }
+
+        // 15c. i campi del profilo arrivati con «Due tinte»: carattere del nome, effetti nuovi, anello doppio.
+        // Ogni giro salva dall'app, poi legge sia quello che il server ha scritto sia il profilo come lo ricostruisce l'app.
+        do {
+            let giri: [(Profilo.EffettoNome, Profilo.CarattereNome, Bool, String)] = [
+                (.tinta, .serif, true, "tint"), (.onda, .grotesk, false, "wave"), (.rilievo, .wide, true, "offset"), (.sfumato, .jakarta, false, "gradient"),
+            ]
+            var visti: [[String: Any]] = []
+            var tuttiOk = true
+            for (effetto, carattere, doppio, atteso) in giri {
+                var modifica = ModificaProfilo(nome: "Ada Rossi", handle: handleA, bio: "Night listener. Whole records, no skipping.",
+                                               accento: 0xF2C66D, sfumatura: [0xF71735, 0x9FC2F5], verso: 150, badgeInVista: [])
+                modifica.effettoNome = effetto
+                modifica.carattereNome = carattere
+                modifica.anello = Profilo.Anello(colore: 0xF71735, doppio: doppio)
+                let salvato = try await sociale.salva(modifica)
+                let u = try await server.client.me().user
+                let riletto = try await sociale.profilo(handle: nil)
+                let fontAtteso: String? = carattere == .jakarta ? nil : carattere.rawValue
+                let ok = u.nameEffect.rawValue == atteso && u.theme?.font == fontAtteso && u.avatarRing?.style.rawValue == (doppio ? "double" : "solid")
+                    && salvato.effettoNome == effetto && riletto.effettoNome == effetto && riletto.carattereNome == carattere && riletto.anello?.doppio == doppio
+                tuttiOk = tuttiOk && ok
+                visti.append(["ok": ok, "name_effect": u.nameEffect.rawValue, "font": u.theme?.font ?? "nil",
+                              "ring": u.avatarRing.map { "\($0.color) \($0.style.rawValue)" } ?? "nil",
+                              "app_effect": riletto.effettoNome.rawValue, "app_font": riletto.carattereNome.rawValue, "app_double": riletto.anello?.doppio ?? false])
+            }
+            fatti.passo("profile_new_fields", ok: tuttiOk, ["rounds": visti])
+        } catch {
+            fatti.passo("profile_new_fields", ok: false, ["error": error.localizedDescription])
         }
 
         // 16. la sessione tolta da un altro dispositivo: si torna all'accesso

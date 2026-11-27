@@ -39,6 +39,25 @@ public actor WebSearchThrottle {
     public var currentBackoff: TimeInterval { max(0, blockedUntil - now()) }
 }
 
+/// Una versione di un brano che il sito ha, anche caricata da altri: si fa scegliere a chi ascolta.
+public struct WebVersion: Sendable, Equatable, Identifiable {
+    public var videoID: String
+    public var title: String
+    /// L'artista, o chi ha caricato il video.
+    public var artistLine: String
+    public var durationMs: Int?
+    public var artwork: URL?
+    /// Vero per la traccia audio, il video ufficiale e la fonte ufficiale; falso per i caricamenti di chiunque.
+    public var isOfficial: Bool
+
+    public var id: String { videoID }
+
+    public init(videoID: String, title: String, artistLine: String, durationMs: Int? = nil, artwork: URL? = nil, isOfficial: Bool) {
+        self.videoID = videoID; self.title = title; self.artistLine = artistLine
+        self.durationMs = durationMs; self.artwork = artwork; self.isOfficial = isOfficial
+    }
+}
+
 /// La sorgente che trova un brano su YouTube Music e lo fa suonare al motore web.
 ///
 /// Non dà un file audio: dà l'indirizzo della pagina del brano sul sito, che il motore web apre nel lettore del
@@ -107,6 +126,87 @@ public struct YouTubeMusicSource: Sendable {
         await cache.forget(track.key)
     }
 
+    // MARK: Altre versioni
+
+    /// I tipi di video che la ricerca normale scarta e che qui si mostrano: i caricamenti di chiunque.
+    static let uploadKind = "MUSIC_VIDEO_TYPE_UGC"
+
+    /// Le versioni che il sito ha di un brano, le più somiglianti per prime. Comprende i video caricati da chiunque,
+    /// che la ricerca normale scarta perché spesso sono un'altra versione (rallentata, strumentale): qui li sceglie
+    /// chi ascolta. Si cerca anche senza filtro, perché il filtro dei brani non li mostra.
+    public func versions(of track: Track, limit: Int = 8) async throws -> [WebVersion] {
+        let title = Normalize.cleanTitle(track.title)
+        var queries = [Self.query(for: track)]
+        if !title.isEmpty, !queries.contains(title) { queries.append(title) }
+        let songsFilter = await filter.params
+        var rows: [WebSongRow] = []
+        var failure: (any Error)?
+        var answered = false
+        for query in queries {
+            for params in [songsFilter, ""] {
+                do {
+                    let data = try await ask(query, params: params)
+                    answered = true
+                    rows += WebSearchParser.songs(from: data, keeping: WebSearchParser.playableKinds.union([Self.uploadKind]))
+                } catch {
+                    if error is CancellationError { throw error }
+                    if failure == nil { failure = error }
+                }
+            }
+        }
+        // se il sito non ha risposto mai si dice com'è andata; se ha risposto poco, è poco
+        if !answered, let failure { throw failure }
+        return Self.rankVersions(rows, for: track, limit: limit)
+    }
+
+    /// Ricorda che per questo brano si suona quel video: da adesso `resolve` lo dà senza cercare.
+    public func choose(_ version: WebVersion, for track: Track) async {
+        await cache.store(track.key, videoID: version.videoID, durationMs: version.durationMs)
+    }
+
+    /// Dalle righe di una ricerca le versioni di quel brano: stesso titolo e stesso artista (nel titolo o in chi ha
+    /// caricato), le ufficiali prima, e fra queste quelle senza parole di un'altra versione («slowed», «instrumental»…).
+    static func rankVersions(_ rows: [WebSongRow], for track: Track, limit: Int) -> [WebVersion] {
+        let wantedTitle = Set(Normalize.tokens(Normalize.cleanTitle(track.title)))
+        let wantedArtist = Normalize.tokens(Normalize.firstArtist(track.primaryArtist))
+        guard !wantedTitle.isEmpty else { return [] }
+        // le parole che dicono «un'altra versione», oltre a quelle che già conosce il confronto
+        let altered: Set<String> = ["slowed", "reverb", "nightcore", "sped", "8d", "bass", "boosted", "mashup", "lyrics", "loop", "hour", "hours"]
+        // senza la voce o con un'altra: non è più quella canzone; un'altra esecuzione: lo è a metà; il resto, ritoccata
+        let notTheSong: Set<String> = ["instrumental", "karaoke", "cover", "mashup", "loop", "hour", "hours"]
+        let differentTake: Set<String> = ["remix", "live", "acoustic", "demo", "unplugged", "reprise", "edit", "extended", "lyrics"]
+        let wantedFlags = Normalize.versionFlags(track.title)
+        let wantedWords = Set(Normalize.tokens(track.title))
+
+        var seen = Set<String>()
+        var scored: [(version: WebVersion, official: Bool, penalty: Int, order: Int)] = []
+        for (order, row) in rows.enumerated() where row.kind != nil && seen.insert(row.videoID).inserted {
+            let words = Set(Normalize.tokens(row.title))
+            let overlap = Double(wantedTitle.intersection(words).count) / Double(wantedTitle.count)
+            guard overlap >= 0.8 else { continue }
+            let artistWords = words.union(Normalize.tokens(row.artistLine))
+            guard wantedArtist.allSatisfy(artistWords.contains) else { continue }
+            // un mix o un giro di ore non è questo brano: la durata, quando si sa, deve somigliare
+            if let want = track.durationMs, let have = row.durationMs, Double(have) > Double(want) * 1.6 || Double(have) < Double(want) * 0.6 { continue }
+            let official = WebSearchParser.playableKinds.contains(row.kind ?? "")
+            // le parole di un'altra versione che ha il titolo, una volta sola anche se le due liste la conoscono; pesano
+            // diverso: «instrumental» non è più la canzone, «slowed» è la stessa canzone cambiata
+            let marks = Normalize.versionFlags(row.title).union(altered.intersection(words)).subtracting(wantedFlags).subtracting(wantedWords)
+            let penalty = marks.reduce(0) { $0 + (notTheSong.contains($1) ? 3 : differentTake.contains($1) ? 2 : 1) }
+            let version = WebVersion(videoID: row.videoID, title: row.title, artistLine: row.artistLine, durationMs: row.durationMs,
+                                     artwork: row.artwork, isOfficial: official)
+            scored.append((version, official, penalty, order))
+        }
+        return scored
+            .sorted { a, b in
+                if a.official != b.official { return a.official }
+                if a.penalty != b.penalty { return a.penalty < b.penalty }
+                return a.order < b.order
+            }
+            .prefix(limit)
+            .map(\.version)
+    }
+
     // MARK: I pezzi, usabili da soli
 
     public static func playable(videoID: String, durationMs: Int?) -> Playable {
@@ -121,6 +221,9 @@ public struct YouTubeMusicSource: Sendable {
         }
         return nil
     }
+
+    /// Il filtro «brani» noto, per le prove che vogliono confrontare con la ricerca senza filtro.
+    public static var songsParamsForProofs: String { WebSearchParser.knownSongsParams }
 
     /// Le parole con cui cercare: titolo senza code e primo artista, come li scriverebbe una persona.
     public static func query(for track: Track) -> String {

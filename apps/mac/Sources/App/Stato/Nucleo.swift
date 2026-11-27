@@ -8,6 +8,8 @@ final class Nucleo {
     let identita: ClientIdentity
     let rete: any HTTPClient
     let catalogo: CatalogRouter
+    /// Chi trova musica nuova: la radio dei brani, i consigli della Home.
+    let consigli: Discovery
     let testi: LyricsService
     let scarti: LyricsOffsetStore
     let sorgentiAperte: [any PlaybackSource]
@@ -19,6 +21,7 @@ final class Nucleo {
         let deezer = DeezerCatalog(http: rete, identity: identita)
         let itunes = ITunesCatalog(http: rete, identity: identita, country: Locale.current.region?.identifier ?? "US")
         catalogo = CatalogRouter(primary: deezer, secondary: itunes)
+        consigli = Discovery(catalog: catalogo)
         testi = LyricsService(http: rete, identity: identita, cacheDirectory: cartella.appending(path: "Testi"))
         scarti = LyricsOffsetStore(directory: cartella.appending(path: "Testi"))
         // Le sorgenti aperte: chi ha il brano intero, per ultima l'anteprima di trenta secondi. Il lettore ci mette
@@ -30,6 +33,14 @@ final class Nucleo {
 
     /// ~/Library/Application Support/<nome dell'app>.
     static func cartella() -> URL {
+        #if DEBUG
+        // per le prove: una cartella a parte, così non si toccano le memorie vere di chi usa l'app
+        if let prova = ProcessInfo.processInfo.environment["PROVA_CARTELLA"] {
+            let cartella = URL(fileURLWithPath: prova)
+            try? FileManager.default.createDirectory(at: cartella, withIntermediateDirectories: true)
+            return cartella
+        }
+        #endif
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let cartella = base.appending(path: Marchio.cartella)

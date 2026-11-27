@@ -19,7 +19,7 @@ const revoke = (who, handle, badge) => w.call('DELETE', '/v1/admin/badges', { ha
 
 test('il catalogo: ogni badge ha id, tipo, ordine e dice se si può avere più volte; niente nomi né descrizioni', () => {
   const expected = ['founder', 'founder_friend', 'contributor', 'member', 'supporter', 'early_supporter', 'season_champion', 'season_podium', 'season_top10',
-    'minutes_100k', 'minutes_10k', 'minutes_1k', 'streak_100', 'streak_30', 'streak_7', 'curator', 'host', 'mover'];
+    'minutes_100k', 'minutes_10k', 'minutes_1k', 'streak_100', 'streak_30', 'streak_7', 'curator_1k', 'curator_100', 'curator', 'host', 'mover'];
   assert.deepEqual(BADGES.map((b) => b.id), expected);
   for (const badge of BADGES) {
     assert.deepEqual(Object.keys(badge).sort(), ['id', 'kind', 'order', 'repeatable']);
@@ -118,7 +118,7 @@ test('amministratori: danno e tolgono founder, founder_friend e contributor; gli
   assert.deepEqual(await badgesOf(bruno), []);
 
   // Solo i badge manuali (e quelli di sostegno): quelli che nascono dai fatti non si danno a mano.
-  for (const badge of ['early_supporter', 'season_champion', 'season_podium', 'season_top10', 'minutes_1k', 'streak_7', 'curator', 'host', 'mover', 'inventato', '', null]) {
+  for (const badge of ['early_supporter', 'season_champion', 'season_podium', 'season_top10', 'minutes_1k', 'streak_7', 'curator', 'curator_100', 'curator_1k', 'host', 'mover', 'inventato', '', null]) {
     const refused = await grant(boss, 'premiata', badge);
     assert.equal(refused.status, 400, String(badge));
     assert.equal(refused.body.error, 'invalid_badge');
@@ -230,6 +230,32 @@ test('curator: quando una playlist pubblica arriva a 10 persone che la seguono',
   assert.deepEqual(ids(await badgesOf(anna)), ['curator']);
   assert.equal((await badgeNotes(anna)).length, 1);
   assert.deepEqual(await badgesOf(fans[0]), []);
+});
+
+test('curator_100 e curator_1k: lo stesso, a 100 e a 1.000 persone; ognuno una volta sola', async () => {
+  const anna = await w.account('curatrice2');
+  const p = (await w.call('POST', '/v1/playlists', { name: 'Famosa', visibility: 'public' }, anna.token)).body.playlist;
+  const fans = [];
+  for (let i = 0; i < 4; i++) fans.push(await w.account(`tifo${i}`));
+  // chi la segue già, scritto direttamente: creare mille account vorrebbe dire aspettare minuti
+  const finti = async (da, a) => {
+    for (let i = da; i < a; i++) await w.db.prepare('INSERT INTO playlist_follows (playlist_id, user_id, created_at) VALUES (?1, ?2, 0)').bind(p.id, `finto${i}`).run();
+  };
+  await finti(0, 98);
+  assert.equal((await w.call('PUT', `/v1/playlists/${p.id}/follow`, null, fans[0].token)).status, 204);
+  assert.deepEqual(ids(await badgesOf(anna)), ['curator'], 'a 99 solo il primo livello');
+  await w.call('PUT', `/v1/playlists/${p.id}/follow`, null, fans[1].token);
+  assert.deepEqual(ids(await badgesOf(anna)), ['curator_100', 'curator'], 'a 100 il secondo, nell\'ordine del catalogo');
+  await finti(98, 996);
+  await w.call('PUT', `/v1/playlists/${p.id}/follow`, null, fans[2].token);
+  assert.deepEqual(ids(await badgesOf(anna)), ['curator_100', 'curator'], 'a 999 non ancora');
+  await w.call('PUT', `/v1/playlists/${p.id}/follow`, null, fans[3].token);
+  assert.deepEqual(ids(await badgesOf(anna)), ['curator_1k', 'curator_100', 'curator']);
+  assert.deepEqual((await badgeNotes(anna)).map((n) => n.data.badge_id).sort(), ['curator', 'curator_100', 'curator_1k'], 'una notifica per livello');
+  // l'avanzamento nelle statistiche: le persone che seguono la playlist pubblica più seguita
+  assert.equal((await w.call('GET', '/v1/me/stats', null, anna.token)).body.top_playlist_followers, 1000);
+  await w.call('POST', '/v1/playlists', { name: 'Privata', visibility: 'private' }, anna.token);
+  assert.equal((await w.call('GET', '/v1/me/stats', null, anna.token)).body.top_playlist_followers, 1000, 'le private non contano');
 });
 
 test('host: dieci stanze ospitate in cui sono entrate almeno 3 persone', async () => {

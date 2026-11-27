@@ -10,7 +10,7 @@ import { checkSnapshot, jsonChunks } from './tracks.js';
 import { compactFrom, mediaJson, mediaKey, U_COLUMNS, blockedSql, areFriends } from './users.js';
 import { storeImage, removeImage, MAX_COVER_BYTES } from './media.js';
 import { notify } from './notifications.js';
-import { award, CURATOR_FOLLOWERS } from './badges.js';
+import { award, CURATOR_BADGES } from './badges.js';
 
 export const MAX_PLAYLISTS = 2000;
 export const MAX_ITEMS = 10_000;
@@ -395,8 +395,11 @@ export async function followPlaylist(c, rawId) {
       recountFollowers(c.db, row.id),
       c.db.prepare('SELECT followers FROM playlists WHERE id = ?1').bind(row.id),
     ]);
-    // Una playlist pubblica arrivata a 10 persone che la seguono: badge a chi l'ha fatta.
-    if ((counted.results[0]?.followers ?? 0) >= CURATOR_FOLLOWERS) await award(c.db, row.owner_id, 'curator', now);
+    // Una playlist pubblica arrivata a 10, 100 o 1.000 persone che la seguono: il badge di quel livello a chi l'ha fatta.
+    const followers = counted.results[0]?.followers ?? 0;
+    for (const [badge, soglia] of CURATOR_BADGES) {
+      if (followers >= soglia) await award(c.db, row.owner_id, badge, now);
+    }
   }
   return noContent();
 }

@@ -2,7 +2,61 @@
 
 Wiring the PlayerImport package into the Mac app. Newest state first.
 
-## State (2026-11-27)
+## YouTube Music account (2026-11-27, night)
+- Official YouTube Data API v3 + Google sign-in on the real Google page (PlayerImport `GoogleAuth`, `YouTubeLibrary`;
+  app `AccessoYouTube.swift`, reusing `RitornoLocale` from `AccessoSpotify.swift`, now with a path parameter).
+  Client type Desktop app, PKCE, redirect `http://127.0.0.1:<port>/` (Google accepts loopback for desktop clients,
+  nothing to register). Scope `youtube.readonly` only; token in memory (1 hour, no refresh).
+- Rows: `y:liked` "Liked videos" (the account's likes playlist, usually LL: YouTube Music likes land there with
+  ordinary video likes; non-music videos end up missing), `y:p:<id>` every playlist of the account, with thumbnail.
+  Private or removed videos are left out with a warning. Artist = uploader channel ("Artist - Topic").
+- Setup for carpa: Google Cloud project "Wavo" -> enable YouTube Data API v3 -> Credentials -> OAuth client ID ->
+  Desktop app -> paste client ID and secret in Import -> YouTube Music account. Consent screen: add the
+  youtube.readonly scope; it is "sensitive", so until Google verifies it users see "Google hasn't verified this app"
+  (carpa as test user is fine). Quota 10,000 units/day per project, 1 unit per 50 songs.
+- Proven: package tests (overview with pages, items with a private video, API turned off, quota, sign-in URL and token
+  exchange) with fake HTTP; sheet captures `PROVA_IMPORTA=youtube`. Not proven: a real Google sign-in (needs the client).
+- Saved in UserDefaults: `youtubeClientID`, `youtubeClientSecret` (a desktop client secret is not secret by Google's own
+  rules; never put it in project files).
+
+## State (2026-11-27, evening): choose before importing
+
+### Flow
+- Sheet: source (files, link, Spotify account) -> Continue -> "Choose what to import" (every list found, all selected,
+  Select all / Select none, cover or a flat sign, count on the right) -> Import N lists -> progress -> result.
+- Protocol (`Servizi.swift`): `anteprimaImportazione(file:link:)`, `importa(scelte:avanzamento:)`, `collegaSpotify(clientID:)`.
+  The old `importa(file:link:)` stays (reads and imports everything: harness, `provaSenzaFinestre`).
+- Engine: `leggi` keeps the read (`Lettura`), `importa(scelte:)` filters BEFORE matching (`ImportBundle.selecting`),
+  then the old pipeline (`scrivi`). Row ids: `f<n>` file/link collections, `s:liked`, `s:p:<id>`, `s:albums`, `s:artists`.
+
+### Providers (honest routes only)
+- Spotify data export, Apple Music library XML, CSV/M3U/text: already readable; no covers in these files.
+- Spotify account (official Web API, PKCE, no secret): needs carpa's own app. Create at developer.spotify.com/dashboard,
+  tick Web API, redirect URI `http://127.0.0.1/callback` (loopback, any port allowed), paste the client ID in the sheet
+  (saved in UserDefaults `spotifyClientID`; token only in memory). Development Mode since 2026: owner needs Premium,
+  5 users max, tracks only for playlists you own or collaborate on. Others' playlists show as rows you can't pick, with
+  "add your Spotify data export". `AccessoSpotify.swift` has its own loopback receiver (PlayerCloud's only takes tickets).
+- YouTube Music Takeout: playlist files list video ids only. Now they become rows (count = videos); titles are filled
+  only for chosen lists: first from the library songs CSV of the same archive, then YouTube oEmbed (public, one per
+  video, 4/s) or, with UserDefaults `chiaveYouTube` (YouTube Data API v3 key), `videos.list` 50 at a time.
+  Private/removed videos stay untitled and count as missing. Takeout does not export "Liked music" (Google says so);
+  library songs show as "Library songs" and become hearts.
+- Deezer: public API, covers now carried (`picture_xl`, `cover_xl`); profile links read all public playlists.
+- Tidal, Amazon, SoundCloud: no self-serve export with playlists found; CSV from the user is the route.
+
+### Proven
+- PlayerImport `swift test` 107 green (rows, selecting, artwork, Takeout id-only playlists, YouTube titles via fake
+  oEmbed and Data API, Spotify overview without reading tracks). Server `npm test` 251 green.
+- Real files (Spotify export + Takeout folder, inputs in the shared notes folder `importa-scelta/inputs`):
+  preview 8 rows; with `PROVA_IMPORTA_TOGLI="Focus,Followed artists"` the report shows neither was matched or written;
+  Night drive 4/0/1 with titles from the library and oEmbed (the fake id counted missing).
+- Captures: `PROVA_IMPORTA=scelta` (+ `PROVA_IMPORTA_TUTTO=1` for the long demo list), `spotify`, real files, light/dark.
+
+### Not proven
+- Spotify connect end to end (needs carpa's client ID and Premium). Collaborator diff against a live server
+  (`ServerLibreria.imposta(collaboratori:in:)` uses the tested PUT/DELETE routes).
+
+## State (2026-11-27, afternoon)
 
 ### Wired
 - `Stato/CatalogoImportazione.swift`: `ImportCatalog` adapter over `nucleo.catalogo` (plain "artist title" track search,

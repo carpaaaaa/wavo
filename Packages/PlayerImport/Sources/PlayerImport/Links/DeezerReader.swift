@@ -14,6 +14,7 @@ public struct DeezerReader: Sendable {
         /// La playlist dei brani preferiti della persona.
         public var isLovedTracks: Bool
         public var creator: String?
+        public var artworkURL: URL?
     }
 
     static let base = "https://api.deezer.com"
@@ -52,7 +53,8 @@ public struct DeezerReader: Sendable {
         var collection = ImportedCollection(name: JSON.text(meta["title"]) ?? "Playlist",
                                             kind: JSON.bool(meta["is_loved_track"]) == true ? .liked : .playlist,
                                             description: JSON.text(meta["description"]), items: items, origin: ImportOrigin.deezerAPI,
-                                            declaredCount: declared, sourceURL: URL(string: "https://www.deezer.com/playlist/\(id)"))
+                                            declaredCount: declared, sourceURL: URL(string: "https://www.deezer.com/playlist/\(id)"),
+                                            artworkURL: Self.artwork(meta, "picture"))
         if let declared, items.count < declared { collection.completeness = .partial }
         return collection
     }
@@ -73,7 +75,7 @@ public struct DeezerReader: Sendable {
                                   upc: JSON.text(meta["upc"]), sourceService: ImportService.deezer, sourceID: id, sourceURL: link)
         let items = raw.compactMap { Self.track($0, album: title) }
         var collection = ImportedCollection(name: title, kind: .albums, items: items, albums: [entry], origin: ImportOrigin.deezerAPI,
-                                            declaredCount: declared, sourceURL: link)
+                                            declaredCount: declared, sourceURL: link, artworkURL: Self.artwork(meta, "cover"))
         if let declared, items.count < declared { collection.completeness = .partial }
         return collection
     }
@@ -103,7 +105,7 @@ public struct DeezerReader: Sendable {
             guard let id = JSON.id(entry["id"]), let title = JSON.text(entry["title"]) else { return nil }
             return PlaylistSummary(id: id, title: title, trackCount: JSON.int(entry["nb_tracks"]),
                                    isLovedTracks: JSON.bool(entry["is_loved_track"]) == true,
-                                   creator: JSON.text(JSON.dict(entry["creator"])?["name"]))
+                                   creator: JSON.text(JSON.dict(entry["creator"])?["name"]), artworkURL: Self.artwork(entry, "picture"))
         }
     }
 
@@ -179,6 +181,14 @@ public struct DeezerReader: Sendable {
     }
 
     // MARK: Forme
+
+    /// La figura grande di una playlist (`picture_xl`) o di un album (`cover_xl`), poi le più piccole.
+    static func artwork(_ entry: [String: Any], _ field: String) -> URL? {
+        for size in ["_xl", "_big", "_medium", ""] {
+            if let url = ImportArtwork.checked(text: JSON.text(entry[field + size])) { return url }
+        }
+        return nil
+    }
 
     static func numeric(_ id: String) throws -> String {
         let value = id.trimmed

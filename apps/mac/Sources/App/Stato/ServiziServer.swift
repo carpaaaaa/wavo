@@ -120,12 +120,15 @@ enum Converti {
         Badge(id: b.id.rawValue, stagione: b.season, posto: b.rank, livello: b.tier, ottenuto: b.awardedAt.date)
     }
 
+    /// L'effetto del nome dal server. «glow» (l'alone di prima) non c'è più: diventa il nome semplice.
     static func effetto(_ e: NameEffect) -> Profilo.EffettoNome {
         switch e {
-        case .glow: .alone
+        case .tint: .tinta
         case .gradient: .sfumato
+        case .wave: .onda
         case .shimmer: .luccichio
         case .typewriter: .macchina
+        case .offset: .rilievo
         default: .nessuno
         }
     }
@@ -133,10 +136,12 @@ enum Converti {
     static func effetto(_ e: Profilo.EffettoNome) -> NameEffect {
         switch e {
         case .nessuno: .none
-        case .alone: .glow
+        case .tinta: .tint
         case .sfumato: .gradient
+        case .onda: .wave
         case .luccichio: .shimmer
         case .macchina: .typewriter
+        case .rilievo: .offset
         }
     }
 
@@ -254,16 +259,120 @@ final class ServerAccount: ServizioAccount {
         }
     }
 
-    /// Apre Discord nel browser e torna subito: l'accesso finisce quando il browser riapre l'app (`Server.apri`).
-    func entraConDiscord() async throws {
-        let tentativo = client.startDiscordSignIn()
+    /// Entra con Discord nel browser predefinito; torna quando l'accesso è finito (o non è andato).
+    func entraConDiscord() async throws { try await entraNelBrowser(.discord) }
+
+    /// Entra con Google nel browser predefinito; torna quando l'accesso è finito (o non è andato).
+    func entraConGoogle() async throws { try await entraNelBrowser(.google) }
+
+    private enum Fornitore { case google, discord }
+
+    /// L'accesso fatto nel browser, uguale per Google e Discord. L'app ascolta su 127.0.0.1 (`LoopbackReceiver`) e
+    /// passa la porta al server, che alla fine riporta lì il browser col biglietto: niente «Aprire Wavo?», con
+    /// qualunque browser. Il biglietto si scambia con la sessione come sempre (`Server.apri`). Si aspetta al massimo
+    /// cinque minuti; annullare il compito che chiama (il tasto «Cancel» della pagina d'accesso) chiude tutto.
+    private func entraNelBrowser(_ fornitore: Fornitore) async throws {
+        let nome = fornitore == .google ? "Google" : "Discord"
+        let ricevitore = try LoopbackReceiver(appName: Marchio.nome)
+        defer { ricevitore.cancel() }
+        let porta = try await ricevitore.start()
+        let tentativo = fornitore == .google ? client.startGoogleSignIn(returnPort: porta) : client.startDiscordSignIn(returnPort: porta)
         let sondato: (stato: Int, codice: String?)
         do { sondato = try await Server.sonda(tentativo.url) } catch { throw Avviso("Can't reach the server. Check your connection.") }
-        if sondato.codice == "not_configured" || sondato.stato == 404 { throw Avviso("Discord sign-in isn't set up yet.") }
-        guard (300..<400).contains(sondato.stato) else { throw Avviso("Discord sign-in isn't available right now. Try again.") }
+        if sondato.codice == "not_configured" || sondato.stato == 404 { throw Avviso("\(nome) sign-in isn't set up yet.") }
+        guard (300..<400).contains(sondato.stato) else { throw Avviso("\(nome) sign-in isn't available right now. Try again.") }
         server.discordInCorso = tentativo
         server.avvisoAccesso = nil
         server.apriNelBrowser(tentativo.url)
+        let esito: LoopbackReceiver.Outcome
+        do {
+            esito = try await ricevitore.wait(timeout: 300)
+        } catch LoopbackReceiver.Failure.cancelled {
+            server.discordInCorso = nil
+            return
+        } catch LoopbackReceiver.Failure.timedOut {
+            server.discordInCorso = nil
+            throw Avviso("The \(nome) sign-in took too long. Try again.")
+        }
+        if !Server.fuoriSchermo { NSApp.activate() }
+        if let biglietto = esito.ticket, let ritorno = URL(string: "\(Marchio.schema)://accesso?ticket=\(biglietto)") {
+            server.apri(ritorno)
+        } else {
+            server.discordInCorso = nil
+            throw Avviso(Self.motivo(esito.error, nome: nome))
+        }
+    }
+
+    /// Collega Google o Discord all'account aperto, con lo stesso giro dell'accesso: il browser predefinito, il ritorno
+    /// su 127.0.0.1, poi l'app chiude il collegamento con la sua sessione e il suo segreto.
+    func collega(_ esterno: AccountEsterno) async throws {
+        let ricevitore = try LoopbackReceiver(appName: Marchio.nome)
+        defer { ricevitore.cancel() }
+        let porta = try await ricevitore.start()
+        let tentativo: DiscordAttempt
+        do {
+            tentativo = esterno == .google ? try await client.startGoogleLink(returnPort: porta) : try await client.startDiscordLink(returnPort: porta)
+        } catch let errore as APIError where errore.code == "not_configured" {
+            throw Avviso("\(esterno.nome) isn't set up yet.")
+        } catch {
+            throw Avviso(Testi.errore(error))
+        }
+        server.apriNelBrowser(tentativo.url)
+        let esito: LoopbackReceiver.Outcome
+        do {
+            esito = try await ricevitore.wait(timeout: 300)
+        } catch LoopbackReceiver.Failure.cancelled {
+            return
+        } catch LoopbackReceiver.Failure.timedOut {
+            throw Avviso("Connecting \(esterno.nome) took too long. Try again.")
+        }
+        if !Server.fuoriSchermo { NSApp.activate() }
+        guard let biglietto = esito.ticket else {
+            if esito.error == "google_taken" || esito.error == "discord_taken" {
+                throw Avviso("This \(esterno.nome) account is already connected to another Wavo account.")
+            }
+            throw Avviso(Self.motivo(esito.error, nome: esterno.nome))
+        }
+        do {
+            if esterno == .google {
+                try await client.finishGoogleLink(ticket: biglietto, verifier: tentativo.verifier)
+            } else {
+                _ = try await client.finishDiscordLink(ticket: biglietto, verifier: tentativo.verifier)
+            }
+        } catch let errore as APIError where errore.code == "google_taken" || errore.code == "discord_taken" {
+            throw Avviso("This \(esterno.nome) account is already connected to another Wavo account.")
+        } catch {
+            throw Avviso(Testi.errore(error))
+        }
+        await rileggiAccount()
+    }
+
+    func scollega(_ esterno: AccountEsterno) async throws {
+        do {
+            if esterno == .google { try await client.unlinkGoogle() } else { try await client.unlinkDiscord() }
+        } catch let errore as APIError where errore.code == "last_sign_in_method" {
+            throw Avviso("\(esterno.nome) is the only way into this account. Connect another one or set a password first.")
+        } catch {
+            throw Avviso(Testi.errore(error))
+        }
+        await rileggiAccount()
+    }
+
+    /// L'account com'è adesso sul server: dopo un collegamento cambiano i modi per entrare.
+    private func rileggiAccount() async {
+        guard let me = try? await client.me() else { return }
+        account = Account(me.user)
+    }
+
+    /// Il motivo, in parole semplici, per cui l'accesso nel browser non è andato.
+    private static func motivo(_ codice: String?, nome: String) -> String {
+        switch codice {
+        case "google_denied", "discord_denied": return "\(nome) didn't confirm the sign-in. Try again."
+        case "google_unavailable", "discord_unavailable": return "\(nome) isn't answering. Try again in a moment."
+        case "google_conflict": return "An account with this email is connected to a different Google account. Sign in with your password."
+        case "discord_conflict": return "An account with this email is connected to a different Discord account. Sign in with your password."
+        default: return "Something went wrong with the sign-in. Try again."
+        }
     }
 
     /// Collega Discord all'account aperto: il ritorno arriva da `<schema>://discord?ticket=…`. Nessuna pagina lo
@@ -275,6 +384,15 @@ final class ServerAccount: ServizioAccount {
     }
 
     func esci() async { await server.esci() }
+
+    func scegliHandle(_ scritto: String) async throws {
+        let handle = HandleRules.normalize(scritto)
+        if let difetto = RegoleHandle.difetto(handle) { throw Avviso(difetto) }
+        let salvato = try await alServer(handle: handle) { try await client.updateProfile(ProfilePatch(handle: handle)) }
+        server.sociale.ricorda(salvato.user)
+        if account != nil { account = Account(salvato.user) }
+        if let app = server.app, let profilo = try? await server.sociale.profilo(handle: nil) { app.profilo = profilo }
+    }
 
     /// Un account con la password la chiede ancora una volta; uno nato da Discord si conferma col proprio @nome,
     /// che la pagina ha già fatto scrivere.

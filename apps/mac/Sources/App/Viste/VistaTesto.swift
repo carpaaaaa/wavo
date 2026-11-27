@@ -11,37 +11,58 @@ struct VistaTesto: View {
 
     var body: some View {
         let lettore = app.lettore
+        // senza testo (a ricerca finita) la copertina sta al centro e più grande; il valore di prova serve agli scatti
+        let senzaTesto = lettore.senzaTesto || Prova.valore("PROVA_SENZA_TESTO") != nil
         GeometryReader { geo in
-            // La copertina prende tutta l'altezza che c'è, il testo sta nella metà di destra.
-            let lato = min(geo.size.height - 250 - 8, geo.size.width * 0.40, 520)
+            // Col testo la copertina prende l'altezza che c'è e il testo sta nella metà di destra. Senza, sta al centro e
+            // prende tutto quello che l'altezza lascia (meno la barra del lettore e il posto per titolo e artista).
+            let lato = senzaTesto
+                ? max(160, min(geo.size.height - Tema.lettoreAltezza - 120, geo.size.width * 0.62, 720))
+                : min(geo.size.height - 250 - 8, geo.size.width * 0.40, 520)
+            // una vista sola per la copertina: cambia misura e posto, e il testo entra o esce di fianco
             HStack(alignment: .center, spacing: 0) {
-                VStack(alignment: .leading, spacing: 18) {
-                    Copertina(url: lettore.corrente?.artwork, raggio: 24)
-                        .matchedGeometryEffect(id: "copertina", in: spazio)
-                        .frame(width: lato, height: lato)
-                        .shadow(color: .black.opacity(0.35), radius: 30, y: 18)
-                        .onTapGesture { app.testoAperto = false }
-                        .accessibilityLabel("Close the current song")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(lettore.corrente?.title ?? "").carattere(24, .grassetto, stretto: -0.02).foregroundStyle(Tema.inchiostro).lineLimit(2)
-                        Text(lettore.corrente?.artistLine ?? "").carattere(15).foregroundStyle(Tema.inchiostro2).lineLimit(1)
-                    }
-                    .frame(width: lato, alignment: .leading)
+                VStack(alignment: senzaTesto ? .center : .leading, spacing: senzaTesto ? 22 : 18) {
+                    copertina(lettore, lato: lato)
+                    titolo(lettore, lato: lato, centrato: senzaTesto)
                 }
-                .padding(.leading, 56)
+                .padding(.leading, senzaTesto ? 0 : 56)
                 .padding(.bottom, Tema.lettoreAltezza)
+                .frame(maxWidth: senzaTesto ? .infinity : nil)
 
-                RigheTesto(lettore: lettore)
-                    .padding(.leading, 72)
-                    .padding(.trailing, 48)
-                    .padding(.top, 60)
-                    .padding(.bottom, Tema.lettoreAltezza + 20)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                if !senzaTesto {
+                    RigheTesto(lettore: lettore)
+                        .padding(.leading, 72)
+                        .padding(.trailing, 48)
+                        .padding(.top, 60)
+                        .padding(.bottom, Tema.lettoreAltezza + 20)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .transition(.opacity)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .animation(Tema.molla, value: senzaTesto)
         .background { sfondo }
         .clipped()
+    }
+
+    /// La copertina grande: premuta, la pagina si chiude. È la stessa che nel lettore, e si muove fra i due posti.
+    private func copertina(_ lettore: Lettore, lato: CGFloat) -> some View {
+        Copertina(url: lettore.corrente?.artwork, raggio: 24)
+            .matchedGeometryEffect(id: "copertina", in: spazio)
+            .frame(width: lato, height: lato)
+            .shadow(color: .black.opacity(0.35), radius: 30, y: 18)
+            .onTapGesture { app.testoAperto = false }
+            .accessibilityLabel("Close the current song")
+    }
+
+    private func titolo(_ lettore: Lettore, lato: CGFloat, centrato: Bool) -> some View {
+        VStack(alignment: centrato ? .center : .leading, spacing: 3) {
+            Text(lettore.corrente?.title ?? "").carattere(24, .grassetto, stretto: -0.02).foregroundStyle(Tema.inchiostro).lineLimit(2)
+            Text(lettore.corrente?.artistLine ?? "").carattere(15).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+        }
+        .multilineTextAlignment(centrato ? .center : .leading)
+        .frame(width: lato, alignment: centrato ? .center : .leading)
     }
 
     /// Il colore del disco, sfocato, dietro a tutto.

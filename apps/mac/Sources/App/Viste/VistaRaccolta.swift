@@ -128,6 +128,8 @@ struct VistaRaccolta: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("Who can see it: \(raccolta.visibilita.nome)")
+                // chi la segue, per chi l'ha fatta: al passaggio, senza un'altra riga in pagina
+                .help(Self.seguaci(raccolta.visibilita == .pubblica ? raccolta.seguaci : nil) ?? "")
 
                 Button { cambia { $0.collaborativa.toggle() } } label: {
                     Gettone(icona: "person.2", testo: "Collaborative", acceso: raccolta.collaborativa)
@@ -150,10 +152,20 @@ struct VistaRaccolta: View {
                 Button { app.foglio = .modificaPlaylist(id) } label: { Gettone(icona: "photo", testo: "Cover") }
                     .buttonStyle(Premuto())
             } else {
-                Button { cambia { $0.seguita.toggle() } } label: {
-                    Gettone(icona: raccolta.seguita ? "checkmark" : "plus", testo: raccolta.seguita ? "Following" : "Follow")
+                // quante persone la seguono sta nel tasto stesso: è lì che si decide se seguirla
+                Button {
+                    cambia {
+                        $0.seguita.toggle()
+                        // il numero si muove subito; quello vero torna alla prossima lettura
+                        if let seguaci = $0.seguaci { $0.seguaci = max(0, seguaci + ($0.seguita ? 1 : -1)) }
+                    }
+                } label: {
+                    Gettone(icona: raccolta.seguita ? "checkmark" : "plus", testo: raccolta.seguita ? "Following" : "Follow",
+                            numero: Self.numero(raccolta.seguaci))
                 }
                 .buttonStyle(Premuto())
+                .accessibilityLabel(raccolta.seguita ? "Following" : "Follow")
+                .accessibilityValue(Self.seguaci(raccolta.seguaci) ?? "")
             }
         }
     }
@@ -292,6 +304,18 @@ struct VistaRaccolta: View {
     }
 
     /// Cambia qualcosa della playlist: subito in pagina, poi nella libreria.
+    /// Il numero nel tasto «Follow»: «1,284», «12K» da diecimila in su, niente finché non la segue nessuno.
+    static func numero(_ seguaci: Int?) -> String? {
+        guard let seguaci, seguaci > 0 else { return nil }
+        let inglese = Locale(identifier: "en_US")
+        return seguaci < 10_000 ? seguaci.formatted(.number.locale(inglese)) : seguaci.formatted(.number.notation(.compactName).locale(inglese))
+    }
+
+    /// «1,284 followers», per il passaggio del puntatore e per VoiceOver.
+    static func seguaci(_ seguaci: Int?) -> String? {
+        numero(seguaci).map { "\($0) \(seguaci == 1 ? "follower" : "followers")" }
+    }
+
     private func cambia(_ modifica: (inout Raccolta) -> Void) {
         guard var nuova = raccolta else { return }
         modifica(&nuova)

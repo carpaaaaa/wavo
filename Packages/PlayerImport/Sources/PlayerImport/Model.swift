@@ -102,13 +102,15 @@ public struct ImportedCollection: Hashable, Sendable {
     /// Quante voci la sorgente dice di avere, quando lo dice.
     public var declaredCount: Int?
     public var sourceURL: URL?
+    /// La copertina, quando la sorgente la dà (le API sì, i file esportati quasi mai). Solo indirizzi https.
+    public var artworkURL: URL?
 
     public init(name: String, kind: CollectionKind, description: String? = nil, items: [ImportedTrack] = [], albums: [ImportedAlbum] = [],
                 artists: [ImportedArtist] = [], origin: String, completeness: ImportCompleteness = .complete, declaredCount: Int? = nil,
-                sourceURL: URL? = nil) {
+                sourceURL: URL? = nil, artworkURL: URL? = nil) {
         self.name = name; self.kind = kind; self.description = description; self.items = items; self.albums = albums
         self.artists = artists; self.origin = origin; self.completeness = completeness; self.declaredCount = declaredCount
-        self.sourceURL = sourceURL
+        self.sourceURL = sourceURL; self.artworkURL = artworkURL
     }
 
     /// Quante voci del suo genere contiene.
@@ -118,6 +120,18 @@ public struct ImportedCollection: Hashable, Sendable {
         case .artists: artists.count
         case .playlist, .liked: items.count
         }
+    }
+}
+
+/// Le copertine: si tengono solo gli indirizzi https, gli altri non si mostrano.
+public enum ImportArtwork {
+    public static func checked(_ url: URL?) -> URL? {
+        guard let url, url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    static func checked(text: String?) -> URL? {
+        checked(text.flatMap { URL(string: $0) })
     }
 }
 
@@ -157,6 +171,7 @@ public enum ImportOrigin {
     public static let applePage = "apple.page"
     public static let appleLibrary = "apple.library"
     public static let youtubeTakeout = "youtube.takeout"
+    public static let youtubeAPI = "youtube.api"
     public static let table = "file.csv"
     public static let m3u = "file.m3u"
     public static let text = "file.text"
@@ -272,7 +287,7 @@ extension ImportedArtist: Codable {
 extension ImportedCollection: Codable {
     enum CodingKeys: String, CodingKey {
         case name, kind, description, items, albums, artists, origin, completeness
-        case declaredCount = "declared_count", sourceURL = "source_url"
+        case declaredCount = "declared_count", sourceURL = "source_url", artworkURL = "artwork_url"
     }
 
     public init(from decoder: Decoder) throws {
@@ -287,6 +302,7 @@ extension ImportedCollection: Codable {
         completeness = (try? c.decodeIfPresent(ImportCompleteness.self, forKey: .completeness)) ?? .complete
         declaredCount = try? c.decodeIfPresent(Int.self, forKey: .declaredCount)
         sourceURL = try? c.decodeIfPresent(URL.self, forKey: .sourceURL)
+        artworkURL = ImportArtwork.checked((try? c.decodeIfPresent(URL.self, forKey: .artworkURL)) ?? nil)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -298,6 +314,7 @@ extension ImportedCollection: Codable {
         if completeness != .complete { try c.encode(completeness, forKey: .completeness) }
         try c.encodeIfPresent(declaredCount, forKey: .declaredCount)
         try c.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try c.encodeIfPresent(artworkURL, forKey: .artworkURL)
         if !items.isEmpty { try c.encode(items, forKey: .items) }
         if !albums.isEmpty { try c.encode(albums, forKey: .albums) }
         if !artists.isEmpty { try c.encode(artists, forKey: .artists) }

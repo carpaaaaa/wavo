@@ -99,6 +99,7 @@ public struct DiscordSignIn: Sendable, Equatable {
 extension APIClient {
     private struct ChallengeBody: Encodable, Sendable {
         var challenge: String
+        var return_port: UInt16?
     }
 
     private struct ExchangeBody: Encodable, Sendable {
@@ -129,11 +130,12 @@ extension APIClient {
 
     /// Comincia l'accesso con Discord: l'indirizzo da aprire nel browser (`GET /v1/auth/discord/start`) e il
     /// segreto da tenere. Nessuna richiesta parte da qui.
-    public nonisolated func startDiscordSignIn(pkce: PKCE = PKCE()) -> DiscordAttempt {
+    /// Con `returnPort` il server riporta il browser su `http://127.0.0.1:<porta>/callback` (`LoopbackReceiver`).
+    public nonisolated func startDiscordSignIn(pkce: PKCE = PKCE(), returnPort: UInt16? = nil) -> DiscordAttempt {
         let url = Self.url(baseURL: baseURL, segments: ["auth", "discord", "start"], query: [
             URLQueryItem(name: "challenge", value: pkce.challenge),
             URLQueryItem(name: "device", value: identity.device),
-        ])
+        ] + (returnPort.map { [URLQueryItem(name: "return_port", value: String($0))] } ?? []))
         return DiscordAttempt(kind: .signIn, url: url, verifier: pkce.verifier)
     }
 
@@ -159,8 +161,8 @@ extension APIClient {
 
     /// Comincia il collegamento di Discord all'account già aperto (`POST /v1/me/discord/link/start`): l'indirizzo
     /// da aprire nel browser e il segreto da tenere. `.notConfigured` se il server non ha Discord.
-    public func startDiscordLink(pkce: PKCE = PKCE()) async throws -> DiscordAttempt {
-        let result: LinkURL = try await json("POST", ["me", "discord", "link", "start"], body: ChallengeBody(challenge: pkce.challenge))
+    public func startDiscordLink(pkce: PKCE = PKCE(), returnPort: UInt16? = nil) async throws -> DiscordAttempt {
+        let result: LinkURL = try await json("POST", ["me", "discord", "link", "start"], body: ChallengeBody(challenge: pkce.challenge, return_port: returnPort))
         return DiscordAttempt(kind: .link, url: result.url, verifier: pkce.verifier)
     }
 

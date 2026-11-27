@@ -24,7 +24,9 @@ struct RisultatiRicerca {
     var album: [Album] = []
     var artisti: [Artist] = []
     var persone: [Persona] = []
-    var vuoti: Bool { brani.isEmpty && album.isEmpty && artisti.isEmpty && persone.isEmpty }
+    /// Le playlist pubbliche, le più seguite prima. Senza brani: la pagina li legge quando si apre.
+    var playlist: [Raccolta] = []
+    var vuoti: Bool { brani.isEmpty && album.isEmpty && artisti.isEmpty && persone.isEmpty && playlist.isEmpty }
 }
 
 /// Un brano dentro una raccolta: chi l'ha messo e quando (nelle playlist).
@@ -58,6 +60,8 @@ struct Raccolta: Identifiable, Hashable {
     /// Vero se è mia e la posso modificare.
     var mia = false
     var seguita = false
+    /// Quante persone la seguono; nil dove non si sa (gli album, le pagine che non lo leggono).
+    var seguaci: Int? = nil
     var voci: [VoceRaccolta] = []
 }
 
@@ -125,8 +129,15 @@ struct ModificaProfilo: Hashable {
     var schedaOpacita: Double = 1
     var schedaSfocatura: Double = 0
     var effettoNome: Profilo.EffettoNome = .nessuno
+    var carattereNome: Profilo.CarattereNome = .jakarta
     var anello: Profilo.Anello?
-    var inno: Track?
+    /// Le canzoni del profilo, fino a 3.
+    var inni: [Track] = []
+    /// La prima canzone, col nome di quando ce n'era una sola: scriverla lascia solo quella.
+    var inno: Track? {
+        get { inni.first }
+        set { inni = newValue.map { [$0] } ?? [] }
+    }
     var vetrina: [Album] = []
     var legami: [Profilo.Legame] = []
     /// Il nome su Discord, mostrato fra i legami; vuoto per non mostrarlo.
@@ -140,13 +151,13 @@ enum EsitoHandle: Hashable { case libero, occupato, riservato, nonValido(String)
 /// Le regole del nome con la chiocciola, uguali a quelle del server: da 3 a 24 caratteri fra lettere minuscole,
 /// numeri, punto e trattino basso; niente punto ai bordi, niente due punti di fila.
 enum RegoleHandle {
-    static let spiegazione = "3 to 24 characters: lowercase letters, numbers, periods and underscores."
+    static let spiegazione = "Up to 24 characters: lowercase letters, numbers, periods and underscores."
     /// Le regole e il limite dei cambi, in una riga sola.
-    static let inBreve = "3 to 24: lowercase, digits, period and _. Two changes every 14 days."
+    static let inBreve = "Up to 24: lowercase, digits, period and _. Two changes every 14 days."
 
     /// Cosa non va, in parole semplici; `nil` se è scritto bene.
     static func difetto(_ handle: String) -> String? {
-        if handle.count < 3 { return "At least 3 characters" }
+        if handle.isEmpty { return "Write a name" }
         if handle.count > 24 { return "24 characters at most" }
         let ammessi = Set("abcdefghijklmnopqrstuvwxyz0123456789_.")
         if handle.contains(where: { !ammessi.contains($0) }) { return "Only lowercase letters, numbers, periods and underscores" }
@@ -161,6 +172,19 @@ struct Account: Hashable {
     var email: String
     var handle: String
     var nome: String
+    /// Vero per chi è entrato con Google o Discord e non ha ancora scelto il suo @nome (ha quello provvisorio del
+    /// server): l'app mostra solo `VistaSceltaHandle` finché non lo sceglie.
+    var scegliHandle = false
+    /// Gli altri modi per entrare: Google collegato, il nome su Discord se è collegato, la password.
+    var google = false
+    var discord: String?
+    var password = false
+}
+
+/// Un account esterno che si può collegare a quello di Wavo, per entrare anche da lì.
+enum AccountEsterno: String, Hashable {
+    case google, discord
+    var nome: String { self == .google ? "Google" : "Discord" }
 }
 
 /// Una jam: la stanza in cui si ascolta insieme.
@@ -214,6 +238,25 @@ struct EsitoImportazione: Hashable {
     var incerti: [Incerto] = []
 }
 
+/// Quello che una lettura ha trovato, prima di scrivere: ogni raccolta è una riga da scegliere.
+struct AnteprimaImportazione: Hashable {
+    enum Tipo: Hashable { case playlist, preferiti, album, artisti }
+    struct Voce: Identifiable, Hashable {
+        var id: String
+        var tipo: Tipo
+        var nome: String
+        /// Brani, album o artisti, secondo il tipo.
+        var quanti: Int
+        var copertina: URL?
+        /// Perché non si può portare (detto in chiaro); `nil` se si può.
+        var bloccata: String?
+    }
+    var voci: [Voce]
+    var avvisi: [String] = []
+    /// Le righe che si possono scegliere.
+    var sceglibili: [Voce] { voci.filter { $0.bloccata == nil } }
+}
+
 /// Un errore da mostrare così com'è, già in parole semplici.
 struct Avviso: LocalizedError, Hashable {
     var testo: String
@@ -232,6 +275,11 @@ struct Avviso: LocalizedError, Hashable {
 @MainActor protocol ServizioLibreria {
     func playlist() async throws -> [Raccolta]
     func playlist(_ id: String) async throws -> Raccolta
+    /// Le playlist pubbliche (anche degli altri) per pezzo del nome o della descrizione, le più seguite prima.
+    /// Con meno di 2 caratteri l'elenco è vuoto.
+    func cercaPlaylist(_ testo: String) async throws -> [Raccolta]
+    /// Le playlist pubbliche più seguite degli altri, con almeno un brano (la fila sulla Home).
+    func playlistPopolari() async throws -> [Raccolta]
     func crea(nome: String) async throws -> Raccolta
     /// Nome, descrizione, visibilità, collaborativa: quello che cambia nella raccolta passata.
     func salva(_ raccolta: Raccolta) async throws
@@ -246,6 +294,8 @@ struct Avviso: LocalizedError, Hashable {
     func artistiSeguiti() async throws -> [Artist]
     func imposta(salvato: Bool, _ album: Album) async throws
     func imposta(seguito: Bool, _ artista: Artist) async throws
+    /// Gli amici che possono cambiare i brani di una mia playlist a più mani: entrano quelli nuovi, escono gli altri.
+    func imposta(collaboratori: [Persona], in id: String) async throws
 }
 
 @MainActor protocol ServizioSociale {
@@ -275,6 +325,14 @@ struct Avviso: LocalizedError, Hashable {
     func entra(login: String, password: String) async throws
     /// Apre Discord nel browser e torna con l'accesso fatto.
     func entraConDiscord() async throws
+    /// Entra con Google nel foglio d'accesso del sistema; torna quando il foglio si chiude.
+    func entraConGoogle() async throws
+    /// Il primo @nome di chi è entrato con Google o Discord: sostituisce quello provvisorio, e non conta fra i cambi.
+    func scegliHandle(_ handle: String) async throws
+    /// Collega Google o Discord all'account aperto: si apre il browser e si torna qui quando è fatto.
+    func collega(_ esterno: AccountEsterno) async throws
+    /// Scollega Google o Discord; non si può se è l'ultimo modo per entrare.
+    func scollega(_ esterno: AccountEsterno) async throws
     func esci() async
     /// Cancella l'account e tutto quello che contiene.
     func elimina() async throws
@@ -300,6 +358,17 @@ struct Avviso: LocalizedError, Hashable {
     func imposta(sorgente id: String, accessoFatto: Bool) async
     /// Legge file esportati o un link pubblico e porta playlist e preferiti nella libreria.
     func importa(file: [URL], link: String?, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione
+    /// Legge file esportati, un link o l'account collegato e dice cosa c'è, senza scrivere niente.
+    func anteprimaImportazione(file: [URL], link: String?) async throws -> AnteprimaImportazione
+    /// Porta nella libreria solo le righe scelte dell'ultima anteprima.
+    func importa(scelte: Set<String>, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione
+    /// Collega l'account Spotify con l'app che la persona ha registrato (il suo client ID): si apre il browser.
+    func collegaSpotify(clientID: String) async throws
+    /// Vero se l'account Spotify è collegato in questa sessione dell'app.
+    var spotifyCollegato: Bool { get }
+    /// Collega l'account Google per la libreria di YouTube Music, con il client «Desktop app» della persona.
+    func collegaYouTube(clientID: String, segreto: String) async throws
+    var youtubeCollegato: Bool { get }
     /// Chiude un brano incerto dell'ultima importazione: con quello giusto, o saltandolo (`nil`).
     func risolvi(incerto id: String, con brano: Track?) async
 }

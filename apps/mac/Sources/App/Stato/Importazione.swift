@@ -14,7 +14,8 @@ final class Importazione {
     /// Il link finto dei fogli di prova (`PROVA_IMPORTA`): quello non si legge davvero.
     static let linkDiProva = "https://example.com/playlist/notti"
 
-    let lettore: LinkImporter
+    private(set) var lettore: LinkImporter
+    let identita: PlayerImport.ClientIdentity
     /// Chiamato prima di accendere dei cuori nella libreria, e per spegnerli se la scrittura si ferma: il lettore deve
     /// conoscerli prima, se no chi allinea i cuori li toglierebbe.
     var cuori: (@MainActor (_ chiavi: [String], _ accesi: Bool) -> Void)?
@@ -29,6 +30,7 @@ final class Importazione {
 
     init(identita: PlayerImport.ClientIdentity, archivio: URL?) {
         lettore = LinkImporter(identity: identita)
+        self.identita = identita
         self.archivio = archivio
         if let archivio, let dati = try? Data(contentsOf: archivio),
            let letto = try? JSONDecoder().decode([String: String].self, from: dati) {
@@ -41,18 +43,38 @@ final class Importazione {
         CatalogoImportazione(catalogo: provider, deezer: lettore.deezer)
     }
 
-    // MARK: - Importare
+    // MARK: - Leggere
 
-    /// - Parameter ambito: chi possiede la libreria (tipo di servizio e account): le playlist create si riusano solo lì.
-    func importa(file: [URL], link: String?, libreria: any ServizioLibreria, catalogo: CatalogoImportazione, ambito: String,
-                 avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
-        haScritto = false
+    /// L'account Spotify collegato per questa sessione dell'app (solo in memoria), o `nil`.
+    var spotify: SpotifyWebAPI? {
+        // con l'account collegato anche i link alle playlist di Spotify si leggono interi
+        didSet { lettore = LinkImporter(identity: identita, spotify: spotify) }
+    }
+    /// L'account YouTube (e YouTube Music) collegato per questa sessione dell'app, o `nil`.
+    var youtube: YouTubeLibrary?
+    /// Una chiave delle YouTube Data API, facoltativa: senza, i titoli delle playlist di Takeout arrivano dall'oEmbed.
+    var chiaveYouTube: String?
+
+    /// L'ultima lettura: quello che c'era nei file e nel link, e la panoramica di Spotify (le cui raccolte si leggono
+    /// solo se scelte).
+    private struct Lettura {
+        var letto: ImportBundle
+        var avvisiLink: [String]
+        var spotify: SpotifyWebAPI.Overview?
+        var youtube: YouTubeLibrary.Overview?
+        /// I titoli che la libreria di Takeout dà già, per sigla di video.
+        var titoli: [String: ImportedTrack]
+    }
+    private var lettura: Lettura?
+
+    /// Legge file, link e account collegato, e dice cosa c'è. Non scrive niente.
+    func leggi(file: [URL], link: String?, avanzamento: @escaping @MainActor (Double, String) -> Void = { _, _ in }) async throws -> AnteprimaImportazione {
+        lettura = nil
         let indirizzo = (link ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !file.isEmpty || !indirizzo.isEmpty else { throw Avviso("Choose a file or paste a link.") }
+        guard !file.isEmpty || !indirizzo.isEmpty || spotify != nil || youtube != nil else { throw Avviso("Choose a file or paste a link.") }
 
-        // 1. Leggere i file e il link
         var letto = ImportBundle()
-        var avvisi: [String] = []
+        var avvisiLink: [String] = []
         if !file.isEmpty {
             avanzamento(0, "Reading the files")
             do { letto.append(try await Self.leggi(file)) } catch {
@@ -60,15 +82,161 @@ final class Importazione {
             }
         }
         if !indirizzo.isEmpty {
-            avanzamento(0.01, "Opening the playlist page")
+            avanzamento(0.3, "Opening the playlist page")
             do {
                 letto.append(try await lettore.read(indirizzo))
             } catch {
                 // fermata a metà: la richiesta può tornare come errore di rete, ma resta una fermata
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
                 // un link sbagliato accanto a dei file buoni è solo un avviso
-                if file.isEmpty { throw Avviso(Self.spiega(error)) }
-                avvisi.append(Self.spiega(error))
+                if file.isEmpty, spotify == nil, youtube == nil { throw Avviso(Self.spiega(error)) }
+                avvisiLink.append(Self.spiega(error))
+            }
+        }
+        var panoramica: SpotifyWebAPI.Overview?
+        if let spotify {
+            avanzamento(0.6, "Reading your Spotify library")
+            do {
+                panoramica = try await spotify.overview()
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                self.spotify = nil
+                let frase = (error as? ImportError) == .unauthorized ? "Your Spotify access expired. Connect your account again."
+                    : "Your Spotify library couldn't be read. \(Self.spiega(error))"
+                if file.isEmpty, indirizzo.isEmpty, youtube == nil { throw Avviso(frase) }
+                avvisiLink.append(frase)
+            }
+        }
+        var libreriaYouTube: YouTubeLibrary.Overview?
+        if let youtube {
+            avanzamento(0.8, "Reading your YouTube Music library")
+            do {
+                libreriaYouTube = try await youtube.overview()
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                self.youtube = nil
+                let frase = (error as? ImportError) == .unauthorized ? "Your YouTube access expired. Connect your account again."
+                    : "Your YouTube Music library couldn't be read. \(Self.spiega(error))"
+                if file.isEmpty, indirizzo.isEmpty, panoramica == nil { throw Avviso(frase) }
+                avvisiLink.append(frase)
+            }
+        }
+        try Task.checkCancellation()
+
+        var voci = letto.rows.map { riga in
+            AnteprimaImportazione.Voce(id: "f" + riga.id, tipo: Self.tipo(riga.kind),
+                                       nome: Self.nome(tipo: riga.kind, nome: riga.name, origine: letto.collections[Int(riga.id)!].origin),
+                                       quanti: riga.count, copertina: riga.artworkURL)
+        }
+        if let panoramica {
+            if panoramica.likedCount > 0 {
+                voci.append(.init(id: "s:liked", tipo: .preferiti, nome: "Liked songs", quanti: panoramica.likedCount))
+            }
+            // senza conteggio si mostra lo stesso: le playlist degli altri spesso non lo dicono
+            for lista in panoramica.playlists where lista.trackCount != 0 || !panoramica.canReadTracks(of: lista) {
+                voci.append(.init(id: "s:p:" + lista.id, tipo: .playlist, nome: lista.name, quanti: lista.trackCount ?? 0, copertina: lista.artworkURL,
+                                  bloccata: panoramica.canReadTracks(of: lista) ? nil
+                                      : "Spotify only shares playlists you made. Add your Spotify data export to bring them."))
+            }
+            if panoramica.albumCount > 0 { voci.append(.init(id: "s:albums", tipo: .album, nome: "Saved albums", quanti: panoramica.albumCount)) }
+            if panoramica.artistCount > 0 { voci.append(.init(id: "s:artists", tipo: .artisti, nome: "Followed artists", quanti: panoramica.artistCount)) }
+        }
+        if let libreriaYouTube {
+            if libreriaYouTube.likedCount > 0 {
+                voci.append(.init(id: "y:liked", tipo: .preferiti, nome: "Liked videos", quanti: libreriaYouTube.likedCount))
+            }
+            for lista in libreriaYouTube.playlists where lista.itemCount != 0 {
+                voci.append(.init(id: "y:p:" + lista.id, tipo: .playlist, nome: lista.title, quanti: lista.itemCount ?? 0, copertina: lista.artworkURL))
+            }
+        }
+        let avvisi = avvisiLink + Self.avvisi(di: letto)
+        guard !voci.isEmpty else {
+            throw Avviso(avvisi.isEmpty ? "Nothing to import was found." : avvisi.joined(separator: " "))
+        }
+        lettura = Lettura(letto: letto, avvisiLink: avvisiLink, spotify: panoramica, youtube: libreriaYouTube, titoli: YouTubeTitles.library(in: letto))
+        avanzamento(1, "")
+        return AnteprimaImportazione(voci: voci, avvisi: avvisi)
+    }
+
+    // MARK: - Importare
+
+    /// Legge e porta tutto quello che si può portare, senza scelta (le prove senza finestre).
+    func importa(file: [URL], link: String?, libreria: any ServizioLibreria, catalogo: CatalogoImportazione, ambito: String,
+                 avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        let anteprima = try await leggi(file: file, link: link)
+        return try await importa(scelte: Set(anteprima.sceglibili.map(\.id)), libreria: libreria, catalogo: catalogo, ambito: ambito,
+                                 avanzamento: avanzamento)
+    }
+
+    /// Porta nella libreria solo le righe scelte dell'ultima lettura.
+    /// - Parameter ambito: chi possiede la libreria (tipo di servizio e account): le playlist create si riusano solo lì.
+    func importa(scelte: Set<String>, libreria: any ServizioLibreria, catalogo: CatalogoImportazione, ambito: String,
+                 avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        haScritto = false
+        guard let lettura else { throw Avviso("Read your files again, then choose what to import.") }
+        guard !scelte.isEmpty else { throw Avviso("Choose at least one list to import.") }
+
+        // 1. Le raccolte scelte: quelle dei file subito, quelle di Spotify lette adesso
+        var letto = lettura.letto.selecting(Set(scelte.compactMap { $0.hasPrefix("f") ? String($0.dropFirst()) : nil }))
+        var avvisi = lettura.avvisiLink
+        let daSpotify = scelte.filter { $0.hasPrefix("s:") }.sorted { Self.ordineSpotify($0) < Self.ordineSpotify($1) }
+        let daYouTube = scelte.filter { $0.hasPrefix("y:") }.sorted { ($0 == "y:liked" ? 0 : 1, $0) < ($1 == "y:liked" ? 0 : 1, $1) }
+        let senzaTitolo = YouTubeTitles.untitledCount(in: letto)
+        // la parte prima del confronto: un po' per Spotify, di più per i titoli di YouTube (una richiesta a video)
+        let quotaPrima = (daSpotify.isEmpty && daYouTube.isEmpty ? 0 : 0.08) + (senzaTitolo == 0 ? 0 : 0.3)
+        let lettureAccount = daSpotify.count + daYouTube.count
+        if let spotify, let panoramica = lettura.spotify, !daSpotify.isEmpty {
+            for (posto, scelta) in daSpotify.enumerated() {
+                try Task.checkCancellation()
+                avanzamento(0.08 * Double(posto) / Double(lettureAccount), "Reading your Spotify library")
+                do {
+                    switch scelta {
+                    case "s:liked": letto.append(try await spotify.likedSongs())
+                    case "s:albums": letto.append(try await spotify.savedAlbums())
+                    case "s:artists": letto.append(try await spotify.followedArtists())
+                    default:
+                        let id = String(scelta.dropFirst("s:p:".count))
+                        if let lista = panoramica.playlists.first(where: { $0.id == id }), panoramica.canReadTracks(of: lista) {
+                            letto.append(try await spotify.playlist(lista))
+                        }
+                    }
+                } catch {
+                    if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                    if (error as? ImportError) == .unauthorized { throw Avviso("Your Spotify access expired. Connect your account again.") }
+                    avvisi.append("Part of your Spotify library couldn't be read. \(Self.spiega(error))")
+                }
+            }
+        }
+        if let youtube, let libreria = lettura.youtube, !daYouTube.isEmpty {
+            for (posto, scelta) in daYouTube.enumerated() {
+                try Task.checkCancellation()
+                avanzamento(0.08 * Double(daSpotify.count + posto) / Double(lettureAccount), "Reading your YouTube Music library")
+                do {
+                    if scelta == "y:liked" {
+                        letto.append(try await youtube.likes(libreria))
+                    } else if let lista = libreria.playlists.first(where: { "y:p:" + $0.id == scelta }) {
+                        letto.append(try await youtube.playlist(lista))
+                    }
+                } catch {
+                    if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                    if (error as? ImportError) == .unauthorized { throw Avviso("Your YouTube access expired. Connect your account again.") }
+                    avvisi.append("Part of your YouTube Music library couldn't be read. \(Self.spiega(error))")
+                }
+            }
+        }
+        if senzaTitolo > 0 {
+            let inizio = daSpotify.isEmpty && daYouTube.isEmpty ? 0 : 0.08
+            let titoli = YouTubeTitles(identity: identita, apiKey: chiaveYouTube)
+            let passo: @Sendable (Int, Int) -> Void = { fatti, tutti in
+                Task { @MainActor in
+                    avanzamento(inizio + 0.3 * Double(fatti) / Double(max(1, tutti)), "Looking up song titles on YouTube, \(fatti) of \(tutti)")
+                }
+            }
+            do {
+                letto = try await titoli.fill(letto, library: lettura.titoli, progress: passo)
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                throw Avviso("The song titles couldn't be found on YouTube. \(Self.spiega(error))")
             }
         }
         try Task.checkCancellation()
@@ -76,6 +244,18 @@ final class Importazione {
         guard !letto.collections.isEmpty else {
             throw Avviso(avvisi.isEmpty ? "Nothing to import was found." : avvisi.joined(separator: " "))
         }
+        let resto: @MainActor (Double, String) -> Void = { quota, voce in avanzamento(quotaPrima + (1 - quotaPrima) * quota, voce) }
+        return try await scrivi(letto, avvisi: avvisi, libreria: libreria, catalogo: catalogo, ambito: ambito, avanzamento: resto)
+    }
+
+    private static func ordineSpotify(_ id: String) -> Int {
+        switch id { case "s:liked": 0; case "s:albums": 2; case "s:artists": 3; default: 1 }
+    }
+
+    /// Confronta col catalogo e scrive. `avanzamento` va da 0 a 1 per questa parte.
+    private func scrivi(_ letto: ImportBundle, avvisi avvisiLettura: [String], libreria: any ServizioLibreria, catalogo: CatalogoImportazione,
+                        ambito: String, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        var avvisi = avvisiLettura
 
         // 2. Ogni brano nel catalogo. Di un album o di un artista si salva la voce, non i suoi brani.
         let raccolte = letto.collections.map { raccolta -> ImportedCollection in
@@ -361,11 +541,26 @@ final class Importazione {
 
     /// I nomi delle raccolte come li mostra il foglio, con la maiuscola solo all'inizio.
     static func nome(_ raccolta: MatchedCollection) -> String {
-        switch raccolta.kind {
-        case .liked: "Liked songs"
-        case .albums: raccolta.name == "Saved Albums" ? "Saved albums" : raccolta.name
-        case .artists: raccolta.name == "Followed Artists" ? "Followed artists" : raccolta.name
-        case .playlist: raccolta.name
+        nome(tipo: raccolta.kind, nome: raccolta.name, origine: raccolta.origin)
+    }
+
+    static func nome(tipo: CollectionKind, nome: String, origine: String) -> String {
+        switch tipo {
+        // i brani della libreria di YouTube Music non sono i suoi «Liked music», che Takeout non esporta
+        case .liked: origine == ImportOrigin.youtubeTakeout && nome == "Library Songs" ? "Library songs"
+            : origine == ImportOrigin.youtubeAPI ? "Liked videos" : "Liked songs"
+        case .albums: nome == "Saved Albums" ? "Saved albums" : nome
+        case .artists: nome == "Followed Artists" ? "Followed artists" : nome
+        case .playlist: nome == "Uploaded Songs" ? "Uploaded songs" : nome
+        }
+    }
+
+    static func tipo(_ kind: CollectionKind) -> AnteprimaImportazione.Tipo {
+        switch kind {
+        case .playlist: .playlist
+        case .liked: .preferiti
+        case .albums: .album
+        case .artists: .artisti
         }
     }
 

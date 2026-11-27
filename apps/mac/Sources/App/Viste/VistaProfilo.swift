@@ -2,7 +2,8 @@ import AppKit
 import PlayerModels
 import SwiftUI
 
-/// Un riconoscimento sul profilo. Il nome e la spiegazione stanno qui, il server manda solo l'identificativo.
+/// Un riconoscimento sul profilo. Il nome e la spiegazione stanno qui, il server manda solo l'identificativo;
+/// il disegno sta in `DisegnoBadge`.
 struct Badge: Identifiable, Hashable {
     var id: String
     /// La stagione (`2026-11`) per quelli che si vincono a fine mese.
@@ -15,38 +16,46 @@ struct Badge: Identifiable, Hashable {
 
     var chiave: String { id + (stagione ?? "") }
 
-    struct Aspetto { var icona: String; var nome: String; var spiegazione: String; var colore: UInt32 }
+    struct Aspetto { var nome: String; var spiegazione: String }
 
     var aspetto: Aspetto {
         switch id {
-        case "founder": .init(icona: "crown", nome: "Founder", spiegazione: "Started the app", colore: 0xF2C66D)
-        case "founder_friend": .init(icona: "sparkles", nome: "Founder's friend", spiegazione: "There from the start, alongside the person who made it", colore: 0xF4A9C0)
-        case "supporter": .init(icona: "cup.and.saucer", nome: "Supporter", spiegazione: "Donated to the project", colore: 0xF3D9A4)
-        case "member": .init(icona: "star", nome: "Member" + (livello.map { ", tier \($0)" } ?? ""), spiegazione: "Supports the project every month", colore: 0xF2C66D)
-        case "contributor": .init(icona: "hammer", nome: "Contributor", spiegazione: "Contributed to the code", colore: 0x9FC2F5)
-        case "early_supporter": .init(icona: "leaf", nome: "First hundred", spiegazione: "One of the first hundred to join", colore: 0xC9E4CA)
-        case "season_champion": .init(icona: "trophy", nome: "Top listener", spiegazione: "First on the leaderboard", colore: 0xF2C66D)
-        case "season_podium": .init(icona: "medal", nome: "On the podium", spiegazione: "In the top three", colore: 0xD9D9E3)
-        case "season_top10": .init(icona: "rosette", nome: "Top ten", spiegazione: "At the top of the month's leaderboard", colore: 0xE6B58F)
-        case "minutes_1k": .init(icona: "clock", nome: "A thousand minutes", spiegazione: "A thousand minutes of listening", colore: 0xBFD7EA)
-        case "minutes_10k": .init(icona: "clock", nome: "Ten thousand minutes", spiegazione: "Ten thousand minutes of listening", colore: 0xA9C8E8)
-        case "minutes_100k": .init(icona: "clock", nome: "A hundred thousand minutes", spiegazione: "A hundred thousand minutes of listening", colore: 0x8FB6E3)
-        case "streak_7": .init(icona: "flame", nome: "A week in a row", spiegazione: "Seven days of listening in a row", colore: 0xF6B48A)
-        case "streak_30": .init(icona: "flame", nome: "A month in a row", spiegazione: "Thirty days of listening in a row", colore: 0xF29D78)
-        case "streak_100": .init(icona: "flame", nome: "A hundred days in a row", spiegazione: "A hundred days of listening in a row", colore: 0xEE8468)
-        case "curator": .init(icona: "square.stack.3d.up", nome: "Curator", spiegazione: "Ten people follow one of their playlists", colore: 0xCDB8F0)
-        case "host": .init(icona: "dot.radiowaves.left.and.right", nome: "Host", spiegazione: "Started ten jams", colore: 0xB7E0D2)
-        case "mover": .init(icona: "shippingbox", nome: "Moved in", spiegazione: "Brought their library here", colore: 0xE3D5B8)
-        default: .init(icona: "seal", nome: id, spiegazione: "", colore: 0xD9D9E3)
+        case "founder": .init(nome: "Founder", spiegazione: "Started the app")
+        case "founder_friend": .init(nome: "Founder's friend", spiegazione: "Here from day one")
+        case "supporter": .init(nome: "Supporter", spiegazione: "Bought the project a coffee")
+        case "member": .init(nome: "Member" + (livello.map { ", tier \($0)" } ?? ""), spiegazione: "Supports the project every month")
+        case "contributor": .init(nome: "Contributor", spiegazione: "Helped build the app")
+        case "early_supporter": .init(nome: "First hundred", spiegazione: "One of the first 100 to join")
+        case "season_champion": .init(nome: "Top listener", spiegazione: "First on the leaderboard")
+        case "season_podium": .init(nome: "On the podium", spiegazione: "In the top three")
+        case "season_top10": .init(nome: "Top ten", spiegazione: "At the top of the month's leaderboard")
+        case "minutes_1k": .init(nome: "1,000 minutes", spiegazione: "Of listening")
+        case "minutes_10k": .init(nome: "10,000 minutes", spiegazione: "Of listening")
+        case "minutes_100k": .init(nome: "100,000 minutes", spiegazione: "Of listening")
+        case "streak_7": .init(nome: "7 days in a row", spiegazione: "Listened every day for a week")
+        case "streak_30": .init(nome: "30 days in a row", spiegazione: "Listened every day for a month")
+        case "streak_100": .init(nome: "100 days in a row", spiegazione: "Listened every day for 100 days")
+        case "curator": .init(nome: "Curator", spiegazione: "10 people follow one of their playlists")
+        case "curator_100": .init(nome: "Tastemaker", spiegazione: "100 people follow one of their playlists")
+        case "curator_1k": .init(nome: "Trendsetter", spiegazione: "1,000 people follow one of their playlists")
+        case "host": .init(nome: "Host", spiegazione: "Started 10 jams")
+        case "mover": .init(nome: "Moved in", spiegazione: "Brought their library here")
+        default: .init(nome: id, spiegazione: "")
         }
     }
 
-    /// La riga che compare passando sopra: nome, e per quelli di stagione il mese e il posto.
+    /// La seconda riga del cartellino: per quelli di stagione il mese e il posto, per gli altri cosa vuol dire.
+    var dettaglio: String? {
+        if let stagione {
+            let mese = Self.mese(stagione)
+            return posto.map { "\(mese), \($0.ordinale) place" } ?? mese
+        }
+        return aspetto.spiegazione.isEmpty ? nil : aspetto.spiegazione
+    }
+
+    /// Quello che legge la voce di sistema: nome e dettaglio.
     var descrizione: String {
-        var riga = aspetto.nome
-        if let stagione { riga += ", " + Self.mese(stagione) }
-        if let posto, posto > 1 { riga += ", \(posto.ordinale) place" }
-        return aspetto.spiegazione.isEmpty ? riga : riga + ". " + aspetto.spiegazione
+        dettaglio.map { aspetto.nome + ". " + $0 } ?? aspetto.nome
     }
 
     static func mese(_ stagione: String) -> String {
@@ -64,7 +73,8 @@ struct Profilo: Hashable {
     var bio: String
     var foto: URL?
     var banner: URL?
-    /// I colori della sfumatura dietro al profilo (da uno a tre) e il suo verso in gradi.
+    /// Le due tinte della scheda e il verso della sfumatura in gradi (come nel CSS: 90 verso destra, 180 in giù).
+    /// Delle tinte conta solo il colore: la luce la decide l'app.
     var sfumatura: [UInt32]
     var verso: Double = 135
     var badge: [Badge]
@@ -76,20 +86,44 @@ struct Profilo: Hashable {
     /// Falso quando i giorni di fila non si sanno (i profili degli altri, sul server).
     var giorniNoti = true
 
-    // Personalizzazione in più: tutto facoltativo.
-    enum EffettoNome: String, CaseIterable, Hashable { case nessuno, alone, sfumato, luccichio, macchina }
-    struct Anello: Hashable { var colore: UInt32; var alone: Bool }
+    /// I numeri dietro ai badge a livelli, solo per il mio profilo: minuti ascoltati in tutto, giorni di fila adesso,
+    /// persone che seguono la mia playlist pubblica più seguita, stanze ospitate con almeno 3 persone. Nullo quello che
+    /// il server non manda (un server più vecchio): meglio niente che uno zero inventato.
+    struct Progressi: Hashable { var minuti: Int; var serie: Int; var follower: Int?; var stanze: Int? }
+    var progressi: Progressi? = nil
+
+    // Personalizzazione in più: tutto facoltativo, tutto dentro la scheda.
+    enum EffettoNome: String, CaseIterable, Hashable { case nessuno, tinta, sfumato, onda, luccichio, macchina, rilievo }
+    enum CarattereNome: String, CaseIterable, Hashable { case jakarta, grotesk, serif, wide }
+
+    /// L'anello attorno alla foto: una linea, oppure due. Il colore lo dà la prima tinta del profilo.
+    struct Anello: Hashable {
+        var colore: UInt32
+        var doppio = false
+
+        init(colore: UInt32, doppio: Bool = false) { self.colore = colore; self.doppio = doppio }
+        /// Il nome di quando l'anello poteva avere l'alone: l'alone non c'è più, resta l'anello semplice.
+        init(colore: UInt32, alone: Bool) { self.init(colore: colore) }
+        var alone: Bool { false }
+    }
+
     struct Legame: Identifiable, Hashable { var id: String { url.absoluteString }; var tipo: String; var url: URL; var etichetta: String? }
 
-    /// Un'immagine (anche animata) dietro a tutta la pagina del profilo.
+    /// Un'immagine dietro alla pagina e quanto la scheda la lascia vedere. Il server li conserva ancora, ma il profilo
+    /// ora vive tutto nella scheda, come su Discord: l'app non li mostra e non li cambia.
     var sfondo: URL? = nil
-    /// Quanto è piena la scheda sopra lo sfondo (da 0,2 a 1) e quanto lo sfoca.
     var schedaOpacita: Double = 1
     var schedaSfocatura: Double = 0
     var effettoNome: EffettoNome = .nessuno
+    var carattereNome: CarattereNome = .jakarta
     var anello: Anello? = nil
-    /// La canzone del profilo.
-    var inno: Track? = nil
+    /// Le canzoni del profilo, fino a 3, in ordine.
+    var inni: [Track] = []
+    /// La prima canzone, col nome di quando ce n'era una sola: scriverla lascia solo quella.
+    var inno: Track? {
+        get { inni.first }
+        set { inni = newValue.map { [$0] } ?? [] }
+    }
     var luogo: String = ""
     var pronomi: String = ""
     var legami: [Legame] = []
@@ -101,19 +135,19 @@ struct Profilo: Hashable {
 
     /// L'identificativo della persona (non cambia quando cambia il nome con la chiocciola).
     var id: String = ""
-    /// L'accento scelto da chi è il profilo: colora alone, luccichio e anello. Senza, vale il primo colore della sfumatura.
+    /// Il colore che rappresenta la persona negli elenchi: è la prima tinta della scheda.
     var accento: UInt32? = nil
     /// Tutti i badge ottenuti; `badge` sono quelli messi in vista, nell'ordine scelto.
     var badgeOttenuti: [Badge] = []
     /// Chi è per me questa persona.
     var amicizia: StatoAmicizia = .io
-    /// Quello che sta ascoltando, se lo condivide (per il mio profilo lo dice il lettore).
+    /// Quello che sta ascoltando, se lo condivide.
     var ascolta: Track? = nil
     var suona = false
     var playlist: [Lista] = []
     var inComune: [Persona] = []
 
-    var tinta: UInt32 { accento ?? sfumatura.first ?? Tema.accentoBase }
+    var tinta: UInt32 { tinteScheda[0] }
 }
 
 extension Profilo.Legame {
@@ -135,10 +169,10 @@ struct VistaProfilo: View {
     var body: some View {
         Group {
             if let profilo = app.profilo {
-                PaginaProfilo(profilo: profilo, brano: app.lettore.corrente, suona: app.lettore.suona) {
+                PaginaProfilo(profilo: profilo) {
                     HStack(spacing: 8) {
-                        Pillola(titolo: "Edit profile") { app.foglio = .modificaProfilo }
-                        Pillola(titolo: copiato ? "Copied" : "Share", quieta: true) { condividi(profilo) }
+                        PillolaScheda(titolo: "Edit profile", piena: true) { app.foglio = .modificaProfilo }
+                        PillolaScheda(titolo: copiato ? "Copied" : "Share") { condividi(profilo) }
                             .accessibilityLabel("Copy @\(profilo.handle)")
                     }
                 }
@@ -164,53 +198,60 @@ struct VistaProfilo: View {
 }
 
 /// La pagina di un profilo, uguale per me e per gli altri: cambiano solo i pulsanti in fondo alla scheda.
+/// La personalizzazione sta tutta nella scheda; la pagina resta quella dell'app. Premendo un badge si apre la finestra
+/// dei badge: la apre la pagina, fuori dalla scheda, così prende il tema dell'app e non quello della scheda.
 struct PaginaProfilo<Azioni: View>: View {
     let profilo: Profilo
-    var brano: Track?
-    var suona = false
     @ViewBuilder var azioni: Azioni
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var fermo
     @AppStorage("riduciEffettiProfili") private var ridotti = false
+    @State private var badgeAperto: Badge?
+    @State private var poiPersonalizza = false
 
     var body: some View {
-        GeometryReader { pagina in
-            ZStack {
-                if let sfondo = profilo.sfondo { SfondoProfilo(url: sfondo) }
-                ScrollView {
-                    HStack(alignment: .top, spacing: 22) {
-                        SchedaProfilo(profilo: profilo, brano: brano, suona: suona) { azioni }
-                            .frame(width: 330)
-                        VStack(alignment: .leading, spacing: 24) {
-                            stagione
-                            if !profilo.vetrina.isEmpty { vetrina }
-                            if !profilo.playlist.isEmpty { playlist }
-                            if !profilo.inComune.isEmpty { inComune }
-                        }
-                    }
-                    .padding(.horizontal, Tema.margine)
-                    .padding(.top, 14)
-                    .padding(.bottom, Tema.sottoLettore)
+        ScrollView {
+            HStack(alignment: .top, spacing: 24) {
+                SchedaProfilo(profilo: profilo, larghezza: 330, apriBadge: { badgeAperto = $0 }) { azioni }
+                    // il cartellino dei badge può sporgere: la scheda sta sopra alla colonna accanto
+                    .zIndex(1)
+                VStack(alignment: .leading, spacing: 24) {
+                    stagione
+                    if !profilo.vetrina.isEmpty { vetrina }
+                    if !profilo.playlist.isEmpty { playlist }
+                    if !profilo.inComune.isEmpty { inComune }
                 }
-                .scrollIndicators(.never)
             }
-            .coordinateSpace(name: SfondoProfilo.spazio)
-            .environment(\.paginaProfilo, pagina.size)
-            .environment(\.effettiSpenti, fermo || ridotti)
+            .padding(.horizontal, Tema.margine)
+            .padding(.top, 14)
+            .padding(.bottom, Tema.sottoLettore)
+        }
+        .scrollIndicators(.never)
+        .environment(\.effettiSpenti, fermo || ridotti)
+        .sheet(item: $badgeAperto, onDismiss: {
+            // «Customize your badges»: il foglio del profilo si apre solo quando questa finestra è chiusa del tutto
+            guard poiPersonalizza else { return }
+            poiPersonalizza = false
+            FoglioModificaProfilo.prossimaScheda = .badge
+            app.foglio = .modificaProfilo
+        }) { badge in
+            FoglioBadge(profilo: profilo, scelto: badge,
+                        personalizza: profilo.amicizia == .io ? { poiPersonalizza = true; badgeAperto = nil } : nil)
+                .environment(\.effettiSpenti, fermo || ridotti)
         }
     }
 
     private var stagione: some View {
         HStack(spacing: 0) {
             if let posto = profilo.postoStagione {
-                numero(posto.ordinale, "ranked this month")
-                Rectangle().fill(Tema.filo).frame(width: 1, height: 36)
+                numero(posto.ordinale, "this month")
+                Rectangle().fill(Tema.filo).frame(width: 1, height: 34)
             }
-            numero("\(profilo.oreStagione) h", "listened this month")
+            numero("\(profilo.oreStagione) h", "listened")
             // i giorni di fila degli altri il server non li dice: meglio niente che uno zero inventato
             if profilo.giorniNoti {
-                Rectangle().fill(Tema.filo).frame(width: 1, height: 36)
+                Rectangle().fill(Tema.filo).frame(width: 1, height: 34)
                 numero("\(profilo.giorniDiFila)", profilo.giorniDiFila == 1 ? "day in a row" : "days in a row")
             }
             Spacer(minLength: 12)
@@ -222,8 +263,8 @@ struct PaginaProfilo<Azioni: View>: View {
     }
 
     private func numero(_ valore: String, _ sotto: String) -> some View {
-        VStack(spacing: 2) {
-            Text(valore).carattere(22, .extra, stretto: -0.02).monospacedDigit().foregroundStyle(Tema.inchiostro)
+        VStack(spacing: 1) {
+            Text(valore).carattere(21, .extra, stretto: -0.02).monospacedDigit().foregroundStyle(Tema.inchiostro)
             Text(sotto).carattere(12).foregroundStyle(Tema.inchiostro2)
         }
         .multilineTextAlignment(.center)
@@ -300,7 +341,6 @@ struct TesseraLista: View {
                 Spacer(minLength: 4)
             }
             .padding(5)
-            // piena: sotto può esserci lo sfondo del profilo, che non deve trasparire
             .background(Tema.piano, in: .rect(cornerRadius: 15, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Tema.inchiostro.opacity(sopra ? 0.04 : 0)) }
             .contentShape(.rect)
@@ -311,134 +351,180 @@ struct TesseraLista: View {
     }
 }
 
-/// La scheda del profilo. Il testo sta al centro; sotto corre la sfumatura scelta da chi è il profilo.
+/// Un pulsante a pillola sulla scheda del profilo: pieno d'inchiostro per l'azione principale, velato per le altre.
+/// Non usa l'accento dell'app: sulla scheda comandano le tinte di chi è il profilo.
+struct PillolaScheda: View {
+    let titolo: String
+    var piena = false
+    let azione: () -> Void
+
+    var body: some View {
+        Button(action: azione) {
+            Text(titolo)
+                .carattere(12.5, .grassetto)
+                .foregroundStyle(piena ? Tema.fondo : Tema.inchiostro)
+                .padding(.horizontal, 16)
+                .frame(height: 32)
+                .background(piena ? Tema.inchiostro : Tema.inchiostro.opacity(0.08), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(Premuto())
+    }
+}
+
+/// La scheda del profilo, come su Discord: tutto quello che si personalizza sta qui dentro. Il testo sta al centro;
+/// sotto corrono le due tinte scelte da chi è il profilo, con un filo di grana.
 struct SchedaProfilo<Azioni: View>: View {
     let profilo: Profilo
-    /// Quello che sta ascoltando: per me lo dice il lettore, per gli altri il servizio.
-    var brano: Track?
-    var suona = false
+    var larghezza: CGFloat = 330
+    /// Cosa fare premendo un badge; nullo nell'anteprima del foglio, dove i badge non aprono niente.
+    var apriBadge: ((Badge) -> Void)? = nil
     @ViewBuilder var azioni: Azioni
 
     @Environment(AppModel.self) private var app
-    @Environment(Aspetto.self) private var aspetto
     @Environment(\.colorScheme) private var schema
     @Environment(\.effettiSpenti) private var spenti
-    @Environment(\.paginaProfilo) private var pagina
     @State private var nomeCopiato = false
     private let raggio: CGFloat = 22
 
     var body: some View {
+        let tinta = TintaProfilo(profilo, schema)
         VStack(spacing: 0) {
-            // Il banner: un'immagine (anche animata) o, senza, la sfumatura da sola.
-            ZStack {
-                if let banner = profilo.banner { Immagine(url: banner, anima: !spenti) }
-            }
-            .frame(height: 112)
-            .frame(maxWidth: .infinity)
-            .clipped()
-
+            banner
             VStack(spacing: 12) {
-                FotoProfilo(profilo: profilo, lato: 84)
-                    .padding(.top, -42)
-                VStack(spacing: 3) {
-                    NomeProfilo(testo: profilo.nome, effetto: profilo.effettoNome, colori: profilo.sfumatura, tinta: profilo.tinta)
+                FotoProfilo(profilo: profilo, tinta: tinta, lato: 88)
+                    .padding(.top, -44)
+                VStack(spacing: 4) {
+                    NomeProfilo(testo: profilo.nome, effetto: profilo.effettoNome, carattere: profilo.carattereNome, tinta: tinta)
+                        .frame(maxWidth: larghezza - 40)
                     chiSono
                 }
+                // sul mio profilo quello che ascolto lo dice già il lettore
+                if profilo.amicizia != .io, let brano = profilo.ascolta { inAscolto(brano, tinta) }
                 if !profilo.badge.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(profilo.badge.prefix(6), id: \.chiave) { badge in SegnoBadge(badge: badge) }
-                    }
-                }
-                if let brano = brano ?? profilo.ascolta {
-                    HStack(spacing: 8) {
-                        Barre(attive: self.brano != nil ? suona : profilo.suona, colore: aspetto.accentoTesto(schema))
-                        Text(brano.title).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
-                        Text(brano.artistLine).carattere(12).foregroundStyle(Tema.inchiostro2).lineLimit(1)
-                    }
-                    .padding(.horizontal, 12).frame(height: 34)
-                    .background(Tema.fondo.opacity(0.7), in: .rect(cornerRadius: raggio - 16, style: .continuous))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Listening to \(brano.title), \(brano.artistLine)")
+                    StrisciaBadge(badge: profilo.badge, margine: larghezza / 2 - 10, apri: apriBadge)
                 }
                 if !profilo.bio.isEmpty {
                     Text(profilo.bio).carattere(13).foregroundStyle(Tema.inchiostro2)
                         .multilineTextAlignment(.center).frame(maxWidth: 250)
                 }
-                if let inno = profilo.inno { canzone(inno) }
+                if !profilo.inni.isEmpty { canzoni }
                 if !profilo.legami.isEmpty || profilo.discord != nil { legami }
                 azioni
                     .padding(.top, 2)
-                if let visite = profilo.visite {
-                    HStack(spacing: 5) {
-                        Icona("eye", misura: 10.5)
-                        Text(visite.formatted(.number.locale(Locale(identifier: "en_US")))).carattere(11).monospacedDigit()
-                    }
-                    .foregroundStyle(Tema.inchiostro2)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(visite) profile views")
-                    .help("Profile views")
-                }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 18)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 20)
         }
-        .background { fondo }
+        .frame(width: larghezza)
+        .background { FondoScheda(tinta: tinta) }
         .clipShape(.rect(cornerRadius: raggio, style: .continuous))
+        // con il bianco o il nero la scheda può avere il tema opposto a quello dell'app: l'inchiostro lo segue
+        .environment(\.colorScheme, tinta.schema)
+    }
+
+    /// Il banner: un'immagine (anche animata) o, senza, le tinte da sole. In alto a destra le visite.
+    private var banner: some View {
+        ZStack(alignment: .topTrailing) {
+            if let banner = profilo.banner { Immagine(url: banner, anima: !spenti) } else { Color.clear }
+            if let visite = profilo.visite {
+                // a 10 dal bordo di una scheda con raggio 22: pillola alta 24, raggio 12
+                HStack(spacing: 5) {
+                    Icona("eye", misura: 10.5, peso: .semibold)
+                    Text(visite.formatted(.number.locale(Locale(identifier: "en_US")))).carattere(11.5, .grassetto).monospacedDigit()
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .frame(height: 24)
+                .background(.black.opacity(0.42), in: .capsule)
+                .padding(10)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(visite) profile views")
+                .help("Profile views")
+            }
+        }
+        .frame(height: profilo.banner == nil ? 96 : 118)
+        .frame(maxWidth: .infinity)
+        .clipped()
     }
 
     /// @nome, pronomi e luogo: una riga sola, quieta.
     private var chiSono: some View {
         HStack(spacing: 10) {
-            Text("@" + profilo.handle).carattere(13, .semi).foregroundStyle(Tema.inchiostro2)
-            if !profilo.pronomi.isEmpty {
-                Text(profilo.pronomi).carattere(12.5).foregroundStyle(Tema.inchiostro2)
-            }
+            Text("@" + profilo.handle).carattere(13, .semi)
+            if !profilo.pronomi.isEmpty { Text(profilo.pronomi).carattere(12.5) }
             if !profilo.luogo.isEmpty {
                 HStack(spacing: 3) {
                     Icona("mappin", misura: 10)
                     Text(profilo.luogo).carattere(12.5)
                 }
-                .foregroundStyle(Tema.inchiostro2)
             }
         }
+        .foregroundStyle(Tema.inchiostro2)
         .lineLimit(1)
     }
 
-    /// La canzone del profilo: copertina, titolo e un tasto per ascoltarla.
-    /// Raggi concentrici: la riga è a 16 dal bordo della scheda (22), la copertina a 4 dal bordo della riga.
+    /// Quello che sta ascoltando un amico: una riga sola sotto il nome.
+    private func inAscolto(_ brano: Track, _ tinta: TintaProfilo) -> some View {
+        HStack(spacing: 7) {
+            Barre(attive: profilo.suona && !spenti, colore: tinta.nome)
+            Text(brano.title).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro)
+            Text(brano.artistLine).carattere(12).foregroundStyle(Tema.inchiostro2)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: larghezza - 60)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Listening to \(brano.title), \(brano.artistLine)")
+    }
+
+    /// Le canzoni del profilo, fino a 3, in una tessera sola con un filo fra una e l'altra.
+    /// Angoli concentrici: la tessera ha raggio 14, le copertine stanno a 5 dal bordo e hanno raggio 9.
+    private var canzoni: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(profilo.inni.prefix(3).enumerated()), id: \.element.id) { posto, inno in
+                if posto > 0 {
+                    Rectangle().fill(Tema.inchiostro.opacity(0.08)).frame(height: 1).padding(.leading, 44)
+                }
+                canzone(inno)
+            }
+        }
+        .padding(5)
+        .background(Tema.inchiostro.opacity(0.08), in: .rect(cornerRadius: 14, style: .continuous))
+    }
+
+    /// Una canzone del profilo: copertina, titolo e un tasto per ascoltarla.
     private func canzone(_ inno: Track) -> some View {
         let questa = app.lettore.corrente == inno
-        return HStack(spacing: 9) {
-            Copertina(url: inno.artwork, raggio: 2).frame(width: 30, height: 30)
+        return HStack(spacing: 10) {
+            Copertina(url: inno.artwork, raggio: 9).frame(width: 34, height: 34)
             DueRighe(sopra: inno.title, sotto: inno.artistLine, misura: 12.5)
-                .frame(maxWidth: 170, alignment: .leading)
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 if questa { app.lettore.alterna() } else { app.lettore.suona(inno) }
             } label: {
                 Icona(questa && app.lettore.suona ? "pause.fill" : "play.fill", misura: 10, peso: .semibold)
                     .foregroundStyle(Tema.fondo)
                     .offset(x: questa && app.lettore.suona ? 0 : 0.5)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 26, height: 26)
                     .background(Tema.inchiostro, in: .circle)
                     .contentShape(.circle)
             }
             .buttonStyle(Premuto())
-            .accessibilityLabel(questa && app.lettore.suona ? "Pause" : "Play the profile song")
+            .accessibilityLabel(questa && app.lettore.suona ? "Pause" : "Play \(inno.title)")
         }
-        .padding(.leading, 4).padding(.trailing, 7)
-        .frame(height: 38)
-        .background(Tema.fondo.opacity(0.7), in: .rect(cornerRadius: raggio - 16, style: .continuous))
+        .padding(.trailing, 3)
+        .frame(height: 44)
         .help("Profile song")
     }
 
+    /// I legami: segni nudi, senza cerchi.
     private var legami: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             ForEach(profilo.legami.prefix(6)) { legame in
-                tondo(legame.icona, legame.nome) { NSWorkspace.shared.open(legame.url) }
+                SegnoLegame(icona: legame.icona, etichetta: legame.nome) { NSWorkspace.shared.open(legame.url) }
             }
             if let discord = profilo.discord {
-                tondo(nomeCopiato ? "checkmark" : "bubble.left", "Discord: \(discord). Click to copy") {
+                SegnoLegame(icona: nomeCopiato ? "checkmark" : "bubble.left", etichetta: "Discord: \(discord). Click to copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(discord, forType: .string)
                     nomeCopiato = true
@@ -450,109 +536,95 @@ struct SchedaProfilo<Azioni: View>: View {
             }
         }
     }
-
-    private func tondo(_ icona: String, _ etichetta: String, _ azione: @escaping () -> Void) -> some View {
-        Button(action: azione) {
-            Icona(icona, misura: 12)
-                .foregroundStyle(Tema.inchiostro2)
-                .frame(width: 28, height: 28)
-                .background(Tema.fondo.opacity(0.7), in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(Premuto())
-        .accessibilityLabel(etichetta)
-        .help(etichetta)
-    }
-
-    /// Il piano della scheda con sopra la sfumatura del profilo, tenue: il testo deve restare leggibile.
-    /// Con uno sfondo dietro la pagina, la scheda lo lascia intravedere quanto ha scelto chi è il profilo, sfocato.
-    private var fondo: some View {
-        ZStack {
-            if let sfondo = profilo.sfondo, let pagina {
-                if profilo.schedaSfocatura > 0.5 {
-                    GeometryReader { geo in
-                        let riquadro = geo.frame(in: .named(SfondoProfilo.spazio))
-                        SfondoSfocato(url: sfondo, raggio: profilo.schedaSfocatura, larghezza: pagina.width)
-                            .frame(width: pagina.width, height: pagina.height)
-                            .offset(x: -riquadro.minX, y: -riquadro.minY)
-                    }
-                }
-                Tema.piano.opacity(min(1, max(0.2, profilo.schedaOpacita)))
-            } else {
-                Tema.piano
-            }
-            let colori = profilo.sfumatura.map { Color(hex: $0) }
-            if !colori.isEmpty {
-                let radianti = profilo.verso * .pi / 180
-                LinearGradient(colors: colori.count == 1 ? [colori[0], colori[0].opacity(0.2)] : colori,
-                               startPoint: UnitPoint(x: 0.5 - cos(radianti) / 2, y: 0.5 - sin(radianti) / 2),
-                               endPoint: UnitPoint(x: 0.5 + cos(radianti) / 2, y: 0.5 + sin(radianti) / 2))
-                    .opacity(schema == .dark ? 0.34 : 0.5)
-            }
-        }
-    }
 }
 
 extension SchedaProfilo where Azioni == EmptyView {
-    init(profilo: Profilo, brano: Track? = nil, suona: Bool = false) {
-        self.init(profilo: profilo, brano: brano, suona: suona) { EmptyView() }
+    init(profilo: Profilo, larghezza: CGFloat = 330) {
+        self.init(profilo: profilo, larghezza: larghezza) { EmptyView() }
     }
 }
 
-/// Un badge: un piccolo tondo piatto col suo segno. Premendolo dice cos'è, a cosa serve e quando è arrivato.
-struct SegnoBadge: View {
-    let badge: Badge
-    @State private var aperto = false
+/// Un legame sulla scheda: solo il segno, che si scurisce passandoci sopra.
+private struct SegnoLegame: View {
+    let icona: String
+    let etichetta: String
+    let azione: () -> Void
+    @State private var sopra = false
 
     var body: some View {
-        let aspetto = badge.aspetto
-        Button { aperto = true } label: {
-            Icona(aspetto.icona, misura: 11, peso: .semibold)
-                .foregroundStyle(Tema.sopraAccento)
-                .frame(width: 26, height: 26)
-                .background(Color(hex: aspetto.colore), in: .circle)
-                .contentShape(.circle)
+        Button(action: azione) {
+            Icona(icona, misura: 14)
+                .foregroundStyle(sopra ? Tema.inchiostro : Tema.inchiostro2)
+                .frame(width: 30, height: 26)
+                .contentShape(.rect)
         }
         .buttonStyle(Premuto())
-        .help(aspetto.nome)
-        .accessibilityLabel(badge.descrizione)
-        .popover(isPresented: $aperto, arrowEdge: .bottom) { DettaglioBadge(badge: badge) }
+        .onHover { sopra = $0 }
+        .animation(Tema.breve, value: sopra)
+        .accessibilityLabel(etichetta)
+        .help(etichetta)
     }
 }
 
-/// Quello che si legge premendo un badge.
-struct DettaglioBadge: View {
-    let badge: Badge
+/// I badge in vista, in una striscia come su Discord. Passandoci sopra il badge si muove a modo suo e sopra
+/// compare il cartellino col nome; il cartellino resta dentro la scheda e la sua freccia punta il badge.
+/// Angoli concentrici: striscia con raggio 10, margine 3, il riquadro di ogni badge raggio 7.
+struct StrisciaBadge: View {
+    let badge: [Badge]
+    /// Quanto può allargarsi il cartellino a destra e a sinistra del centro della striscia.
+    var margine: CGFloat = 150
+    /// Premendo un badge: apre la finestra dei badge.
+    var apri: ((Badge) -> Void)? = nil
+
+    @Environment(\.effettiSpenti) private var spenti
+    @State private var sopra: Int?
+    @State private var misura: CGSize = .zero
+
+    /// Solo nelle prove: `PROVA_BADGE=2` tiene il terzo badge come se ci fosse il puntatore sopra, fermo a metà movimento.
+    private var prova: Int? { Prova.valore("PROVA_BADGE").flatMap(Int.init) }
+    private static let lato: CGFloat = 28
 
     var body: some View {
-        let aspetto = badge.aspetto
-        VStack(spacing: 10) {
-            Icona(aspetto.icona, misura: 15, peso: .semibold)
-                .foregroundStyle(Tema.sopraAccento)
-                .frame(width: 38, height: 38)
-                .background(Color(hex: aspetto.colore), in: .circle)
-            VStack(spacing: 3) {
-                Text(aspetto.nome).carattere(14, .grassetto).foregroundStyle(Tema.inchiostro)
-                if !aspetto.spiegazione.isEmpty {
-                    Text(aspetto.spiegazione).carattere(12.5).foregroundStyle(Tema.inchiostro2)
-                }
-            }
-            if let quando {
-                Text(quando).carattere(12, .semi).foregroundStyle(Tema.inchiostro2)
+        let mostrati = Array(badge.prefix(6))
+        let acceso = sopra ?? prova
+        HStack(spacing: 1) {
+            ForEach(Array(mostrati.enumerated()), id: \.element.chiave) { posto, uno in
+                DisegnoBadge(id: uno.id, livello: uno.livello, lato: 22, attivo: acceso == posto, fermo: spenti,
+                             istante: prova == posto ? 0.3 : nil)
+                    .frame(width: Self.lato, height: Self.lato)
+                    .contentShape(.rect(cornerRadius: 7, style: .continuous))
+                    .onHover { dentro in
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            if dentro { sopra = posto } else if sopra == posto { sopra = nil }
+                        }
+                    }
+                    .onTapGesture { apri?(uno) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(uno.descrizione)
+                    .accessibilityAddTraits(apri == nil ? [] : .isButton)
+                    .accessibilityAction { apri?(uno) }
             }
         }
-        .multilineTextAlignment(.center)
-        .padding(18)
-        .frame(width: 230)
+        .padding(3)
+        .background(Tema.inchiostro.opacity(0.08), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            if let acceso, mostrati.indices.contains(acceso) {
+                cartellino(mostrati[acceso], posto: acceso, quanti: mostrati.count)
+            }
+        }
     }
 
-    /// Per i badge di stagione il mese e il posto; per gli altri il giorno in cui sono arrivati.
-    private var quando: String? {
-        if let stagione = badge.stagione {
-            let mese = Badge.mese(stagione).prefix(1).uppercased() + Badge.mese(stagione).dropFirst()
-            return badge.posto.map { "\(mese), \($0.ordinale) place" } ?? mese
-        }
-        guard let giorno = badge.ottenuto else { return nil }
-        return "Since " + giorno.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_US")))
+    private func cartellino(_ uno: Badge, posto: Int, quanti: Int) -> some View {
+        let largo = 6 + CGFloat(quanti) * Self.lato + CGFloat(quanti - 1)
+        let centro = 3 + Self.lato / 2 + CGFloat(posto) * (Self.lato + 1)
+        let x = min(max(centro - misura.width / 2, largo / 2 - margine), largo / 2 + margine - misura.width)
+        return CartellinoBadge(titolo: uno.aspetto.nome, dettaglio: uno.dettaglio, freccia: centro - x)
+            .fixedSize()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { misura = $0 }
+            .opacity(misura == .zero ? 0 : 1)
+            .offset(x: x, y: -misura.height - 4)
+            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

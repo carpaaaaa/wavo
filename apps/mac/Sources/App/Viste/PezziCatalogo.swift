@@ -237,12 +237,18 @@ struct Gettone: View {
     var acceso = false
     /// La freccetta di chi apre un menu.
     var freccia = false
+    /// Un numero che appartiene al tasto (quante persone seguono, per «Follow»), dopo un filo sottile.
+    var numero: String? = nil
 
     var body: some View {
         HStack(spacing: 6) {
             if let icona { Icona(icona, misura: 12) }
             Text(testo).carattere(12, .semi)
             if freccia { Icona("chevron.down", misura: 9, peso: .semibold).opacity(0.7) }
+            if let numero {
+                Rectangle().fill(ForegroundStyle().opacity(0.25)).frame(width: 1, height: 12).padding(.horizontal, 3)
+                Text(numero).carattere(12, .semi).monospacedDigit()
+            }
         }
         .foregroundStyle(acceso ? Tema.fondo : Tema.inchiostro2)
         .padding(.horizontal, 12)

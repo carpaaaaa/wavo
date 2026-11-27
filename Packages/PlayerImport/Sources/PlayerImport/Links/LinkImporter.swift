@@ -57,7 +57,17 @@ public struct LinkImporter: Sendable {
     private func spotifyBundle(_ link: ParsedLink) async throws -> ImportBundle {
         switch link.kind {
         case .playlist:
-            if let spotify { return try await spotify.playlist(id: link.id) }
+            // l'account collegato legge intere solo le playlist della persona: per le altre resta la pagina pubblica
+            if let spotify {
+                do {
+                    let bundle = try await spotify.playlist(id: link.id)
+                    if bundle.trackCount > 0 { return bundle }
+                } catch ImportError.unauthorized {
+                    throw ImportError.unauthorized
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {}
+            }
             return try await SpotifyPageReader(http: http, identity: identity).playlist(id: link.id)
         case .album:
             return try await SpotifyPageReader(http: http, identity: identity).album(id: link.id)

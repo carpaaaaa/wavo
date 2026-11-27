@@ -1,0 +1,99 @@
+// Il server di Wavo online, su https://wavo.charstudio.app (account Cloudflare di carpa).
+// npx wrangler deploy --config wrangler.produzione.jsonc  (schema: npx wrangler d1 execute player --remote --config wrangler.produzione.jsonc --file schema.sql)
+// Mai DEV_RETURN_CODES qui: darebbe i codici di verifica a chiunque. Niente prove contro questo server.
+// Le email partono quando Email Sending è acceso per wavo.charstudio.app e c'è il binding EMAIL (serve Workers Paid).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "player-server",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "player",
+      "database_id": "bfbfe0f9-6726-40e0-bfb5-ab7a4b61051e"
+    }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "player-media"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "JAM",
+        "class_name": "JamRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "JamRoom"
+      ]
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "RL_AUTH",
+      "namespace_id": "6001",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    },
+    {
+      "name": "RL_USER",
+      "namespace_id": "6002",
+      "simple": {
+        "limit": 600,
+        "period": 60
+      }
+    },
+    {
+      "name": "RL_IP",
+      "namespace_id": "6003",
+      "simple": {
+        "limit": 1200,
+        "period": 60
+      }
+    },
+    {
+      "name": "RL_SEARCH",
+      "namespace_id": "6004",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "MAIL_FROM": "Wavo <noreply@wavo.charstudio.app>",
+    "MAIL_REPLY_TO": "support@charstudio.app",
+    "PUBLIC_URL": "https://wavo.charstudio.app",
+    "MEDIA_PUBLIC_URL": "https://wavo-media.charstudio.app",
+    "DISCORD_CLIENT_ID": "1575891319799287838",
+    "GOOGLE_CLIENT_ID": "607742852593-l6s8qab5ffjkqnifkolbm9b638h1t2oo.apps.googleusercontent.com",
+    "PBKDF2_ITERATIONS": "100000",
+    "ADMIN_ACCOUNTS": "a751d075-df84-48a1-999a-04e9971d189e",
+    "EARLY_SUPPORTERS": "100",
+    "LEADERBOARD_DAILY_CAP_HOURS": "12",
+    "BMC_TIERS": "{}"
+  },
+  "routes": [
+    {
+      "pattern": "wavo.charstudio.app",
+      "custom_domain": true
+    }
+  ]
+}

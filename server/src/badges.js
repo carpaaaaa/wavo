@@ -31,7 +31,9 @@ export const BADGES = [
   { id: 'streak_100', kind: 'milestone', order: 110, repeatable: false },
   { id: 'streak_30', kind: 'milestone', order: 120, repeatable: false },
   { id: 'streak_7', kind: 'milestone', order: 130, repeatable: false },
-  { id: 'curator', kind: 'milestone', order: 140, repeatable: false }, // una sua playlist pubblica è arrivata a 10 persone che la seguono
+  { id: 'curator_1k', kind: 'milestone', order: 134, repeatable: false }, // una sua playlist pubblica è arrivata a 1.000 persone che la seguono
+  { id: 'curator_100', kind: 'milestone', order: 137, repeatable: false }, // ... a 100
+  { id: 'curator', kind: 'milestone', order: 140, repeatable: false }, // ... a 10
   { id: 'host', kind: 'milestone', order: 150, repeatable: false }, // ha ospitato 10 stanze con almeno 3 persone
   { id: 'mover', kind: 'milestone', order: 160, repeatable: false }, // ha importato una libreria
 ];
@@ -43,6 +45,8 @@ export const badgeInfo = (id) => BY_ID.get(id) ?? null;
 export const MINUTES_BADGES = [['minutes_1k', 1_000], ['minutes_10k', 10_000], ['minutes_100k', 100_000]];
 export const STREAK_BADGES = [['streak_7', 7], ['streak_30', 30], ['streak_100', 100]];
 export const CURATOR_FOLLOWERS = 10;
+// Il curatore cresce di livello come i minuti e i giorni di fila: 10, 100 e 1.000 persone che seguono una sua playlist.
+export const CURATOR_BADGES = [['curator', 10], ['curator_100', 100], ['curator_1k', 1_000]];
 export const HOST_ROOMS = 10;
 export const HOST_ROOM_PEOPLE = 3;
 export const MAX_FEATURED = 6;

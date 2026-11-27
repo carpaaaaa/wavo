@@ -104,7 +104,7 @@ exchange.
 
 Everyone has one `@handle`, unique in the whole service, separate from the free-form display name.
 
-- 3 to 24 characters: `a-z`, `0-9`, `_` and `.`; stored lowercase, compared case-insensitively. A leading `@` is
+- 1 to 24 characters: `a-z`, `0-9`, `_` and `.`; stored lowercase, compared case-insensitively. A leading `@` is
   ignored.
 - No period at the start or end, no two periods in a row.
 - A list of reserved words (admin, support, official, the product name, route names and similar) cannot be taken.
@@ -139,16 +139,21 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
 
 - `display_name` (1 to 32), `bio` (0 to 190, line breaks allowed), `pronouns` (0 to 40), `location` (0 to 40)
 - `accent` (`#RRGGBB`), `banner_color` (`#RRGGBB`) used when there is no banner image
-- `theme`: `{ colors: ["#RRGGBB", ...], angle }`, 1 to 3 colours, `angle` a whole number from 0 to 360 (default
-  135). The gradient behind the profile
+- `theme`: `{ colors: ["#RRGGBB", ...], angle, font? }`, 1 to 3 colours, `angle` a whole number from 0 to 360
+  (default 135), `font` optional: `jakarta`, `grotesk`, `serif` or `wide` (the style of the name). The gradient of
+  the profile card; clients read only hue and saturation and set the lightness themselves, so text stays legible
 - `card`: `{ opacity, blur }`, opacity 0.2 to 1 (default 1), blur 0 to 40 (default 0). How the profile card sits
   over the background
-- `name_effect`: `none` (default), `glow`, `gradient`, `shimmer` or `typewriter`
-- `avatar_ring`: `{ color: "#RRGGBB", style }` with style `none`, `solid` or `glow`
+- `name_effect`: `none` (default), `tint`, `gradient`, `wave`, `shimmer`, `typewriter` or `offset`. `glow` is still
+  accepted for older profiles; current clients show it as `none`
+- `avatar_ring`: `{ color: "#RRGGBB", style }` with style `none`, `solid` or `double`. `glow` is still accepted for
+  older profiles; current clients show it as `solid`
 - `status`: `{ emoji?, text (0 to 60), expires_at? }`. An expired status is not shown
 - `showcase`: up to 6 pinned things, each an object with `kind` (`track`, `album`, `artist` or `playlist`) and at
   most 2 KB
 - `anthem`: a track snapshot, the profile song
+- `anthems`: up to 3 track snapshots, the profile songs, in order. Sending it replaces them all and wins over `anthem`;
+  `[]` or `null` removes them. Profiles always carry both: `anthems` as a list and `anthem` as its first song (or `null`)
 - `links`: up to 6 `{ kind, url, label? }`. `kind` is one of `website`, `instagram`, `tiktok`, `youtube`, `x`,
   `twitch`, `discord`, `github`, `soundcloud`, `spotify`, `other`. `url` is https only, at most 200 characters.
   `label` is 0 to 40
@@ -163,7 +168,7 @@ Privacy settings (all in `PATCH /v1/me` under `privacy`)
 - `private_until`: a time until which listening is not shared (a private session), or null.
 - `friend_requests`: `everyone` (default), `friends_of_friends` or `nobody`.
 - `discoverable` (default true): whether the account shows up in search.
-- `show_playlists` (default true): whether public playlists are listed on the profile.
+- `show_playlists` (default true): whether public playlists are listed on the profile and found by playlist search.
 - `leaderboard` (default true): when false the account never appears in leaderboards, gets no season badge and
   shows no public listening numbers. Its own stats still work.
 - `show_views` (default true): when false the view counter is hidden from others.
@@ -243,12 +248,14 @@ kept, never the track).
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/me/stats` | `{ total_seconds, season: { id, seconds, counted_seconds, rank }, streak_days, best_streak_days, days }` |
+| GET | `/v1/me/stats` | `{ total_seconds, season: { id, seconds, counted_seconds, rank }, streak_days, best_streak_days, rooms_hosted, top_playlist_followers, days }` |
 | GET | `/v1/users/:handle/stats` | `{ total_hours, season: { id, rank } }` |
 | GET | `/v1/leaderboard?season=&scope=&limit=` | `{ season, entries, me }` |
 | GET | `/v1/seasons` | `{ items: [season with champion and top], next_cursor }`, closed seasons, newest first |
 
 - A season is a UTC calendar month, with id `YYYY-MM`.
+- `rooms_hosted` counts hosted rooms that at least 3 people joined (the `host` badge); `top_playlist_followers` is the
+  follower count of the owner's most followed public playlist (the curator badges). Both feed the badge progress.
 - `seconds` is the real total. `counted_seconds` is what counts for the leaderboard: at most 12 hours per UTC day.
 - `days` is the last 30 UTC days, oldest first, `{ day, seconds }`, zeros included.
 - Streaks are consecutive UTC days with at least 10 minutes. `streak_days` is 0 once a whole day was missed.
@@ -281,6 +288,8 @@ The server knows only badge ids. Names and descriptions are the client's job. Pr
 | `minutes_100k`, `minutes_10k`, `minutes_1k` | total listening time passed that many minutes |
 | `streak_100`, `streak_30`, `streak_7` | that many days in a row |
 | `curator` | a public playlist of theirs reached 10 followers |
+| `curator_100` | a public playlist of theirs reached 100 followers |
+| `curator_1k` | a public playlist of theirs reached 1,000 followers |
 | `host` | hosted 10 rooms that had at least 3 people |
 | `mover` | imported a library with `/v1/library/import` |
 
@@ -371,8 +380,11 @@ when present) and the size (`400 snapshot_too_large`). Album and artist snapshot
 | PUT · DELETE | `/v1/playlists/:id/collaborators/:user_id` | `204` |
 | PUT · DELETE | `/v1/playlists/:id/follow` | `204`, public playlists only |
 | POST | `/v1/playlists/:id/copy` | `{ name? }` → `201 { playlist }`, a private copy of a playlist I can see |
+| GET | `/v1/playlists/search?q=` | public playlists by name or description. Paginated (20 per page, at most 50), most followed first |
+| GET | `/v1/playlists/popular` | the most followed public playlists of other people. Paginated (20 per page, at most 50) |
 
-- `visibility`: `private` (default), `link` (anyone signed in who has the id), `public` (listed on the profile).
+- `visibility`: `private` (default), `link` (anyone signed in who has the id), `public` (listed on the profile and
+  found by playlist search).
 - A private playlist answers `404` to anyone who is not the owner or a collaborator, on every route. A `link`
   playlist is readable by id and never listed. A playlist of a blocked pair answers `404`.
 - `name` is 1 to 100 characters, `description` 0 to 300.
@@ -391,7 +403,23 @@ when present) and the size (`400 snapshot_too_large`). Album and artist snapshot
 - A copy has the same items in the same order, added by the copier now. The cover is not copied.
 - Limits: 10,000 items per playlist (`403 playlist_full`), 2,000 playlists per account (`403 playlists_full`),
   2,000 followed playlists.
-- There is no playlist search route yet.
+
+Finding public playlists
+
+- Search matches any part of the name or the description. It ignores case for ASCII letters only (other letters,
+  such as `É`, match as written), and treats `%`
+  and `_` as plain characters. Fewer than 2 characters or more than 100 give an empty list, so a client can
+  search on every keystroke.
+- Both lists hold only public playlists of verified accounts whose `show_playlists` is on, never those of a
+  blocked pair (in either direction). Search also returns the caller's own public playlists, even with
+  `show_playlists` off. Popular leaves out the caller's own playlists and empty ones.
+- Order: `followers` descending, then `updated_at` descending, then `id`. The answer is `{ items, next_cursor }`
+  like the other playlist lists, and `role` tells the caller where they stand (`owner`, `collaborator`, `follower`,
+  `viewer`).
+- Each item also has `artwork`: the artwork URL (http or https) of the first track that has one, or `null`. It is
+  meant for playlists without a `cover`.
+- `discoverable` covers people search only. To keep public playlists out of these lists, turn `show_playlists`
+  off or make them `link`.
 
 ## Listening together
 

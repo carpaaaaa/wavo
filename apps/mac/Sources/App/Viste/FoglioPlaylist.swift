@@ -17,6 +17,10 @@ struct FoglioPlaylist: View {
     @State private var descrizione = ""
     @State private var visibilita: Raccolta.Visibilita = .privata
     @State private var collaborativa = false
+    /// Gli amici fra cui scegliere chi può cambiare i brani, e quelli scelti (per id).
+    @State private var amici: [Persona] = []
+    @State private var scelti: Set<String> = []
+    @State private var sceltiPrima: Set<String> = []
     /// La figura che si vede nel riquadro: quella di prima o il file appena scelto.
     @State private var figura: URL?
     @State private var nuovoFile: URL?
@@ -62,12 +66,13 @@ struct FoglioPlaylist: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Collaborative").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
-                        Text("Friends you invite can add songs").carattere(12).foregroundStyle(Tema.inchiostro2)
+                        Text("Friends you choose can add, remove and move songs").carattere(12).foregroundStyle(Tema.inchiostro2)
                     }
                     Spacer(minLength: 0)
-                    Toggle("Collaborative", isOn: $collaborativa)
+                    Toggle("Collaborative", isOn: $collaborativa.animation(Tema.molla))
                         .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(aspetto.accentoTesto(schema))
                 }
+                if collaborativa { sceltaAmici }
             }
             .padding(16)
             .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
@@ -93,6 +98,61 @@ struct FoglioPlaylist: View {
     }
 
     // MARK: Pezzi
+
+    /// Chi può cambiare i brani: gli amici, uno per uno.
+    private var sceltaAmici: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(scelti.isEmpty ? "Who can edit" : scelti.count == 1 ? "1 friend can edit" : "\(scelti.count) friends can edit")
+                    .carattere(12, .semi).foregroundStyle(Tema.inchiostro3)
+                Spacer()
+                if !amici.isEmpty {
+                    let tutti = amici.allSatisfy { scelti.contains($0.id) }
+                    PulsanteParole(titolo: tutti ? "Select none" : "Select all") {
+                        withAnimation(Tema.breve) { scelti = tutti ? [] : Set(amici.prefix(50).map(\.id)) }
+                    }
+                }
+            }
+            if amici.isEmpty {
+                Text("Add friends first, then choose them here.").carattere(12.5).foregroundStyle(Tema.inchiostro2)
+                    .padding(.vertical, 6)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(amici) { amico in rigaAmico(amico) }
+                    }
+                }
+                .scrollIndicators(.automatic)
+                .frame(maxHeight: 184)
+                .fixedSize(horizontal: false, vertical: amici.count <= 4)
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private func rigaAmico(_ amico: Persona) -> some View {
+        let scelto = scelti.contains(amico.id)
+        return Button {
+            withAnimation(Tema.breve) {
+                if scelto { scelti.remove(amico.id) } else if scelti.count < 50 { scelti.insert(amico.id) }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                CaselloScelta(acceso: scelto)
+                Avatar(url: amico.foto, nome: amico.nome, lato: 28, colore: Color(hex: amico.colore))
+                Text(amico.nome).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
+                Text("@" + amico.handle).carattere(12).foregroundStyle(Tema.inchiostro3).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 40)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(amico.nome), @\(amico.handle)")
+        .accessibilityValue(scelto ? "Can edit" : "Can't edit")
+        .accessibilityAddTraits(.isButton)
+    }
 
     /// La descrizione: più righe, col conto dei caratteri nell'angolo.
     private var campoDescrizione: some View {
@@ -176,11 +236,18 @@ struct FoglioPlaylist: View {
     // MARK: Azioni
 
     private func leggi() async {
+        let amiciLetti = (try? await app.servizi.sociale.amici()) ?? []
         guard let id else {
+            amici = amiciLetti
             scrivo = true
             return
         }
-        guard let letta = try? await app.servizi.libreria.playlist(id) else { return }
+        guard let letta = try? await app.servizi.libreria.playlist(id) else { amici = amiciLetti; return }
+        // chi collabora già resta nell'elenco anche se non è più fra gli amici, così lo si può togliere
+        let altri = letta.collaboratori.filter { collaboratore in !amiciLetti.contains { $0.id == collaboratore.id } }
+        amici = altri + amiciLetti
+        scelti = Set(letta.collaboratori.map(\.id))
+        sceltiPrima = scelti
         originale = letta
         nome = letta.titolo
         descrizione = letta.descrizione
@@ -229,6 +296,10 @@ struct FoglioPlaylist: View {
             raccolta.visibilita = visibilita
             raccolta.collaborativa = collaborativa
             try await libreria.salva(raccolta)
+            // chi può cambiare i brani: solo se la scelta è cambiata (una playlist nuova parte senza nessuno)
+            if collaborativa, scelti != sceltiPrima {
+                try await libreria.imposta(collaboratori: amici.filter { scelti.contains($0.id) }, in: raccolta.id)
+            }
             if let nuovoFile {
                 _ = try await libreria.impostaCopertina(raccolta.id, file: nuovoFile)
             } else if figuraTolta {

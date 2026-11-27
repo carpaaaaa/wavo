@@ -4,7 +4,7 @@
   "identificativo": "com.carpa.wavo",
   "schema_url": "wavo",
   "sito": "",
-  "server": "http://127.0.0.1:8787",
-  "discord_client_id": "",
+  "server": "https://wavo.charstudio.app",
+  "discord_client_id": "1575891319799287838",
   "nota_discord": "L'identificativo dell'applicazione Discord (developer portal): serve per l'accesso con Discord e per mostrare su Discord cosa si ascolta. Vuoto finché l'applicazione non esiste."
 }

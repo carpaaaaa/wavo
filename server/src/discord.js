@@ -27,10 +27,10 @@ import { applyPendingSupports } from './support.js';
 const AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const TOKEN_URL = 'https://discord.com/api/oauth2/token';
 const USER_URL = 'https://discord.com/api/users/@me';
-const STATE_MS = 10 * 60 * 1000;
-const TICKET_MS = 60 * 1000;
+export const STATE_MS = 10 * 60 * 1000;
+export const TICKET_MS = 60 * 1000;
 // SHA-256 in base64url: 43 caratteri. Il segreto dell'app: da 43 a 128 caratteri, come in PKCE.
-const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
+export const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 const TICKET_RE = /^atk_[a-z2-7]{32}$/;
 const encoder = new TextEncoder();
@@ -51,20 +51,21 @@ const redirectUri = (env) => `${new URL(env.PUBLIC_URL).origin}/v1/auth/discord/
 
 // ---------- State firmato ----------
 // Lo state fa il giro da Discord e torna: porta la challenge, il dispositivo e una scadenza di 10 minuti, firmati
-// con HMAC-SHA256 (variabile STATE_SECRET; se manca, il segreto del client Discord). Nessuna riga nel database.
+// con HMAC-SHA256 (variabile STATE_SECRET; se manca, il segreto del client Discord o di Google). Nessuna riga nel
+// database. Lo stesso state serve anche all'accesso con Google (google.js).
 
 async function stateKey(env) {
-  const secret = `oauth-state:${env.STATE_SECRET || env.DISCORD_CLIENT_SECRET}`;
+  const secret = `oauth-state:${env.STATE_SECRET || env.DISCORD_CLIENT_SECRET || env.GOOGLE_CLIENT_SECRET}`;
   return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-async function signState(env, payload) {
+export async function signState(env, payload) {
   const body = b64url(encoder.encode(JSON.stringify(payload)));
   const sig = await crypto.subtle.sign('HMAC', await stateKey(env), encoder.encode(body));
   return `${body}.${b64url(new Uint8Array(sig))}`;
 }
 
-async function verifyState(env, state, now) {
+export async function verifyState(env, state, now) {
   if (typeof state !== 'string' || state.length > 2048) return null;
   const [body, sig] = state.split('.');
   if (!body || !sig) return null;
@@ -94,11 +95,31 @@ export async function start(c) {
   requireConfigured(c.env);
   const challenge = checkChallenge(c.url.searchParams.get('challenge') || '');
   const device = optDevice(c.url.searchParams.get('device'));
-  const location = await authorizeUrl(c.env, { c: challenge, d: device, e: Date.now() + STATE_MS });
+  const port = returnPort(c.url.searchParams.get('return_port'));
+  const location = await authorizeUrl(c.env, { c: challenge, d: device, ...(port && { p: port }), e: Date.now() + STATE_MS });
   return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
 }
 
-const checkChallenge = (value) => {
+// ---------- Ritorno all'app sul Mac ----------
+// L'app apre l'accesso nel browser predefinito e intanto ascolta su 127.0.0.1, su una porta scelta dal sistema, che
+// passa qui come return_port. Alla fine il server riporta il browser lì (mai altrove: solo 127.0.0.1 e una porta),
+// e l'app riceve il biglietto senza che il browser chieda «Aprire l'app?». Il biglietto vale solo con il segreto
+// dell'app (challenge), quindi chi altro ascoltasse su quella porta non ne farebbe niente.
+export function returnPort(value) {
+  if (value == null || value === '') return null;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) fail(400, 'invalid_return_port', 'return_port must be a port between 1024 and 65535.');
+  return port;
+}
+
+/** Dove riportare il browser alla fine: il ricevitore dell'app con il biglietto, o con il motivo se non è andata. */
+export function backToApp(port, fields) {
+  const url = new URL(`http://127.0.0.1:${port}/callback`);
+  for (const [k, v] of Object.entries(fields)) url.searchParams.set(k, v);
+  return new Response(null, { status: 302, headers: { location: url.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+}
+
+export const checkChallenge = (value) => {
   if (typeof value !== 'string' || !CHALLENGE_RE.test(value)) fail(400, 'invalid_challenge', 'challenge must be the base64url SHA-256 of a verifier.');
   return value;
 };
@@ -109,13 +130,14 @@ export async function linkStart(c) {
   requireConfigured(c.env);
   const body = await readJson(c.request);
   const challenge = checkChallenge(body.challenge);
-  return json({ url: await authorizeUrl(c.env, { u: c.me.id, c: challenge, e: Date.now() + STATE_MS }) });
+  const port = returnPort(body.return_port);
+  return json({ url: await authorizeUrl(c.env, { u: c.me.id, c: challenge, ...(port && { p: port }), e: Date.now() + STATE_MS }) });
 }
 
-// DELETE /v1/me/discord: si scollega solo se resta un altro modo per entrare (una password).
+// DELETE /v1/me/discord: si scollega solo se resta un altro modo per entrare (una password o Google).
 export async function unlink(c) {
   if (!c.me.discord_id) return noContent();
-  if (!c.me.password_hash) fail(409, 'last_sign_in_method', 'Discord is the only way into this account: set a password first.');
+  if (!c.me.password_hash && !c.me.google_sub) fail(409, 'last_sign_in_method', 'Discord is the only way into this account: set a password or connect Google first.');
   await c.db.prepare('UPDATE users SET discord_id = NULL, discord_username = NULL, show_discord = 0, updated_at = ?2 WHERE id = ?1').bind(c.me.id, Date.now()).run();
   return noContent();
 }
@@ -143,9 +165,13 @@ async function discordUser(env, code) {
   return typeof user?.id === 'string' && /^\d{1,32}$/.test(user.id) ? user : null;
 }
 
-// Un handle libero a partire dal nome utente Discord, secondo le regole degli handle. La persona lo potrà
-// cambiare una volta senza che conti (needs_handle_review).
-async function freeHandle(c, username, now) {
+// L'handle provvisorio di chi entra con Discord o con Google: casuale, mai ricavato dal nome o dall'email. L'app
+// chiede subito di sceglierne uno (needs_handle_review) e quella prima scelta non conta fra i cambi; finché non lo
+// sceglie nessuno lo trova cercandolo, perché non dice niente di lui.
+export const placeholderHandle = () => `user_${auth.randomBase32(12)}`;
+
+// Un handle libero a partire da un nome, secondo le regole degli handle.
+export async function freeHandle(c, username, now) {
   let base = String(username || '').toLowerCase().replace(/[^a-z0-9_.]/g, '').replace(/\.{2,}/g, '.').replace(/^\.+|\.+$/g, '');
   if (base.length < 3) base = `user${base}`;
   base = base.slice(0, 24).replace(/\.+$/, '');
@@ -164,7 +190,7 @@ function displayNameFrom(d, handle) {
   return [...raw].slice(0, 32).join('').trim() || handle;
 }
 
-const languageOf = (request) => ((request.headers.get('accept-language') || '').trim().toLowerCase().startsWith('it') ? 'it' : 'en');
+export const languageOf = (request) => ((request.headers.get('accept-language') || '').trim().toLowerCase().startsWith('it') ? 'it' : 'en');
 
 // L'account a cui porta questo accesso con Discord: quello già collegato; altrimenti quello con la stessa email,
 // ma solo se Discord dice che l'email è verificata; altrimenti uno nuovo. Restituisce { user } o { problem }.
@@ -197,7 +223,7 @@ async function accountFor(c, d, now) {
     }
   }
 
-  const handle = await freeHandle(c, d.username, now);
+  const handle = placeholderHandle();
   const user = {
     id: crypto.randomUUID(), email, email_verified: 1, password_hash: null, handle, display_name: displayNameFrom(d, handle),
     language: languageOf(c.request), discord_id: d.id, discord_username: username, needs_handle_review: 1, created_at: now,
@@ -235,18 +261,20 @@ export async function callback(c) {
   const now = Date.now();
   const state = await verifyState(c.env, c.url.searchParams.get('state'), now);
   if (!state) return page(c.env, lang, 400, 'invalid_state');
+  // Con il ricevitore dell'app anche un accesso andato male torna lì: l'app smette di aspettare e dice perché.
+  const fallito = (status, problem) => (state.p ? backToApp(state.p, { error: problem }) : page(c.env, lang, status, problem));
   const code = c.url.searchParams.get('code') || '';
   // Chi preme «Annulla» su Discord torna qui senza codice.
-  if (!code || code.length > 512) return page(c.env, lang, 400, 'discord_denied');
+  if (!code || code.length > 512) return fallito(400, 'discord_denied');
 
   let d = null;
   try {
     d = await discordUser(c.env, code);
   } catch (err) {
     console.error('discord: non raggiungibile', String(err?.message || err));
-    return page(c.env, lang, 502, 'discord_unavailable');
+    return fallito(502, 'discord_unavailable');
   }
-  if (!d) return page(c.env, lang, 400, 'discord_denied');
+  if (!d) return fallito(400, 'discord_denied');
   const scheme = appScheme(c.env);
 
   if (typeof state.c !== 'string' || !CHALLENGE_RE.test(state.c)) return page(c.env, lang, 400, 'invalid_state');
@@ -255,7 +283,7 @@ export async function callback(c) {
   // biglietto con dentro chi ha cominciato e il Discord appena letto. Lo chiude l'app, con la sua sessione.
   if (state.u) {
     const owner = await c.db.prepare('SELECT id FROM users WHERE discord_id = ?1').bind(d.id).first();
-    if (owner && owner.id !== state.u) return page(c.env, lang, 409, 'discord_taken');
+    if (owner && owner.id !== state.u) return fallito(409, 'discord_taken');
     const ticket = `atk_${auth.randomBase32(32)}`;
     await c.db.batch([
       c.db.prepare('DELETE FROM auth_tickets WHERE expires_at <= ?1').bind(now),
@@ -263,11 +291,12 @@ export async function callback(c) {
         .prepare(`INSERT INTO auth_tickets (hash, kind, user_id, challenge, discord_id, discord_username, expires_at) VALUES (?1, 'link', ?2, ?3, ?4, ?5, ?6)`)
         .bind(await auth.sha256Hex(ticket), state.u, state.c, d.id, String(d.username || '').slice(0, 64), now + TICKET_MS),
     ]);
+    if (state.p) return backToApp(state.p, { ticket, link: 'discord' });
     return page(c.env, lang, 200, 'link_ready', `${scheme}://discord?ticket=${ticket}`);
   }
 
   const { user, problem } = await accountFor(c, d, now);
-  if (problem) return page(c.env, lang, problem === 'try_again' ? 503 : 409, problem);
+  if (problem) return fallito(problem === 'try_again' ? 503 : 409, problem);
 
   // Il biglietto: monouso, 60 secondi, legato alla challenge con cui è partito il giro. Si salva solo il suo hash.
   const ticket = `atk_${auth.randomBase32(32)}`;
@@ -277,6 +306,7 @@ export async function callback(c) {
       .prepare(`INSERT INTO auth_tickets (hash, kind, user_id, challenge, device, expires_at) VALUES (?1, 'signin', ?2, ?3, ?4, ?5)`)
       .bind(await auth.sha256Hex(ticket), user.id, state.c, state.d ?? null, now + TICKET_MS),
   ]);
+  if (state.p) return backToApp(state.p, { ticket });
   return page(c.env, lang, 200, 'signed_in', `${scheme}://accesso?ticket=${ticket}`);
 }
 
@@ -291,9 +321,9 @@ function sameText(a, b) {
 // Spende un biglietto e ne restituisce la riga, o null se non vale: mai visto, scaduto, di un altro tipo, o
 // presentato con un segreto che non è quello della challenge. Si consuma nella stessa istruzione che lo legge,
 // qualunque cosa succeda dopo: un biglietto ha un tentativo solo.
-async function spendTicket(db, ticket, verifier, kind, now) {
+export async function spendTicket(db, ticket, verifier, kind, now) {
   const row = await db
-    .prepare('DELETE FROM auth_tickets WHERE hash = ?1 RETURNING kind, user_id, challenge, device, discord_id, discord_username, expires_at')
+    .prepare('DELETE FROM auth_tickets WHERE hash = ?1 RETURNING kind, user_id, challenge, device, discord_id, discord_username, google_sub, expires_at')
     .bind(await auth.sha256Hex(ticket))
     .first();
   if (!row || row.kind !== kind || row.expires_at <= now) return null;
@@ -313,7 +343,7 @@ export async function linkFinish(c) {
   if (!TICKET_RE.test(ticket) || !VERIFIER_RE.test(verifier)) refused();
   const now = Date.now();
   const row = await spendTicket(c.db, ticket, verifier, 'link', now);
-  if (!row || row.user_id !== c.me.id) refused();
+  if (!row || row.user_id !== c.me.id || !row.discord_id) refused();
 
   const taken = () => fail(409, 'discord_taken', 'This Discord account is connected to another account.');
   const owner = await c.db.prepare('SELECT id FROM users WHERE discord_id = ?1').bind(row.discord_id).first();
@@ -362,29 +392,37 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 const TEXTS = {
   en: {
     signed_in: ['You are in', (name) => `Go back to ${name} to continue.`],
-    link_ready: ['Almost done', (name) => `Go back to ${name} to finish connecting Discord.`],
+    link_ready: ['Almost done', (name) => `Go back to ${name} to finish connecting your account.`],
+    google_taken: ['Already connected elsewhere', () => 'This Google account is connected to another account.'],
     open: (name) => `Open ${name}`,
     invalid_state: ['This sign-in expired', (name) => `Start again from ${name}.`],
     discord_denied: ['Sign-in was not completed', (name) => `Discord did not confirm the sign-in. Start again from ${name}.`],
     discord_unavailable: ['Discord is not answering', () => 'Try again in a moment.'],
     discord_taken: ['Already connected elsewhere', () => 'This Discord account is connected to another account.'],
     discord_conflict: ['Email already in use', () => 'An account with this email is connected to a different Discord account. Sign in with your password.'],
+    google_denied: ['Sign-in was not completed', (name) => `Google did not confirm the sign-in. Start again from ${name}.`],
+    google_unavailable: ['Google is not answering', () => 'Try again in a moment.'],
+    google_conflict: ['Email already in use', () => 'An account with this email is connected to a different Google account. Sign in with your password.'],
     try_again: ['Something went wrong', () => 'Try again in a moment.'],
   },
   it: {
     signed_in: ['Sei dentro', (name) => `Torna a ${name} per continuare.`],
-    link_ready: ['Quasi fatto', (name) => `Torna a ${name} per finire di collegare Discord.`],
+    link_ready: ['Quasi fatto', (name) => `Torna a ${name} per finire di collegare l’account.`],
+    google_taken: ['Già collegato altrove', () => 'Questo account Google è collegato a un altro account.'],
     open: (name) => `Apri ${name}`,
     invalid_state: ['Questo accesso è scaduto', (name) => `Ricomincia da ${name}.`],
     discord_denied: ['Accesso non completato', (name) => `Discord non ha confermato l’accesso. Ricomincia da ${name}.`],
     discord_unavailable: ['Discord non risponde', () => 'Riprova fra un momento.'],
     discord_taken: ['Già collegato altrove', () => 'Questo account Discord è collegato a un altro account.'],
     discord_conflict: ['Email già in uso', () => 'Un account con questa email è collegato a un altro Discord. Entra con la password.'],
+    google_denied: ['Accesso non completato', (name) => `Google non ha confermato l’accesso. Ricomincia da ${name}.`],
+    google_unavailable: ['Google non risponde', () => 'Riprova fra un momento.'],
+    google_conflict: ['Email già in uso', () => 'Un account con questa email è collegato a un altro account Google. Entra con la password.'],
     try_again: ['Qualcosa è andato storto', () => 'Riprova fra un momento.'],
   },
 };
 
-function page(env, lang, status, code, link = null) {
+export function page(env, lang, status, code, link = null) {
   const name = appName(env);
   const t = TEXTS[lang] ?? TEXTS.en;
   const [title, line] = t[code] ?? t.try_again;

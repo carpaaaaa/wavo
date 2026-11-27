@@ -63,6 +63,8 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
     public var status: Field<ProfileStatus>
     public var showcase: [ShowcaseEntry]?
     public var anthem: Field<Track>
+    /// Le canzoni del profilo, fino a 3: nil non le tocca, un elenco vuoto le toglie. Vince su `anthem`.
+    public var anthems: [Track]?
     public var links: [ProfileLink]?
     public var featuredBadges: [FeaturedBadge]?
     public var handle: String?
@@ -73,17 +75,17 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
                 accent: Field<String> = .unchanged, bannerColor: Field<String> = .unchanged, theme: Field<ProfileTheme> = .unchanged,
                 card: Field<ProfileCard> = .unchanged, nameEffect: NameEffect? = nil, avatarRing: Field<AvatarRing> = .unchanged,
                 status: Field<ProfileStatus> = .unchanged, showcase: [ShowcaseEntry]? = nil, anthem: Field<Track> = .unchanged,
-                links: [ProfileLink]? = nil, featuredBadges: [FeaturedBadge]? = nil, handle: String? = nil,
+                anthems: [Track]? = nil, links: [ProfileLink]? = nil, featuredBadges: [FeaturedBadge]? = nil, handle: String? = nil,
                 language: AccountLanguage? = nil, privacy: PrivacyPatch? = nil) {
         self.displayName = displayName; self.bio = bio; self.pronouns = pronouns; self.location = location
         self.accent = accent; self.bannerColor = bannerColor; self.theme = theme; self.card = card
         self.nameEffect = nameEffect; self.avatarRing = avatarRing; self.status = status; self.showcase = showcase
-        self.anthem = anthem; self.links = links; self.featuredBadges = featuredBadges; self.handle = handle
+        self.anthem = anthem; self.anthems = anthems; self.links = links; self.featuredBadges = featuredBadges; self.handle = handle
         self.language = language; self.privacy = privacy
     }
 
     enum CodingKeys: String, CodingKey {
-        case bio, pronouns, location, accent, theme, card, status, showcase, anthem, links, handle, language, privacy
+        case bio, pronouns, location, accent, theme, card, status, showcase, anthem, anthems, links, handle, language, privacy
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -110,6 +112,7 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
         case .clear: try c.encodeNil(forKey: .anthem)
         case .set(let track): try c.encode(Snapshot.fitting(track), forKey: .anthem)
         }
+        try c.encodeIfPresent(anthems.map { $0.prefix(3).map(Snapshot.fitting) }, forKey: .anthems)
         try c.encodeIfPresent(links, forKey: .links)
         try c.encodeIfPresent(featuredBadges, forKey: .featuredBadges)
         try c.encodeIfPresent(handle, forKey: .handle)

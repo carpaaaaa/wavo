@@ -203,17 +203,18 @@ import PlayerModels
         ticket()
         let jam = makeJam()
         let socket = try await joined(jam)
-        // Il primo subito, poi altri quattro a un quarto di secondo, poi uno ogni dieci.
+        // Il primo subito, poi altri quattro a un quarto di secondo, poi uno ogni 45 secondi (ogni ping sveglia la
+        // stanza sul server, e si paga).
         await until("primo ping") { socket.pings == [1] }
         for expected in 2...5 {
             await until("attesa breve") { clock.alarms == [0.25] }
             clock.advance(by: 0.25)
             await until("ping \(expected)") { socket.pings.count == expected }
         }
-        await until("attesa lunga") { clock.alarms == [10] }
-        clock.advance(by: 10)
+        await until("attesa lunga") { clock.alarms == [45] }
+        clock.advance(by: 45)
         await until("ping 6") { socket.pings == [1, 2, 3, 4, 5, 6] }
-        await until { clock.alarms == [10] }
+        await until { clock.alarms == [45] }
         await jam.leave()
         await until("ping fermati") { clock.alarms.isEmpty }
     }

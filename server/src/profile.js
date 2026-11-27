@@ -20,8 +20,12 @@ const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
 const SHOWCASE_KINDS = ['track', 'album', 'artist', 'playlist'];
 const LINK_KINDS = ['website', 'instagram', 'tiktok', 'youtube', 'x', 'twitch', 'discord', 'github', 'soundcloud', 'spotify', 'other'];
-const NAME_EFFECTS = ['none', 'glow', 'gradient', 'shimmer', 'typewriter'];
-const RING_STYLES = ['none', 'solid', 'glow'];
+// «glow» resta accettato per i profili salvati prima; le app nuove non lo propongono più.
+const NAME_EFFECTS = ['none', 'glow', 'gradient', 'shimmer', 'typewriter', 'tint', 'wave', 'offset'];
+// «glow» resta accettato per i profili salvati prima; le app nuove usano «solid» e «double».
+const RING_STYLES = ['none', 'solid', 'glow', 'double'];
+// Il carattere del nome, facoltativo dentro theme.
+const NAME_FONTS = ['jakarta', 'grotesk', 'serif', 'wide'];
 const SEARCH_RESULTS = 20;
 
 // ---------- Il mio profilo ----------
@@ -80,15 +84,18 @@ function checkStatus(raw, now) {
   return { emoji, text, expires_at: expiresAt };
 }
 
-// La sfumatura dietro al profilo: da 1 a 3 colori e un angolo in gradi (di base 135).
+// La sfumatura della scheda: da 1 a 3 colori e un angolo in gradi (di base 135); facoltativo il carattere del nome.
 function checkTheme(raw) {
   if (raw == null) return null;
-  checkShape(raw, 'theme', ['colors', 'angle'], '{ "colors": ["#RRGGBB"], "angle": 135 }');
+  checkShape(raw, 'theme', ['colors', 'angle', 'font'], '{ "colors": ["#RRGGBB"], "angle": 135 }');
   if (!Array.isArray(raw.colors) || raw.colors.length < 1 || raw.colors.length > 3) invalid('theme', 'theme.colors must be a list of 1 to 3 colors.');
   if (raw.colors.some((color) => typeof color !== 'string' || !COLOR_RE.test(color))) invalid('theme', 'Every theme color must look like #RRGGBB.');
   const angle = raw.angle ?? 135;
   if (!Number.isInteger(angle) || angle < 0 || angle > 360) invalid('theme', 'theme.angle must be a whole number of degrees from 0 to 360.');
-  return { colors: raw.colors.map((color) => color.toUpperCase()), angle };
+  if (raw.font != null && !NAME_FONTS.includes(raw.font)) invalid('theme', `theme.font must be one of: ${NAME_FONTS.join(', ')}.`);
+  const theme = { colors: raw.colors.map((color) => color.toUpperCase()), angle };
+  if (raw.font != null) theme.font = raw.font;
+  return theme;
 }
 
 // Come la scheda del profilo sta sopra lo sfondo: quanto è opaca (da 0,2 a 1) e quanto sfoca quello che ha dietro
@@ -101,6 +108,16 @@ function checkCard(raw) {
   if (typeof opacity !== 'number' || !(opacity >= 0.2 && opacity <= 1)) invalid('card', 'card.opacity must be a number from 0.2 to 1.');
   if (typeof blur !== 'number' || !(blur >= 0 && blur <= 40)) invalid('card', 'card.blur must be a number from 0 to 40.');
   return { opacity, blur };
+}
+
+// Fino a 3 canzoni del profilo, ognuna un'istantanea di brano; un elenco vuoto o null le toglie tutte.
+const MAX_ANTHEMS = 3;
+function checkAnthems(raw) {
+  if (raw == null) return null;
+  if (!Array.isArray(raw)) invalid('anthems', 'anthems must be a list of up to 3 track snapshots.');
+  if (raw.length > MAX_ANTHEMS) invalid('anthems', `At most ${MAX_ANTHEMS} profile songs.`);
+  if (raw.length === 0) return null;
+  return `[${raw.map((song) => checkSnapshot(song, 'anthem')).join(',')}]`;
 }
 
 // L'anello attorno alla foto: un colore e uno stile.
@@ -184,8 +201,10 @@ export async function patchMe(c) {
   if ('card' in body) set.card = clearable(body.card, (v) => JSON.stringify(checkCard(v)));
   if ('avatar_ring' in body) set.avatar_ring = clearable(body.avatar_ring, (v) => JSON.stringify(checkRing(v)));
   if ('name_effect' in body) set.name_effect = clearable(body.name_effect, (v) => checkChoice(v, 'name_effect', NAME_EFFECTS));
-  // La canzone del profilo: un'istantanea di brano, come tutte le altre.
+  // La canzone del profilo: un'istantanea di brano, come tutte le altre. anthems ne porta fino a 3 e vince su anthem;
+  // stanno nella stessa colonna, un elenco al posto del brano solo.
   if ('anthem' in body) set.anthem = clearable(body.anthem, (v) => checkSnapshot(v, 'anthem'));
+  if ('anthems' in body) set.anthem = checkAnthems(body.anthems);
   if ('featured_badges' in body) {
     set.featured_badges = JSON.stringify(checkFeatured(body.featured_badges ?? [], await loadBadges(c.db, c.me.id, now)));
   }
@@ -346,7 +365,8 @@ export async function getUserPlaylists(c, rawHandle) {
 // cerca: l'elenco torna vuoto, così un client può chiamarla a ogni tasto.
 export async function searchUsers(c) {
   const q = (c.url.searchParams.get('q') || '').trim().replace(/^@/, '').toLowerCase();
-  if (charLength(q) < 2 || charLength(q) > 32) return json({ items: [] });
+  // Da un carattere: anche gli @nomi possono essere lunghi uno solo.
+  if (charLength(q) < 1 || charLength(q) > 32) return json({ items: [] });
   // Tutto quello che comincia con q sta fra q e q seguito dall'ultimo carattere possibile.
   const end = `${q}\u{10FFFF}`;
   const { results } = await c.db

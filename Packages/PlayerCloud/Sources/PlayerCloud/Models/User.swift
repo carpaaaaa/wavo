@@ -11,6 +11,9 @@ public struct NameEffect: OpenValue {
     public static let gradient = NameEffect(rawValue: "gradient")
     public static let shimmer = NameEffect(rawValue: "shimmer")
     public static let typewriter = NameEffect(rawValue: "typewriter")
+    public static let tint = NameEffect(rawValue: "tint")
+    public static let wave = NameEffect(rawValue: "wave")
+    public static let offset = NameEffect(rawValue: "offset")
 }
 
 public struct RingStyle: OpenValue {
@@ -19,6 +22,7 @@ public struct RingStyle: OpenValue {
     public static let none = RingStyle(rawValue: "none")
     public static let solid = RingStyle(rawValue: "solid")
     public static let glow = RingStyle(rawValue: "glow")
+    public static let double = RingStyle(rawValue: "double")
 }
 
 public struct ShowcaseKind: OpenValue {
@@ -82,13 +86,15 @@ public struct Relation: OpenValue {
 
 // MARK: - I pezzi del profilo
 
-/// La sfumatura dietro al profilo: da 1 a 3 colori `#RRGGBB` e un angolo in gradi interi da 0 a 360.
+/// La sfumatura della scheda: da 1 a 3 colori `#RRGGBB`, un angolo in gradi interi da 0 a 360 e, facoltativo,
+/// il carattere del nome (`jakarta`, `grotesk`, `serif`, `wide`).
 public struct ProfileTheme: Codable, Hashable, Sendable {
     public var colors: [String]
     public var angle: Int
+    public var font: String?
 
-    public init(colors: [String], angle: Int = 135) {
-        self.colors = colors; self.angle = angle
+    public init(colors: [String], angle: Int = 135, font: String? = nil) {
+        self.colors = colors; self.angle = angle; self.font = font
     }
 }
 
@@ -272,8 +278,10 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var avatarRing: AvatarRing?
     public var status: ProfileStatus?
     public var showcase: [ShowcaseEntry]
-    /// La canzone del profilo.
+    /// La canzone del profilo: la prima di `anthems`.
     public var anthem: Track?
+    /// Le canzoni del profilo, fino a 3, in ordine. Un server più vecchio manda solo `anthem`: diventa un elenco di uno.
+    public var anthems: [Track]
     public var links: [ProfileLink]
     /// Nell'ordine del catalogo, poi dal più recente.
     public var badges: [Badge]
@@ -281,7 +289,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var createdAt: ServerTime
 
     enum CodingKeys: String, CodingKey {
-        case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, links, badges
+        case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, anthems, links, badges
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -310,6 +318,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         status = try c.decodeIfPresent(ProfileStatus.self, forKey: .status)
         showcase = try c.decodeIfPresent([ShowcaseEntry].self, forKey: .showcase) ?? []
         anthem = try c.trackIfPresent(forKey: .anthem)
+        anthems = try c.decodeIfPresent([TolerantTrack].self, forKey: .anthems)?.map(\.value) ?? anthem.map { [$0] } ?? []
         links = try c.decodeIfPresent([ProfileLink].self, forKey: .links) ?? []
         badges = try c.decodeIfPresent([Badge].self, forKey: .badges) ?? []
         featuredBadges = try c.decodeIfPresent([FeaturedBadge].self, forKey: .featuredBadges) ?? []
@@ -332,6 +341,8 @@ public struct PrivateUser: Codable, Hashable, Sendable, Identifiable {
     public var email: String?
     public var emailVerified: Bool
     public var hasPassword: Bool
+    /// Vero se all'account è collegato un account Google (si entra anche con Google).
+    public var googleConnected: Bool
     /// Vero per un account nato da Discord che non ha ancora scelto il suo handle: la prima scelta non conta fra i cambi.
     public var needsHandleReview: Bool
     public var language: AccountLanguage
@@ -345,6 +356,7 @@ public struct PrivateUser: Codable, Hashable, Sendable, Identifiable {
         case views, discord, email, language, privacy
         case emailVerified = "email_verified"
         case hasPassword = "has_password"
+        case googleConnected = "google"
         case needsHandleReview = "needs_handle_review"
     }
 
@@ -357,6 +369,7 @@ public struct PrivateUser: Codable, Hashable, Sendable, Identifiable {
         email = try c.decodeIfPresent(String.self, forKey: .email)
         emailVerified = try c.decodeIfPresent(Bool.self, forKey: .emailVerified) ?? false
         hasPassword = try c.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
+        googleConnected = try c.decodeIfPresent(Bool.self, forKey: .googleConnected) ?? false
         needsHandleReview = try c.decodeIfPresent(Bool.self, forKey: .needsHandleReview) ?? false
         language = try c.decodeIfPresent(AccountLanguage.self, forKey: .language) ?? .english
         privacy = try c.decode(PrivacySettings.self, forKey: .privacy)
@@ -370,6 +383,7 @@ public struct PrivateUser: Codable, Hashable, Sendable, Identifiable {
         try c.encode(email, forKey: .email)
         try c.encode(emailVerified, forKey: .emailVerified)
         try c.encode(hasPassword, forKey: .hasPassword)
+        try c.encode(googleConnected, forKey: .googleConnected)
         try c.encode(needsHandleReview, forKey: .needsHandleReview)
         try c.encode(language, forKey: .language)
         try c.encode(privacy, forKey: .privacy)
@@ -536,7 +550,7 @@ public struct HandleAvailability: Codable, Hashable, Sendable {
 
 /// Le regole degli handle, uguali a quelle del server: per dire subito «non va» senza una richiesta.
 public enum HandleRules {
-    public static let minLength = 3
+    public static let minLength = 1
     public static let maxLength = 24
 
     /// Come lo scrive il server: senza spazi ai bordi, senza `@` davanti, minuscolo.
@@ -546,7 +560,7 @@ public enum HandleRules {
         return text.lowercased()
     }
 
-    /// Da 3 a 24 caratteri fra a-z, 0-9, `_` e punto; niente punto all'inizio, alla fine o due di fila.
+    /// Da 1 a 24 caratteri fra a-z, 0-9, `_` e punto; niente punto all'inizio, alla fine o due di fila.
     public static func isWellFormed(_ handle: String) -> Bool {
         let scalars = Array(handle.unicodeScalars)
         guard (minLength...maxLength).contains(scalars.count) else { return false }

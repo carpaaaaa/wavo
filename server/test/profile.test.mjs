@@ -16,8 +16,8 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
   assert.deepEqual(me.body.user, {
     id: anna.id, handle: 'anna', display_name: 'Anna', bio: '', pronouns: '', location: '', accent: null, banner_color: null,
     avatar: null, banner: null, background: null, theme: null, card: null, name_effect: 'none', avatar_ring: null,
-    status: null, showcase: [], anthem: null, links: [], badges: [], featured_badges: [], created_at: me.body.user.created_at,
-    views: 0, discord: null, email: anna.email, email_verified: true, has_password: true, needs_handle_review: false, language: 'en',
+    status: null, showcase: [], anthem: null, anthems: [], links: [], badges: [], featured_badges: [], created_at: me.body.user.created_at,
+    views: 0, discord: null, email: anna.email, email_verified: true, has_password: true, google: false, needs_handle_review: false, language: 'en',
     privacy: {
       share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
       leaderboard: true, show_views: true, show_discord: false,
@@ -157,7 +157,7 @@ test('il profilo visto da un altro: solo la parte pubblica, col rapporto fra i d
   const seen = await w.call('GET', '/v1/users/Pubblica', null, bruno.token);
   assert.equal(seen.status, 200);
   assert.deepEqual(Object.keys(seen.body.user).sort(), [
-    'accent', 'anthem', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'card', 'created_at', 'discord',
+    'accent', 'anthem', 'anthems', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'card', 'created_at', 'discord',
     'display_name', 'featured_badges', 'handle', 'id', 'links', 'location', 'name_effect', 'pronouns', 'relation', 'request_id', 'showcase',
     'status', 'theme', 'views',
   ]);
@@ -194,7 +194,7 @@ test('ricerca: per inizio dell’handle o del nome, solo chi vuole farsi trovare
   assert.deepEqual(await handles('@marco'), ['marco88']);
   assert.deepEqual(await handles('marzia b'), ['zzz.nome'], 'per nome');
   assert.deepEqual(await handles('cercat'), [], 'non trova se stessa');
-  assert.deepEqual(await handles('m'), [], 'meno di 2 caratteri: niente');
+  assert.ok((await handles('m')).includes('marta.verdi'), 'da un carattere: gli @nomi possono essere lunghi uno solo');
   assert.deepEqual(await handles(''), []);
   assert.deepEqual(await handles('martina'), [], 'nemmeno con l’handle esatto');
   assert.deepEqual(await handles('%%'), [], 'i caratteri jolly non lo sono');

@@ -67,6 +67,8 @@ final class Server {
     @ObservationIgnored private var _reporter: PresenceReporter?
     @ObservationIgnored private var eventi: Task<Void, Never>?
     @ObservationIgnored private var giroAmici: Task<Void, Never>?
+    @ObservationIgnored private var giroRitorno: Task<Void, Never>?
+    @ObservationIgnored private var ultimoControllo = Date.distantPast
     @ObservationIgnored private var entrata: AsyncStream<Ascolto>.Continuation!
 
     private init() {
@@ -104,7 +106,8 @@ final class Server {
         let deposito: any SessionStore = Self.fuoriSchermo ? InMemorySessionStore() : Portachiavi()
         let nuovo = APIClient(baseURL: Self.indirizzo, identity: identita, store: deposito)
         _client = nuovo
-        _reporter = PresenceReporter(client: nuovo)
+        // la presenza si ripete ogni 5 minuti mentre suona (i cambi partono subito); il server può chiedere altro
+        _reporter = PresenceReporter(client: nuovo, configuration: .init(heartbeat: 300))
         eventi?.cancel()
         eventi = Task { [weak self] in
             let flusso = await nuovo.sessionEvents()
@@ -169,6 +172,7 @@ final class Server {
         guard let app else { return }
         inUso = false
         giroAmici?.cancel()
+        giroRitorno?.cancel()
         app.servizi.account = ProvaAccount()
         app.servizi.sociale = ProvaSociale()
         app.servizi.libreria = ProvaLibreria()
@@ -184,7 +188,7 @@ final class Server {
     func entrato(_ user: PrivateUser) async {
         sociale.ricorda(user)
         await sincronizza()
-        account.account = Account(id: user.id, email: user.email ?? "", handle: user.handle, nome: user.displayName)
+        account.account = Account(user)
         account.codiceDiProva = nil
         avvisoAccesso = nil
         stato = .pronto
@@ -217,6 +221,8 @@ final class Server {
         discordInCorso = nil
         giroAmici?.cancel()
         giroAmici = nil
+        giroRitorno?.cancel()
+        giroRitorno = nil
         if let _reporter { Task { await _reporter.reset() } }
         if let app {
             app.profilo = nil
@@ -236,26 +242,54 @@ final class Server {
         staccato(scaduta: false)
     }
 
-    /// Gli amici in ascolto della Home, riletti ogni minuto finché si è dentro.
+    /// Il controllo periodico: inviti alle jam e amici in ascolto, in una richiesta sola (`GET /v1/me/pulse`).
+    ///
+    /// È la voce che costa di più al server quando le persone sono tante, quindi: il primo subito dopo l'accesso, poi
+    /// ogni `pulse_seconds` (li decide il server, di base due minuti), e solo con l'app davanti e qualcuno al Mac.
+    /// In sottofondo, o dopo 10 minuti senza toccare tastiera e mouse (schermo bloccato o spento compresi), non si
+    /// chiede niente. Tornando all'app si controlla subito, ma non più di una volta al minuto.
     private func avviaGiroAmici() {
         giroAmici?.cancel()
+        giroRitorno?.cancel()
         guard !Self.fuoriSchermo else { return }
         giroAmici = Task { [weak self] in
-            var giro = 0
+            var attesa: Double = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(20))
-                guard !Task.isCancelled, let self, let app = self.app, self.account.account != nil else { return }
-                giro += 1
-                // gli inviti alle jam ogni venti secondi, gli amici in ascolto ogni minuto
-                await self.leggiInviti()
-                if giro % 3 == 0, let amici = try? await self.sociale.amiciInAscolto() { app.amici = amici }
+                if attesa > 0 { try? await Task.sleep(for: .seconds(attesa)) }
+                guard !Task.isCancelled, let self, self.account.account != nil else { return }
+                attesa = 120
+                guard NSApp.isActive, Self.qualcunoAlMac else { continue }
+                attesa = await self.controlloPeriodico() ?? attesa
+            }
+        }
+        giroRitorno = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                guard let self, self.account.account != nil else { return }
+                if Date().timeIntervalSince(self.ultimoControllo) >= 60 { await self.controlloPeriodico() }
             }
         }
     }
 
+    /// Vero se tastiera, mouse o trackpad sono stati usati negli ultimi 10 minuti.
+    private static var qualcunoAlMac: Bool {
+        let fermo = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        return fermo < 600
+    }
+
+    /// Una richiesta: inviti, amici in ascolto e i tempi del server. Restituisce fra quanti secondi rifarla.
+    /// L'ora del tentativo si segna prima: se il server non risponde, tornare all'app non lo richiama a raffica.
+    @discardableResult
+    func controlloPeriodico() async -> Double? {
+        ultimoControllo = Date()
+        guard let pulse = try? await client.pulse() else { return nil }
+        leggiInviti(pulse.notifications)
+        app?.amici = sociale.amiciInAscolto(da: pulse.activity)
+        await reporter.setHeartbeat(Double(pulse.presenceSeconds))
+        return Double(pulse.pulseSeconds)
+    }
+
     /// Cerca fra le notifiche l'ultimo invito a una jam non ancora visto.
-    func leggiInviti() async {
-        guard let pagina = try? await client.notifications(limit: 20) else { return }
+    func leggiInviti(_ pagina: NotificationsPage) {
         for notifica in pagina.items where !notifica.read && !notificheViste.contains(notifica.id) {
             notificheViste.insert(notifica.id)
             guard case .jamInvite(let codice) = notifica.payload, let da = notifica.from else { continue }
@@ -267,7 +301,7 @@ final class Server {
 
     // MARK: Ascolto
 
-    /// Dal lettore: cosa suona. Il reporter decide quando chiamare il server (ai cambi e ogni 30 secondi).
+    /// Dal lettore: cosa suona. Il reporter decide quando chiamare il server (ai cambi, e ogni `presence_seconds`).
     /// La riservatezza la fa rispettare il server: con la condivisione spenta tiene solo il tempo, mai il brano.
     func racconta(_ brano: Track?, _ posizione: Double, _ durata: Double, _ suona: Bool) {
         guard inUso, account.account != nil else { return }
@@ -276,7 +310,8 @@ final class Server {
 
     // MARK: Ritorni dal browser
 
-    /// `<schema>://accesso?ticket=…` dopo l'accesso con Discord, `<schema>://discord?ticket=…` dopo il collegamento.
+    /// `<schema>://accesso?ticket=…` dopo l'accesso con Discord o con Google, `<schema>://discord?ticket=…` dopo il
+    /// collegamento di Discord.
     func apri(_ url: URL) {
         let ritorno: DiscordCallback
         do {
@@ -284,14 +319,14 @@ final class Server {
         } catch DiscordCallback.ParseError.notACallback {
             return
         } catch {
-            avvisoAccesso = "Discord didn't send a valid sign-in. Try again."
+            avvisoAccesso = "The sign-in didn't come back right. Try again."
             return
         }
         guard inUso else { return }
         switch ritorno {
         case .signIn(let biglietto):
             guard let tentativo = discordInCorso, tentativo.kind == .signIn else {
-                avvisoAccesso = "This Discord sign-in has expired. Try again."
+                avvisoAccesso = "This sign-in has expired. Try again."
                 return
             }
             discordInCorso = nil
@@ -347,4 +382,12 @@ struct InvitoJam: Hashable {
     var codice: String
     var da: Persona
     var quando: Date
+}
+
+extension Account {
+    /// L'account come lo vede l'app, da quello che manda il server.
+    init(_ user: PrivateUser) {
+        self.init(id: user.id, email: user.email ?? "", handle: user.handle, nome: user.displayName, scegliHandle: user.needsHandleReview,
+                  google: user.googleConnected, discord: user.discord?.username, password: user.hasPassword)
+    }
 }

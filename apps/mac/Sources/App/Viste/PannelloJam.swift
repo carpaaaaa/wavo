@@ -2,7 +2,7 @@ import AppKit
 import PlayerModels
 import SwiftUI
 
-/// La jam: ascoltare insieme, con una coda sola. Si apre dalla barra del lettore, su una lastra di vetro.
+/// La jam: ascoltare insieme, con una coda sola. Si apre dalla barra del lettore, su una lastra.
 struct PannelloJam: View {
     @Environment(AppModel.self) private var app
     @Environment(Aspetto.self) private var aspetto
@@ -16,16 +16,12 @@ struct PannelloJam: View {
     @State private var amici: [Persona] = []
 
     var body: some View {
-        Lastra(raggio: 22) {
+        Lastra(raggio: 22, galleggia: true) {
             Group {
                 if let jam = app.servizi.jam.stato { dentro(jam) } else { fuori }
             }
             .padding(16)
             .frame(width: 340)
-        }
-        // negli scatti di prova il vetro non si vede: con `PROVA_OPACO` la lastra prende un fondo pieno
-        .background {
-            if Prova.valore("PROVA_OPACO") != nil { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Tema.piano) }
         }
         .animation(Tema.molla, value: app.servizi.jam.stato)
     }
@@ -208,7 +204,7 @@ struct PannelloJam: View {
         }
     }
 
-    /// Un pulsante quieto sul vetro.
+    /// Un pulsante quieto sulla lastra.
     private func pulsante(_ titolo: String, _ azione: @escaping () -> Void) -> some View {
         Button(action: azione) {
             Text(titolo).carattere(12.5, .grassetto)

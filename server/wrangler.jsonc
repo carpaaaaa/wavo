@@ -11,7 +11,8 @@
   // "routes": [
   //   { "pattern": "api.example.com/v1/*", "zone_name": "example.com" }
   // ],
-  "observability": { "enabled": true },
+  // head_sampling_rate: quanta parte delle richieste finisce nei log (i log oltre la soglia si pagano).
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
   // Niente cron (l'account è al limite dei trigger): le pulizie di ogni ora e la chiusura delle stagioni partono
   // dalla prima richiesta che passa quando è ora (src/maintenance.js). Le stanze usano la sveglia del loro
   // Durable Object, che non è un cron.
@@ -44,7 +45,9 @@
   "ratelimits": [
     { "name": "RL_AUTH", "namespace_id": "6001", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_USER", "namespace_id": "6002", "simple": { "limit": 600, "period": 60 } },
-    { "name": "RL_IP", "namespace_id": "6003", "simple": { "limit": 1200, "period": 60 } }
+    { "name": "RL_IP", "namespace_id": "6003", "simple": { "limit": 1200, "period": 60 } },
+    // Le ricerche (persone e playlist) leggono molte righe: 30 al minuto per account.
+    { "name": "RL_SEARCH", "namespace_id": "6004", "simple": { "limit": 30, "period": 60 } }
   ],
   // Email dei codici (verifica dell'indirizzo, password nuova), da src/mail.js. Due strade:
   // - Cloudflare Email Service: togliere il commento alla riga qui sotto (serve il dominio attivato per l'invio);
@@ -54,6 +57,7 @@
   // Secret (npx wrangler secret put ...), mai scritti qui:
   //   RESEND_API_KEY         posta, se non si usa il binding EMAIL
   //   DISCORD_CLIENT_SECRET  accesso con Discord
+  //   GOOGLE_CLIENT_SECRET   accesso con Google
   //   STATE_SECRET           firma dello state dell'accesso con Discord (se manca vale DISCORD_CLIENT_SECRET)
   //   BMC_WEBHOOK_SECRET     firma del webhook dei pagamenti (POST /v1/hooks/bmc); senza, il webhook risponde 404
   "vars": {
@@ -67,8 +71,14 @@
     "MAIL_REPLY_TO": "",
     // L'indirizzo https di questo server, senza percorso: da qui nasce l'indirizzo di ritorno di Discord.
     "PUBLIC_URL": "",
+    // L'indirizzo pubblico dello spazio R2 delle immagini (dominio collegato al bucket): le immagini si scaricano da lì,
+    // senza passare dal Worker. Vuoto: da GET /v1/media/<chiave> su questo server.
+    "MEDIA_PUBLIC_URL": "",
     // Client id dell'applicazione Discord. Senza questo, il secret e PUBLIC_URL le rotte di Discord rispondono 404.
     "DISCORD_CLIENT_ID": "",
+    // Client id OAuth di Google (tipo «Web application», ritorno https://<server>/v1/auth/google/callback). Senza questo,
+    // il secret GOOGLE_CLIENT_SECRET e PUBLIC_URL le rotte di Google rispondono 404.
+    "GOOGLE_CLIENT_ID": "",
     // Iterazioni PBKDF2 delle password nuove (mai meno di 20000, mai più di 100000: è il tetto dei Worker);
     // alzandole, gli hash vecchi si rifanno al primo accesso.
     "PBKDF2_ITERATIONS": "20000",

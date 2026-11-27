@@ -25,6 +25,16 @@ public struct Charts: Sendable, Equatable {
     }
 }
 
+/// Un genere musicale del catalogo (Pop, Rock, Jazz…).
+public struct Genre: Sendable, Equatable, Hashable, Identifiable, Codable {
+    public var id: Int
+    public var name: String
+
+    public init(id: Int, name: String) {
+        self.id = id; self.name = name
+    }
+}
+
 public enum CatalogError: Error, Sendable, Equatable {
     /// Il catalogo non conosce quell'identificativo.
     case notFound
@@ -64,6 +74,14 @@ public protocol CatalogProvider: Sendable {
     /// Lo stesso brano riletto dal catalogo: codice ISRC e anteprima fresca (le anteprime scadono). `nil` se il
     /// catalogo non lo riconosce.
     func refresh(_ track: Track) async throws -> Track?
+    /// I generi del catalogo, senza «tutti».
+    func genres() async throws -> [Genre]
+    /// Le classifiche di un genere: brani, album e artisti più ascoltati adesso.
+    func genreCharts(id: Int, limit: Int) async throws -> Charts
+    /// I generi di un album (di solito uno solo). Vuoto dove il catalogo non lo sa.
+    func genres(ofAlbum id: String) async throws -> [Genre]
+    /// La «radio» di un artista: brani suoi e di artisti vicini, già mescolati. Vuoto dove il catalogo non la ha.
+    func artistRadio(id: String, limit: Int) async throws -> [Track]
 }
 
 extension CatalogProvider {
@@ -74,6 +92,10 @@ extension CatalogProvider {
     public func charts() async throws -> Charts { throw CatalogError.unsupported }
     public func relatedArtists(id: String) async throws -> [Artist] { [] }
     public func refresh(_ track: Track) async throws -> Track? { nil }
+    public func genres() async throws -> [Genre] { [] }
+    public func genreCharts(id: Int, limit: Int) async throws -> Charts { throw CatalogError.unsupported }
+    public func genres(ofAlbum id: String) async throws -> [Genre] { [] }
+    public func artistRadio(id: String, limit: Int) async throws -> [Track] { [] }
 
     /// Completa un brano che non ha il codice ISRC (le ricerche non sempre lo danno): se il catalogo lo riconosce
     /// torna quello riletto, se no quello di prima.

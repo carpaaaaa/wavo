@@ -139,10 +139,8 @@ struct VistaClassifica: View {
                 Text(voce.secondi.comeOre).carattere(13, .semi).monospacedDigit().foregroundStyle(Tema.inchiostro)
                 // il badge che avrà (o che ha avuto, a stagione chiusa): lo dà la classifica di tutti, non quella fra amici
                 if !soloAmici {
-                    Icona(badge.aspetto.icona, misura: 11, peso: .semibold)
-                        .foregroundStyle(Tema.sopraAccento)
+                    DisegnoBadge(id: badge.id, lato: 24)
                         .frame(width: 26, height: 26)
-                        .background(Color(hex: badge.aspetto.colore), in: .circle)
                         .opacity(stagione.definitiva ? 1 : 0.55)
                         .help(stagione.definitiva ? badge.aspetto.nome : "At the end of the month: \(badge.aspetto.nome)")
                 }

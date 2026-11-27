@@ -1,15 +1,14 @@
 import PlayerModels
 import SwiftUI
 
-/// La barra del lettore: in basso, larga quanto la finestra, di vetro. A sinistra il brano, al centro i comandi
-/// e l'avanzamento, a destra testo, coda, jam, suono e volume.
+/// La barra del lettore: in basso, larga quanto la finestra, piena (niente vetro: si legge sempre, ed è uguale su
+/// ogni sistema). A sinistra il brano, al centro i comandi e l'avanzamento, a destra testo, coda, jam, suono e volume.
 struct LettoreBarra: View {
     let spazio: Namespace.ID
 
     @Environment(AppModel.self) private var app
     @Environment(Aspetto.self) private var aspetto
     @Environment(\.colorScheme) private var schema
-    @Environment(\.accessibilityReduceTransparency) private var opaco
 
     var body: some View {
         let lettore = app.lettore
@@ -27,9 +26,7 @@ struct LettoreBarra: View {
         .padding(.horizontal, 14)
         .frame(height: Tema.lettoreAltezza)
         .frame(maxWidth: .infinity)
-        .background {
-            if opaco { Tema.fondo } else { Color.clear.glassEffect(.regular, in: .rect) }
-        }
+        .background(Tema.fondo)
         .overlay(alignment: .top) { Rectangle().fill(Tema.filo).frame(height: 1) }
     }
 
@@ -53,10 +50,27 @@ struct LettoreBarra: View {
             .accessibilityLabel("Open the current song")
 
             if let brano = lettore.corrente {
-                // se il brano non parte, al posto dell'artista c'è il perché
-                DueRighe(sopra: brano.title, sotto: lettore.avviso ?? brano.artistLine)
-                    .frame(maxWidth: 220, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if lettore.puoCercareVersioni, lettore.avviso == nil || lettore.avviso == "Preview only" {
+                        // suona solo l'anteprima: accanto all'avviso, il modo di cercare un'altra versione
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(brano.title).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text("Preview only").carattere(12, .medio).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+                                Button { app.pannello = app.pannello == .versioni ? nil : .versioni } label: {
+                                    Text("Find full version").carattere(12, .semi).foregroundStyle(aspetto.accentoTesto(schema)).lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Find the full version of this song")
+                            }
+                        }
+                    } else {
+                        // se il brano non parte, al posto dell'artista c'è il perché
+                        DueRighe(sopra: brano.title, sotto: lettore.avviso ?? brano.artistLine)
+                    }
+                }
+                .frame(maxWidth: 260, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 PulsanteIcona(nome: lettore.correntePreferito ? "heart.fill" : "heart",
                               etichetta: lettore.correntePreferito ? "Unlike" : "Like",
                               colore: lettore.correntePreferito ? aspetto.accentoTesto(schema) : Tema.inchiostro2) {
@@ -76,8 +90,8 @@ struct LettoreBarra: View {
             PulsanteIcona(nome: "backward.end.fill", etichetta: "Previous", misura: 13, colore: Tema.inchiostro) { lettore.indietro() }
             Button { lettore.alterna() } label: {
                 Group {
-                    if lettore.inCaricamento {
-                        ProgressView().controlSize(.small).tint(Tema.fondo)
+                    if lettore.inCaricamento || Prova.valore("PROVA_ROTELLA") != nil {
+                        Rotella(colore: Tema.fondo)
                     } else {
                         Icona(lettore.suona ? "pause.fill" : "play.fill", misura: 13, peso: .semibold)
                             .foregroundStyle(Tema.fondo)
@@ -90,7 +104,7 @@ struct LettoreBarra: View {
                     .contentShape(.circle)
             }
             .buttonStyle(Premuto())
-            .accessibilityLabel(lettore.suona ? "Pause" : "Play")
+            .accessibilityLabel(lettore.inCaricamento ? "Loading" : lettore.suona ? "Pause" : "Play")
             PulsanteIcona(nome: "forward.end.fill", etichetta: "Next", misura: 13, colore: Tema.inchiostro) { lettore.avanti() }
             PulsanteIcona(nome: lettore.ripeti == .uno ? "repeat.1" : "repeat", etichetta: "Repeat", misura: 13,
                           colore: lettore.ripeti == .no ? Tema.inchiostro2 : aspetto.accentoTesto(schema)) {

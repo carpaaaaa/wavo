@@ -196,4 +196,82 @@ import PlayerModels
         let text = try String(contentsOf: directory.appendingPathComponent(WebResolutionCache.fileName), encoding: .utf8)
         #expect(text.contains("\"videoID\":\"BSTsnWoslP4\""))
     }
+
+    // MARK: Altre versioni
+
+    private func row(_ id: String, _ title: String, _ artist: String, kind: String, ms: Int? = nil) -> WebSongRow {
+        WebSongRow(videoID: id, title: title, artists: [ArtistRef(name: artist)], album: nil, durationMs: ms, artwork: nil, explicit: false, kind: kind)
+    }
+
+    private static let gold = Track(key: "isrc:QZES51841180", title: "Gxldchainnn", artists: [ArtistRef(name: "Radical")], durationMs: 132_000)
+
+    @Test func leVersioniMostranoLeUploadEScartanoQuelloCheNonCentra() {
+        let rows = [
+            row("AAAAAAAAAAA", "Radical - Gxldchainnn {slowed + reverb}", "Frank", kind: "MUSIC_VIDEO_TYPE_UGC"),
+            row("BBBBBBBBBBB", "*radical - gxldchain*", "Cxps Trxsh", kind: "MUSIC_VIDEO_TYPE_UGC"),
+            row("CCCCCCCCCCC", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_UGC"),
+            row("DDDDDDDDDDD", "YOUNG RADICAL - GXLDCHAINNN [INSTRUMENTAL]", "prometazina", kind: "MUSIC_VIDEO_TYPE_UGC"),
+            row("EEEEEEEEEEE", "Gold Chain", "HideNF", kind: "MUSIC_VIDEO_TYPE_ATV"),
+            row("FFFFFFFFFFF", "Gxldchainnn", "Altro Artista", kind: "MUSIC_VIDEO_TYPE_ATV"),
+            row("GGGGGGGGGGG", "Gxldchainnn (10 HOURS)", "Radical", kind: "MUSIC_VIDEO_TYPE_UGC", ms: 36_000_000),
+        ]
+        let found = YouTubeMusicSource.rankVersions(rows, for: Self.gold, limit: 8)
+        // quella senza parole di un'altra versione prima; poi la rallentata (è la stessa canzone cambiata) e per ultima la
+        // strumentale (senza la voce non è più quella canzone); il resto fuori
+        #expect(found.map(\.videoID) == ["CCCCCCCCCCC", "AAAAAAAAAAA", "DDDDDDDDDDD"])
+        #expect(found.allSatisfy { !$0.isOfficial })
+    }
+
+    @Test func leUfficialiVannoPrimaDelleUpload() {
+        let rows = [
+            row("AAAAAAAAAAA", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_UGC"),
+            row("BBBBBBBBBBB", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC", ms: 133_000),
+            row("AAAAAAAAAAA", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_ATV"),
+        ]
+        let found = YouTubeMusicSource.rankVersions(rows, for: Self.gold, limit: 8)
+        // lo stesso video non compare due volte, e l'ufficiale è il primo
+        #expect(found.map(\.videoID) == ["BBBBBBBBBBB", "AAAAAAAAAAA"])
+        #expect(found.first?.isOfficial == true)
+        #expect(YouTubeMusicSource.rankVersions(rows, for: Self.gold, limit: 1).count == 1)
+    }
+
+    @Test func righeSenzaTipoNonSonoVersioni() {
+        // un podcast o una recensione non ha il tipo del video: non è una versione del brano
+        let rows = [WebSongRow(videoID: "AAAAAAAAAAA", title: "Gxldchainnn recensione", artists: [ArtistRef(name: "Radical")], album: nil,
+                               durationMs: nil, artwork: nil, explicit: false, kind: nil)]
+        #expect(YouTubeMusicSource.rankVersions(rows, for: Self.gold, limit: 8).isEmpty)
+    }
+
+    @Test func cercaLeVersioniSenzaFiltroEDaLeUploadDelSito() async throws {
+        // la risposta non filtrata ha anche i video caricati da altri, quella dei brani no
+        let transport = FakeTransport([try Fixture.data("search-songs"), try Fixture.data("search-plain")])
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = YouTubeMusicSource(transport: transport, cacheDirectory: directory)
+        let found = try await source.versions(of: SourceTests.bohemian)
+        #expect(await transport.calls.contains { $0.params == "" })
+        #expect(await transport.calls.contains { $0.params == WebSearchParser.knownSongsParams })
+        // le due upload di «Bohemian Rhapsody» arrivano dalla risposta non filtrata
+        #expect(found.contains { $0.videoID == "xG16sdjLtc0" && !$0.isOfficial })
+        #expect(found.first?.isOfficial == true)
+    }
+
+    @Test func laVersioneSceltaVieneDataSenzaCercare() async throws {
+        let transport = FakeTransport([Data("{}".utf8)])
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = YouTubeMusicSource(transport: transport, cacheDirectory: directory)
+        // prima il brano non si trova: «non trovato» si ricorda
+        #expect(try await source.resolve(Self.gold) == nil)
+        let version = WebVersion(videoID: "CCCCCCCCCCC", title: "Gxldchainnn", artistLine: "Radical", durationMs: 130_000, isOfficial: false)
+        await source.choose(version, for: Self.gold)
+        let calls = await transport.callCount
+        let playable = try #require(try await source.resolve(Self.gold))
+        #expect(playable.url.absoluteString == "https://music.youtube.com/watch?v=CCCCCCCCCCC")
+        #expect(playable.durationMs == 130_000)
+        // la scelta vale anche dopo un riavvio (la cache sta su disco) e non costa ricerche
+        let again = YouTubeMusicSource(transport: transport, cacheDirectory: directory)
+        #expect(try await again.resolve(Self.gold)?.url == playable.url)
+        #expect(await transport.callCount == calls)
+    }
 }

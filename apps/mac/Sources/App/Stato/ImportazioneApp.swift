@@ -27,6 +27,35 @@ extension Importazione {
         return try await motore(per: app).importa(file: file, link: link, in: app, avanzamento: avanzamento)
     }
 
+    static func anteprimaNellApp(file: [URL], link: String?) async throws -> AnteprimaImportazione {
+        guard let app else { throw Avviso("The library isn't ready yet. Try again in a moment.") }
+        let motore = motore(per: app)
+        motore.chiaveYouTube = UserDefaults.standard.string(forKey: "chiaveYouTube")
+        return try await motore.leggi(file: file, link: link)
+    }
+
+    static func importaNellApp(scelte: Set<String>, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        guard let app else { throw Avviso("The library isn't ready yet. Try again in a moment.") }
+        return try await motore(per: app).importa(scelte: scelte, in: app, avanzamento: avanzamento)
+    }
+
+    /// L'account vale per le due librerie (prova e vera): è la stessa persona.
+    static func collegaSpotifyNellApp(clientID: String) async throws {
+        let api = try await AccessoSpotify.collega(clientID: clientID, identita: identitaApp)
+        comune.spotify = api
+        diProva.spotify = api
+        UserDefaults.standard.set(clientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "spotifyClientID")
+    }
+
+    static func collegaYouTubeNellApp(clientID: String, segreto: String) async throws {
+        let libreria = try await AccessoYouTube.collega(clientID: clientID, segreto: segreto, identita: identitaApp)
+        comune.youtube = libreria
+        diProva.youtube = libreria
+        UserDefaults.standard.set(clientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "youtubeClientID")
+        // il «segreto» di un client desktop non è segreto (Google lo dice): basta non scriverlo nei file del progetto
+        UserDefaults.standard.set(segreto.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "youtubeClientSecret")
+    }
+
     /// Falso se l'incerto non viene da un'importazione vera.
     static func risolviNellApp(incerto id: String, con brano: Track?) async -> Bool {
         guard let app else { return false }
@@ -47,6 +76,20 @@ extension Importazione {
             return esito
         } catch {
             // anche fermata a metà, quello che è già scritto deve vedersi
+            await aggiorna(app)
+            throw error
+        }
+    }
+
+    func importa(scelte: Set<String>, in app: AppModel, avanzamento: @escaping @MainActor (Double, String) -> Void) async throws -> EsitoImportazione {
+        collega(app)
+        do {
+            let esito = try await importa(scelte: scelte, libreria: app.servizi.libreria, catalogo: catalogo(su: app.nucleo.catalogo),
+                                          ambito: Self.ambito(app), avanzamento: avanzamento)
+            await aggiorna(app)
+            scriviResoconto(app)
+            return esito
+        } catch {
             await aggiorna(app)
             throw error
         }
@@ -87,11 +130,17 @@ extension Importazione {
     /// (il secondo non deve aggiungere niente), un incerto chiuso col primo candidato, un giro fermato a metà.
     /// Scrive tutto in `<primo file>.prova.json` ed esce. Si avvia con `PROVA_IMPORTA_FILE=<percorso>[:<percorso>…]`.
     static func provaSenzaFinestre(file: String) -> Never {
+        // sempre e solo la libreria di prova: senza questo l'app prende il server salvato con la sessione vera
+        setenv("DATI_PROVA", "1", 1)
         let applicazione = NSApplication.shared
         applicazione.setActivationPolicy(.prohibited)
         let percorsi = file.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
         Task { @MainActor in
             let modello = AppModel()
+            guard modello.servizi.libreria is ProvaLibreria else {
+                FileHandle.standardError.write(Data("PROVA_IMPORTA_FILE: not the demo library, stopped before writing anything\n".utf8))
+                exit(2)
+            }
             modello.lettore.perFinta = true
             app = modello
             // un registro solo in memoria: la libreria di prova sparisce col processo

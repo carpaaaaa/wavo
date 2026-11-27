@@ -85,7 +85,7 @@ test('rete del client: IPv4 intero, IPv6 solo il /64, senza intestazione un secc
 
 test('testo che non è né email né handle: 401 senza scrivere nulla', async () => {
   const before = await attempts();
-  for (const who of [`${'a'.repeat(200_000)}@example.com`, 'due@@example.com', 'con spazi', 'x', '', 'handle..doppio']) {
+  for (const who of [`${'a'.repeat(200_000)}@example.com`, 'due@@example.com', 'con spazi', 'x.', '', 'handle..doppio']) {
     const res = await login(who, 'qualcosa-di-lungo', '203.0.113.50');
     assert.equal(res.status, 401, who.slice(0, 30));
     assert.equal(res.body.error, 'invalid_credentials');

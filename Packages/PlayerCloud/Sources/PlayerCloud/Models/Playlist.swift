@@ -39,9 +39,12 @@ public struct Playlist: Codable, Hashable, Sendable, Identifiable {
     public var updatedAt: ServerTime
     /// C'è solo nelle risposte su una playlist sola, non negli elenchi.
     public var collaborators: [CompactUser]?
+    /// La figura del primo brano che ne ha una: c'è solo negli elenchi della scoperta (ricerca e più seguite), per le
+    /// playlist senza copertina.
+    public var artwork: URL?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, description, visibility, collaborative, accent, cover, owner, followers, role, pinned, collaborators
+        case id, name, description, visibility, collaborative, accent, cover, owner, followers, role, pinned, collaborators, artwork
         case itemCount = "item_count"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
@@ -64,6 +67,8 @@ public struct Playlist: Codable, Hashable, Sendable, Identifiable {
         createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
         updatedAt = try c.decode(ServerTime.self, forKey: .updatedAt)
         collaborators = try c.decodeIfPresent([CompactUser].self, forKey: .collaborators)
+        // l'indirizzo viene dall'istantanea di un brano: uno scritto male vale nessuna figura, non un errore dell'elenco
+        artwork = (try? c.decodeIfPresent(String.self, forKey: .artwork)).flatMap { $0 }.flatMap { URL(string: $0) }
     }
 
     /// Vero se chi guarda può aggiungere, togliere e spostare i brani.

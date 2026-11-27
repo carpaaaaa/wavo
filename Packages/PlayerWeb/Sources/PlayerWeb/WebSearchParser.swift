@@ -31,12 +31,14 @@ public enum WebSearchParser {
     public static let knownSongsParams = "EgWKAQIIAWoSEAQQCRAFEAMQEBAKEBUQDhAR"
     /// Tutti i filtri «brani» cominciano così: è il pezzo che dice «solo brani», il resto sono opzioni.
     static let songsParamsPrefix = "EgWKAQII"
-    static let playableKinds: Set<String> = ["MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"]
+    /// Traccia audio, video ufficiale, e «fonte ufficiale» (il brano caricato dall'artista o dall'etichetta, che
+    /// per un po' non ha ancora la traccia audio). I video caricati da chiunque (`UGC`) no: spesso sono altre versioni.
+    public static let playableKinds: Set<String> = ["MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"]
 
     typealias Object = [String: Any]
 
-    /// Le righe di brano di una risposta, nell'ordine del sito.
-    public static func songs(from data: Data) -> [WebSongRow] {
+    /// Le righe di brano di una risposta, nell'ordine del sito. `kinds` nullo tiene ogni tipo di video (per le prove).
+    public static func songs(from data: Data, keeping kinds: Set<String>? = playableKinds) -> [WebSongRow] {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? Object else { return [] }
         var rows: [WebSongRow] = []
         var seen: Set<String> = []
@@ -46,7 +48,7 @@ public enum WebSearchParser {
             for item in items {
                 guard let renderer = item["musicResponsiveListItemRenderer"] as? Object, let row = row(renderer) else { continue }
                 // senza tipo si prende (le risposte filtrate lo hanno sempre); video caricati da chiunque e puntate no
-                if let kind = row.kind, !playableKinds.contains(kind) { continue }
+                if let kind = row.kind, let kinds, !kinds.contains(kind) { continue }
                 if seen.insert(row.videoID).inserted { rows.append(row) }
             }
         }

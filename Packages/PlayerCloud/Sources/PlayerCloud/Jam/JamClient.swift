@@ -40,14 +40,15 @@ public actor JamClient {
         /// Quanti ping subito dopo l'apertura, per avere presto uno scarto buono.
         public var initialPings: Int
         public var initialPingSpacing: TimeInterval
-        /// Poi uno ogni tanto: gli orologi scivolano e la rete cambia.
+        /// Poi uno ogni tanto: gli orologi scivolano e la rete cambia. Ogni ping sveglia la stanza sul server (e si
+        /// paga): 45 secondi bastano per lo scarto, e lasciano la stanza a riposo fra un messaggio e l'altro.
         public var pingInterval: TimeInterval
         /// Nessun messaggio da più di così (nemmeno i pong): il socket è morto senza dirlo, se ne apre un altro.
         public var staleAfter: TimeInterval
         public var backoff: Backoff
 
-        public init(initialPings: Int = 5, initialPingSpacing: TimeInterval = 0.25, pingInterval: TimeInterval = 10,
-                    staleAfter: TimeInterval = 35, backoff: Backoff = Backoff(base: 1, maximum: 30)) {
+        public init(initialPings: Int = 5, initialPingSpacing: TimeInterval = 0.25, pingInterval: TimeInterval = 45,
+                    staleAfter: TimeInterval = 120, backoff: Backoff = Backoff(base: 1, maximum: 30)) {
             self.initialPings = initialPings; self.initialPingSpacing = initialPingSpacing; self.pingInterval = pingInterval
             self.staleAfter = staleAfter; self.backoff = backoff
         }

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash   TEXT,                          -- pbkdf2$<iterazioni>$<sale b64>$<hash b64>; null per chi è entrato solo con Discord
   discord_id      TEXT UNIQUE,                   -- id dell'account Discord collegato
   discord_username TEXT,
+  google_sub      TEXT,                          -- id dell'account Google collegato (sub dell'id_token); unico, vedi users_google_sub
   needs_handle_review INTEGER NOT NULL DEFAULT 0, -- handle scelto dal server (account nato da Discord): il primo cambio non conta
   handle          TEXT NOT NULL UNIQUE,          -- minuscolo, senza @
   display_name    TEXT NOT NULL,
@@ -43,6 +44,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
 );
+-- Unico come discord_id, ma come indice: una colonna aggiunta con ALTER TABLE non può avere UNIQUE (migrations/).
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users (google_sub);
 CREATE INDEX IF NOT EXISTS users_name ON users (name_key);
 
 -- Una riga per dispositivo collegato (token ses_). Scade dopo 90 giorni senza uso; ogni uso sposta la scadenza.
@@ -178,6 +181,8 @@ CREATE TABLE IF NOT EXISTS playlists (
   updated_at    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS playlists_owner ON playlists (owner_id, updated_at);
+-- La scoperta (src/discover.js): solo le pubbliche, nell'ordine in cui si mostrano.
+CREATE INDEX IF NOT EXISTS playlists_public ON playlists (followers DESC, updated_at DESC, id) WHERE visibility = 'public';
 
 -- Brani di una playlist. position è un numero con la virgola: spostare o inserire in mezzo cambia una riga sola
 -- (la media fra i due vicini); quando lo spazio finisce la playlist si rinumera.
@@ -362,6 +367,7 @@ CREATE TABLE IF NOT EXISTS auth_tickets (
   device           TEXT,
   discord_id       TEXT,
   discord_username TEXT,
+  google_sub       TEXT,                     -- kind 'link' per Google: l'account Google letto al ritorno
   expires_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS auth_tickets_user ON auth_tickets (user_id);

@@ -21,7 +21,7 @@ test('un amico vede cosa ascolto, col brano com’era e il contesto', async () =
 
   const res = await listen(anna, 7, { position_ms: 42_000, context: { kind: 'playlist', id: 'pl-1', name: 'Mattina' } });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { shared: true });
+  assert.deepEqual(res.body, { shared: true, presence_seconds: 30 });
 
   const [entry] = await activity(bruno);
   assert.deepEqual(Object.keys(entry).sort(), ['context', 'playing', 'position_ms', 'track', 'updated_at', 'user']);
@@ -55,7 +55,7 @@ test('share_listening = off: non si salva nulla, e quello che c’era sparisce s
 
   const res = await listen(anna, 2);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { shared: false });
+  assert.deepEqual(res.body, { shared: false, presence_seconds: 30 });
   assert.equal(await stored(anna), null, 'con la condivisione spenta nel database non entra niente');
   assert.deepEqual(await activity(bruno), []);
 
@@ -72,13 +72,13 @@ test('sessione privata: niente si salva finché dura, poi si riprende', async ()
   await listen(anna);
   await privacy(anna, { private_until: Date.now() + 3_600_000 });
   assert.equal(await stored(anna), null);
-  assert.deepEqual((await listen(anna, 2)).body, { shared: false });
+  assert.deepEqual((await listen(anna, 2)).body, { shared: false, presence_seconds: 30 });
   assert.equal(await stored(anna), null);
   assert.deepEqual(await activity(bruno), []);
 
   // Finita la sessione privata (qui: riportata nel passato) si torna a condividere.
   await w.db.prepare('UPDATE users SET private_until = ?2 WHERE id = ?1').bind(anna.id, Date.now() - 1).run();
-  assert.deepEqual((await listen(anna, 3)).body, { shared: true });
+  assert.deepEqual((await listen(anna, 3)).body, { shared: true, presence_seconds: 30 });
   assert.equal((await activity(bruno))[0].track.title, 'Brano 3');
 });
 

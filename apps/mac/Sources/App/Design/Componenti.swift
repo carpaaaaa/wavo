@@ -93,6 +93,26 @@ struct Premuto: ButtonStyle {
     }
 }
 
+/// La rotellina d'attesa, disegnata da noi: quella di sistema su macOS ignora il colore e segue il tema (bianca sullo
+/// scuro), quindi sul tasto pieno del lettore spariva: un cerchio bianco con una rotellina bianca.
+struct Rotella: View {
+    var colore: Color
+    var lato: CGFloat = 16
+    var spessore: CGFloat = 2
+
+    var body: some View {
+        TimelineView(.animation) { tempo in
+            let gradi = (tempo.date.timeIntervalSinceReferenceDate / 0.9).truncatingRemainder(dividingBy: 1) * 360
+            Circle()
+                .trim(from: 0.1, to: 0.8)
+                .stroke(colore, style: StrokeStyle(lineWidth: spessore, lineCap: .round))
+                .rotationEffect(.degrees(gradi))
+                .frame(width: lato, height: lato)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// Le tre barrette di «sta suonando». Ferme se il movimento è ridotto o se la musica è in pausa.
 struct Barre: View {
     var attive = true
@@ -169,22 +189,19 @@ struct DueRighe: View {
     }
 }
 
-/// Una lastra di vetro per quello che galleggia sopra i contenuti. Dentro non si mette altro vetro.
+/// Una lastra piena sul piano rialzato, con un filo attorno: gli amici in Home, la coda e la jam. Niente vetro,
+/// perché si legga sempre e sia uguale su ogni sistema. Quelle che si aprono sopra i contenuti hanno un'ombra.
 struct Lastra<Contenuto: View>: View {
     var raggio: CGFloat = 22
+    /// Vero per le lastre che galleggiano sopra i contenuti (coda, jam): un'ombra morbida le stacca.
+    var galleggia = false
     @ViewBuilder var contenuto: Contenuto
 
-    @Environment(\.accessibilityReduceTransparency) private var opaco
-
     var body: some View {
-        if opaco {
-            contenuto
-                .background(Tema.piano, in: .rect(cornerRadius: raggio, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: raggio, style: .continuous).strokeBorder(Tema.filo) }
-        } else {
-            contenuto
-                .glassEffect(.regular, in: .rect(cornerRadius: raggio, style: .continuous))
-        }
+        contenuto
+            .background(Tema.piano, in: .rect(cornerRadius: raggio, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: raggio, style: .continuous).strokeBorder(Tema.filo) }
+            .shadow(color: .black.opacity(galleggia ? 0.16 : 0), radius: 24, y: 10)
     }
 }
 

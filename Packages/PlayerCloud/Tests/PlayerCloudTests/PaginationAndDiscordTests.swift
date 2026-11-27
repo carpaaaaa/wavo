@@ -154,6 +154,17 @@ import Testing
         #expect(!attempt.url.absoluteString.contains(pkce.verifier))
     }
 
+    @Test func indirizzoDiPartenzaGoogle() {
+        let attempt = makeClient(http).startGoogleSignIn(pkce: pkce)
+        #expect(attempt.kind == .signIn)
+        let components = URLComponents(url: attempt.url, resolvingAgainstBaseURL: false)
+        #expect(components?.path == "/v1/auth/google/start")
+        #expect(components?.queryItems?.first { $0.name == "challenge" }?.value == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        #expect(components?.queryItems?.first { $0.name == "device" }?.value == testIdentity.device)
+        #expect(http.requests.isEmpty)
+        #expect(!attempt.url.absoluteString.contains(pkce.verifier))
+    }
+
     @Test func indirizzoDiRitorno() throws {
         #expect(try DiscordCallback.parse(URL(string: "lettore://accesso?ticket=\(ticket)")!) == .signIn(ticket: ticket))
         #expect(try DiscordCallback.parse(URL(string: "lettore://discord?ticket=\(ticket)")!) == .link(ticket: ticket))

@@ -195,7 +195,7 @@ test('account nuovo: nome e handle da Discord, email solo se verificata, senza p
   assert.match(res.body.session_token, /^ses_[a-z2-7]{40}$/);
   assert.equal(res.body.needs_handle_review, true);
   const u = res.body.user;
-  assert.equal(u.handle, 'luna.park_88', 'dal nome utente, secondo le regole degli handle');
+  assert.match(u.handle, /^user_[a-z2-7]{12}$/, 'provvisorio e casuale: il vero lo sceglie la persona, mai dal nome utente');
   assert.equal(u.display_name, 'Luna Park ✨');
   assert.equal(u.email, user.email);
   assert.equal(u.email_verified, true);
@@ -216,7 +216,7 @@ test('account nuovo: nome e handle da Discord, email solo se verificata, senza p
   assert.equal(renamed.body.user.handle, 'lunapark');
   assert.equal(renamed.body.user.needs_handle_review, false);
   assert.equal(renamed.body.handle_changes_left, 2, 'la prima scelta non conta');
-  assert.deepEqual((await w.call('GET', '/v1/handles/check?handle=luna.park_88')).body, { available: true });
+  assert.deepEqual((await w.call('GET', `/v1/handles/check?handle=${u.handle}`)).body, { available: true });
   // Dal secondo in poi vale la regola di tutti.
   assert.equal((await w.call('PATCH', '/v1/me', { handle: 'luna.due' }, who.token)).body.handle_changes_left, 1);
 
@@ -229,31 +229,20 @@ test('account nuovo: nome e handle da Discord, email solo se verificata, senza p
 test('tenere l’handle proposto vale come scelta: il primo cambio dopo conta', async () => {
   const { code } = discordUser({ username: 'mi_va_bene' });
   const res = await signIn(code);
-  assert.equal(res.body.user.handle, 'mi_va_bene');
-  const kept = await w.call('PATCH', '/v1/me', { handle: 'mi_va_bene' }, res.body.session_token);
+  assert.match(res.body.user.handle, /^user_[a-z2-7]{12}$/);
+  const kept = await w.call('PATCH', '/v1/me', { handle: res.body.user.handle }, res.body.session_token);
   assert.equal(kept.body.user.needs_handle_review, false);
   assert.equal(kept.body.handle_changes_left, 2);
   assert.equal((await w.call('PATCH', '/v1/me', { handle: 'ci.ripenso' }, res.body.session_token)).body.handle_changes_left, 1);
 });
 
-test('handle da nomi difficili: caratteri tolti, parole riservate e handle presi evitati', async () => {
-  await w.account('gia.preso');
-  const cases = [
-    ['Già.Preso', /^gi\.preso$/], // l'accento va via: resta un handle libero diverso
-    ['gia.preso', /^gia\.preso_\d{4}$/], // preso: con un numero in coda
-    ['admin', /^admin_\d{4}$/], // riservato
-    ['..', /^user$|^user_\d{4}$|^user_[a-z2-7]{12}$/], // niente di valido
-    ['ab', /^userab$/], // troppo corto
-    ['a'.repeat(32), /^a{24}$/], // troppo lungo
-    ['.punto..doppio.', /^punto\.doppio$/],
-    ['🎧🎧🎧', /^user(_\d{4}|_[a-z2-7]{12})?$/],
-  ];
-  for (const [username, pattern] of cases) {
+test('l’handle provvisorio è sempre casuale, qualunque sia il nome utente su Discord', async () => {
+  for (const username of ['Già.Preso', 'admin', '..', 'ab', 'a'.repeat(32), '🎧🎧🎧', 'mario.rossi']) {
     const { code } = discordUser({ username, global_name: null });
     const res = await signIn(code);
     assert.equal(res.status, 200, username);
-    assert.match(res.body.user.handle, pattern, username);
-    assert.match(res.body.user.handle, /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9_.]{3,24}$/);
+    assert.match(res.body.user.handle, /^user_[a-z2-7]{12}$/, username);
+    assert.equal(res.body.needs_handle_review, true);
     assert.ok(res.body.user.display_name.length >= 1, 'senza nome su Discord vale il nome utente o l’handle');
   }
 });
@@ -300,7 +289,7 @@ test('stessa email ma NON verificata da Discord: non si entra nell’account di 
   assert.notEqual(res.body.user.id, victim.id, 'un account suo, separato');
   assert.equal(res.body.user.email, null, 'un’email non verificata non si salva');
   assert.equal(res.body.user.email_verified, false);
-  assert.equal(res.body.user.handle, 'finge_di_essere');
+  assert.match(res.body.user.handle, /^user_[a-z2-7]{12}$/);
   // L'account della vittima non è stato toccato.
   const row = await w.db.prepare('SELECT discord_id, email FROM users WHERE id = ?1').bind(victim.id).first();
   assert.deepEqual(row, { discord_id: null, email: victim.email });
@@ -666,7 +655,7 @@ test('un account senza password si elimina confermando il proprio handle', async
   const token = born.body.session_token;
   assert.equal((await w.call('DELETE', '/v1/me', { password: 'qualunque' }, token)).body.error, 'handle_required');
   assert.equal((await w.call('DELETE', '/v1/me', { handle: 'un_altro' }, token)).body.error, 'handle_required');
-  assert.equal((await w.call('DELETE', '/v1/me', { handle: '@Senza_Password' }, token)).status, 204);
+  assert.equal((await w.call('DELETE', '/v1/me', { handle: `@${born.body.user.handle.toUpperCase()}` }, token)).status, 204);
   assert.equal(await w.db.prepare('SELECT 1 AS x FROM users WHERE id = ?1').bind(born.body.user.id).first(), null);
   assert.equal((await w.call('GET', '/v1/me', null, token)).status, 401);
 });

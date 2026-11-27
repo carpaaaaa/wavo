@@ -7,6 +7,12 @@ Wavo is released under the GPL-3.0. It includes or builds on the following work.
 The typeface used by the app (`apps/mac/Resources/Fonts`). Copyright the Plus Jakarta Sans Project Authors.
 Licensed under the SIL Open Font License 1.1: see `apps/mac/Resources/Fonts/OFL.txt`.
 
+## Bricolage Grotesque and Instrument Serif
+
+Two of the name styles on profiles (`apps/mac/Resources/Fonts`). Copyright 2022 The Bricolage Grotesque Project
+Authors and Copyright 2022 The Instrument Serif Project Authors. Licensed under the SIL Open Font License 1.1: see
+`BricolageGrotesque-OFL.txt` and `InstrumentSerif-OFL.txt` in the same folder.
+
 ## Lyrics timing code
 
 The lyrics parsing, word timing estimation and version selection in `Packages/PlayerCore/Sources/PlayerCore/Lyrics`

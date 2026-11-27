@@ -73,6 +73,24 @@ public struct CatalogRouter: CatalogProvider {
         try await attempt(owners(of: id)) { try await $0.relatedArtists(id: id) }
     }
 
+    // Questi hanno una risposta di serie nel protocollo: senza un inoltro scritto qui, il router risponderebbe quella
+    // e non chiederebbe mai al catalogo vero.
+    public func genres() async throws -> [Genre] {
+        try await attempt(owners(of: nil)) { try await $0.genres() }
+    }
+
+    public func genreCharts(id: Int, limit: Int) async throws -> Charts {
+        try await attempt(owners(of: nil)) { try await $0.genreCharts(id: id, limit: limit) }
+    }
+
+    public func genres(ofAlbum id: String) async throws -> [Genre] {
+        try await attempt(owners(of: id)) { try await $0.genres(ofAlbum: id) }
+    }
+
+    public func artistRadio(id: String, limit: Int) async throws -> [Track] {
+        try await attempt(owners(of: id)) { try await $0.artistRadio(id: id, limit: limit) }
+    }
+
     /// Il brano riletto da chi lo conosce: prima il catalogo di cui porta il riferimento, poi gli altri.
     public func refresh(_ track: Track) async throws -> Track? {
         let all = owners(of: nil)

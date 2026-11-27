@@ -155,4 +155,16 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
 /// di ascolto si conta lo stesso).
 public struct PresenceResult: Codable, Hashable, Sendable {
     public var shared: Bool
+    /// Ogni quanti secondi ripetere la presenza mentre suona, deciso dal server (nullo dai server di prima).
+    public var presenceSeconds: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case shared
+        case presenceSeconds = "presence_seconds"
+    }
+
+    public init(shared: Bool, presenceSeconds: Int? = nil) {
+        self.shared = shared
+        self.presenceSeconds = presenceSeconds
+    }
 }
