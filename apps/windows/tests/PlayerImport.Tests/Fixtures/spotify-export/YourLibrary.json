@@ -1,0 +1,68 @@
+{
+  "tracks": [
+    {
+      "artist": "Daft Punk",
+      "album": "Random Access Memories",
+      "track": "Get Lucky (feat. Pharrell Williams & Nile Rodgers)",
+      "uri": "spotify:track:69kOkLUCkxIZYexIgSG8rq"
+    },
+    {
+      "artist": "Massive Attack",
+      "album": "Mezzanine",
+      "track": "Teardrop",
+      "uri": "spotify:track:67Hna13dNDkZvBpTXRIaOJ"
+    },
+    {
+      "artist": "Portishead",
+      "album": "Dummy",
+      "uri": "spotify:track:3Ty7OTBNSigGEpeW2PqcsC"
+    },
+    {
+      "artist": "Radiohead",
+      "album": "In Rainbows",
+      "track": "Nude"
+    }
+  ],
+  "albums": [
+    {
+      "artist": "Radiohead",
+      "album": "In Rainbows",
+      "uri": "spotify:album:5vkqYmiPBYLaalcmjujWxK"
+    },
+    {
+      "artist": "Portishead",
+      "album": "Dummy",
+      "uri": "spotify:album:3539EbNgIdEDGBKkUf4wno"
+    }
+  ],
+  "shows": [
+    {
+      "name": "A Podcast About Music",
+      "publisher": "Someone",
+      "uri": "spotify:show:2MAi0BvDc6GTFvKFPXnkCL"
+    }
+  ],
+  "episodes": [
+    {
+      "name": "Episode 12",
+      "show": "A Podcast About Music",
+      "uri": "spotify:episode:512ojhOuo1ktJprKbVcKyQ"
+    }
+  ],
+  "bannedTracks": [],
+  "artists": [
+    {
+      "name": "Massive Attack",
+      "uri": "spotify:artist:6FXMGgJwohJLUSr5nVlf9X"
+    },
+    {
+      "name": "Björk",
+      "uri": "spotify:artist:7w29UYBi0qsHi5RTcv3lmA"
+    },
+    {
+      "uri": "spotify:artist:0000000000000000000000"
+    }
+  ],
+  "bannedArtists": [],
+  "other": []
+}

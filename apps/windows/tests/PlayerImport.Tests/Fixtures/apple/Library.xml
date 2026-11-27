@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Major Version</key><integer>1</integer>
+	<key>Minor Version</key><integer>1</integer>
+	<key>Application Version</key><string>1.5.2.31</string>
+	<key>Date</key><date>2025-01-12T10:12:21Z</date>
+	<key>Features</key><integer>5</integer>
+	<key>Show Content Ratings</key><true/>
+	<key>Library Persistent ID</key><string>ABCDEF0123456789</string>
+	<key>Tracks</key>
+	<dict>
+		<key>1001</key>
+		<dict>
+			<key>Track ID</key><integer>1001</integer>
+			<key>Name</key><string>Get Lucky (feat. Pharrell Williams &amp; Nile Rodgers)</string>
+			<key>Artist</key><string>Daft Punk</string>
+			<key>Album Artist</key><string>Daft Punk</string>
+			<key>Album</key><string>Random Access Memories</string>
+			<key>Genre</key><string>Dance</string>
+			<key>Kind</key><string>Apple Music AAC audio file</string>
+			<key>Total Time</key><integer>369626</integer>
+			<key>Date Added</key><date>2021-03-04T18:22:11Z</date>
+			<key>Loved</key><true/>
+			<key>Persistent ID</key><string>1111111111111111</string>
+			<key>Track Type</key><string>Remote</string>
+			<key>Apple Music</key><true/>
+		</dict>
+		<key>1002</key>
+		<dict>
+			<key>Track ID</key><integer>1002</integer>
+			<key>Name</key><string>Heroes - 2017 Remaster</string>
+			<key>Artist</key><string>David Bowie</string>
+			<key>Album</key><string>"Heroes" (2017 Remaster)</string>
+			<key>Kind</key><string>Purchased AAC audio file</string>
+			<key>Total Time</key><integer>371413</integer>
+			<key>Date Added</key><date>2021-04-01T08:00:00Z</date>
+			<key>Favorited</key><true/>
+			<key>Persistent ID</key><string>2222222222222222</string>
+			<key>Track Type</key><string>File</string>
+		</dict>
+		<key>1003</key>
+		<dict>
+			<key>Track ID</key><integer>1003</integer>
+			<key>Name</key><string>Teardrop</string>
+			<key>Artist</key><string>Massive Attack</string>
+			<key>Album</key><string>Mezzanine</string>
+			<key>Kind</key><string>MPEG audio file</string>
+			<key>Total Time</key><integer>330773</integer>
+			<key>Date Added</key><date>2021-05-01T08:00:00Z</date>
+			<key>Loved</key><false/>
+			<key>Persistent ID</key><string>3333333333333333</string>
+			<key>Track Type</key><string>File</string>
+		</dict>
+		<key>1004</key>
+		<dict>
+			<key>Track ID</key><integer>1004</integer>
+			<key>Name</key><string>Episode 12: Trip hop, thirty years on</string>
+			<key>Artist</key><string>A Podcast About Music</string>
+			<key>Album</key><string>A Podcast About Music</string>
+			<key>Genre</key><string>Podcast</string>
+			<key>Kind</key><string>MPEG audio file</string>
+			<key>Total Time</key><integer>2712000</integer>
+			<key>Podcast</key><true/>
+			<key>Persistent ID</key><string>4444444444444444</string>
+		</dict>
+		<key>1005</key>
+		<dict>
+			<key>Track ID</key><integer>1005</integer>
+			<key>Name</key><string>Around the World</string>
+			<key>Artist</key><string>Daft Punk</string>
+			<key>Kind</key><string>Protected MPEG-4 video file</string>
+			<key>Total Time</key><integer>236000</integer>
+			<key>Has Video</key><true/>
+			<key>Music Video</key><true/>
+			<key>Persistent ID</key><string>5555555555555555</string>
+		</dict>
+		<key>1006</key>
+		<dict>
+			<key>Track ID</key><integer>1006</integer>
+			<key>Name</key><string>September</string>
+			<key>Album Artist</key><string>Earth, Wind &amp; Fire</string>
+			<key>Album</key><string>The Best of Earth, Wind &amp; Fire, Vol. 1</string>
+			<key>Kind</key><string>Apple Lossless audio file</string>
+			<key>Total Time</key><integer>215000</integer>
+			<key>Date Added</key><date>2022-01-15T21:30:00Z</date>
+			<key>Persistent ID</key><string>6666666666666666</string>
+		</dict>
+		<key>1007</key>
+		<dict>
+			<key>Track ID</key><integer>1007</integer>
+			<key>Name</key><string>Chapter 1</string>
+			<key>Artist</key><string>Some Author</string>
+			<key>Kind</key><string>Audible file</string>
+			<key>Total Time</key><integer>3600000</integer>
+			<key>Persistent ID</key><string>7777777777777777</string>
+		</dict>
+	</dict>
+	<key>Playlists</key>
+	<array>
+		<dict>
+			<key>Name</key><string>Library</string>
+			<key>Master</key><true/>
+			<key>Playlist ID</key><integer>2001</integer>
+			<key>Playlist Persistent ID</key><string>AAAAAAAAAAAAAAA1</string>
+			<key>Visible</key><false/>
+			<key>All Items</key><true/>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1001</integer></dict>
+				<dict><key>Track ID</key><integer>1002</integer></dict>
+				<dict><key>Track ID</key><integer>1003</integer></dict>
+				<dict><key>Track ID</key><integer>1004</integer></dict>
+				<dict><key>Track ID</key><integer>1005</integer></dict>
+				<dict><key>Track ID</key><integer>1006</integer></dict>
+				<dict><key>Track ID</key><integer>1007</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Music</string>
+			<key>Playlist ID</key><integer>2002</integer>
+			<key>Playlist Persistent ID</key><string>AAAAAAAAAAAAAAA2</string>
+			<key>Distinguished Kind</key><integer>4</integer>
+			<key>Music</key><true/>
+			<key>All Items</key><true/>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1001</integer></dict>
+				<dict><key>Track ID</key><integer>1002</integer></dict>
+				<dict><key>Track ID</key><integer>1003</integer></dict>
+				<dict><key>Track ID</key><integer>1006</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Downloaded</string>
+			<key>Playlist ID</key><integer>2003</integer>
+			<key>Distinguished Kind</key><integer>65</integer>
+			<key>All Items</key><true/>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1002</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Podcasts</string>
+			<key>Playlist ID</key><integer>2004</integer>
+			<key>Distinguished Kind</key><integer>10</integer>
+			<key>Podcasts</key><true/>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1004</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Recently Added</string>
+			<key>Playlist ID</key><integer>2005</integer>
+			<key>Smart Info</key><data>AQEAAwAAAAIAAAAZAAAAAAAAAAcAAAAA</data>
+			<key>Smart Criteria</key><data>U0xzdAABAAEAAAAA</data>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1006</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>My Top Rated</string>
+			<key>Playlist ID</key><integer>2006</integer>
+			<key>Smart Info</key><data>AQEAAwAAAAIAAAAZAAAAAAAAAAcAAAAA</data>
+			<key>Smart Criteria</key><data>U0xzdAABAAEAAAAA</data>
+		</dict>
+		<dict>
+			<key>Name</key><string>Trips</string>
+			<key>Playlist ID</key><integer>2007</integer>
+			<key>Folder</key><true/>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1001</integer></dict>
+				<dict><key>Track ID</key><integer>1003</integer></dict>
+				<dict><key>Track ID</key><integer>1004</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Road Trip</string>
+			<key>Description</key><string>For the long drive south</string>
+			<key>Playlist ID</key><integer>2008</integer>
+			<key>Parent Persistent ID</key><string>AAAAAAAAAAAAAAA7</string>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1003</integer></dict>
+				<dict><key>Track ID</key><integer>1001</integer></dict>
+				<dict><key>Track ID</key><integer>1004</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Seventies, more or less</string>
+			<key>Playlist ID</key><integer>2009</integer>
+			<key>Smart Info</key><data>AQEAAwAAAAIAAAAZAAAAAAAAAAcAAAAA</data>
+			<key>Smart Criteria</key><data>U0xzdAABAAEAAAAA</data>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1002</integer></dict>
+				<dict><key>Track ID</key><integer>1006</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Only talk</string>
+			<key>Playlist ID</key><integer>2010</integer>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1004</integer></dict>
+				<dict><key>Track ID</key><integer>1007</integer></dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Name</key><string>Nothing yet</string>
+			<key>Playlist ID</key><integer>2011</integer>
+		</dict>
+	</array>
+</dict>
+</plist>

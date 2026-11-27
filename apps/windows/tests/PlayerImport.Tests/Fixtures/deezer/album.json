@@ -1,0 +1,122 @@
+{
+ "id": 302127,
+ "title": "Discovery",
+ "upc": "724384960650",
+ "link": "https://www.deezer.com/album/302127",
+ "cover": "https://api.deezer.com/album/302127/image",
+ "genre_id": 106,
+ "label": "Daft Life Ltd./ADA France",
+ "nb_tracks": 3,
+ "duration": 866,
+ "fans": 346215,
+ "release_date": "2001-03-07",
+ "record_type": "album",
+ "available": true,
+ "tracklist": "https://api.deezer.com/album/302127/tracks",
+ "explicit_lyrics": false,
+ "contributors": [
+  {
+   "id": 27,
+   "name": "Daft Punk",
+   "link": "https://www.deezer.com/artist/27",
+   "type": "artist",
+   "role": "Main"
+  }
+ ],
+ "artist": {
+  "id": 27,
+  "name": "Daft Punk",
+  "picture": "https://api.deezer.com/artist/27/image",
+  "tracklist": "https://api.deezer.com/artist/27/top?limit=50",
+  "type": "artist"
+ },
+ "type": "album",
+ "tracks": {
+  "data": [
+   {
+    "id": 3135553,
+    "readable": true,
+    "title": "One More Time",
+    "title_short": "One More Time",
+    "title_version": "",
+    "link": "https://www.deezer.com/track/3135553",
+    "duration": 320,
+    "rank": 900000,
+    "explicit_lyrics": false,
+    "explicit_content_lyrics": 0,
+    "explicit_content_cover": 0,
+    "preview": "https://cdnt-preview.dzcdn.net/api/1/1/0/0/0/0/example.mp3",
+    "artist": {
+     "id": 27,
+     "name": "Daft Punk",
+     "tracklist": "https://api.deezer.com/artist/27/top?limit=50",
+     "type": "artist"
+    },
+    "album": {
+     "id": 302127,
+     "title": "Discovery",
+     "cover": "https://api.deezer.com/album/302127/image",
+     "tracklist": "https://api.deezer.com/album/302127/tracks",
+     "type": "album"
+    },
+    "type": "track"
+   },
+   {
+    "id": 3135554,
+    "readable": true,
+    "title": "Aerodynamic",
+    "title_short": "Aerodynamic",
+    "title_version": "",
+    "link": "https://www.deezer.com/track/3135554",
+    "duration": 212,
+    "rank": 900000,
+    "explicit_lyrics": false,
+    "explicit_content_lyrics": 0,
+    "explicit_content_cover": 0,
+    "preview": "https://cdnt-preview.dzcdn.net/api/1/1/0/0/0/0/example.mp3",
+    "artist": {
+     "id": 27,
+     "name": "Daft Punk",
+     "tracklist": "https://api.deezer.com/artist/27/top?limit=50",
+     "type": "artist"
+    },
+    "album": {
+     "id": 302127,
+     "title": "Discovery",
+     "cover": "https://api.deezer.com/album/302127/image",
+     "tracklist": "https://api.deezer.com/album/302127/tracks",
+     "type": "album"
+    },
+    "type": "track"
+   },
+   {
+    "id": 3135556,
+    "readable": true,
+    "title": "Harder, Better, Faster, Stronger",
+    "title_short": "Harder, Better, Faster, Stronger",
+    "title_version": "",
+    "link": "https://www.deezer.com/track/3135556",
+    "duration": 226,
+    "rank": 900000,
+    "explicit_lyrics": false,
+    "explicit_content_lyrics": 0,
+    "explicit_content_cover": 0,
+    "preview": "https://cdnt-preview.dzcdn.net/api/1/1/0/0/0/0/example.mp3",
+    "artist": {
+     "id": 27,
+     "name": "Daft Punk",
+     "tracklist": "https://api.deezer.com/artist/27/top?limit=50",
+     "type": "artist"
+    },
+    "album": {
+     "id": 302127,
+     "title": "Discovery",
+     "cover": "https://api.deezer.com/album/302127/image",
+     "tracklist": "https://api.deezer.com/album/302127/tracks",
+     "type": "album"
+    },
+    "type": "track"
+   }
+  ]
+ }
+}

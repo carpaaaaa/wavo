@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerImport.Tests</RootNamespace>
+    <!-- Le prove non passano il token di xUnit ai metodi: come nel Swift, non si fermano a metà. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerImport/PlayerImport.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- I file di prova, copiati da Packages/PlayerImport/Tests/PlayerImportTests/Fixtures accanto alle prove. -->
+    <None Remove="Fixtures/**" />
+    <Content Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

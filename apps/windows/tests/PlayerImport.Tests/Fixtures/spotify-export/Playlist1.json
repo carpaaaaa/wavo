@@ -1,0 +1,96 @@
+{
+  "playlists": [
+    {
+      "name": "Road trip",
+      "lastModifiedDate": "2024-05-11",
+      "description": "For the long drive south",
+      "numberOfFollowers": 0,
+      "collaborators": [],
+      "items": [
+        {
+          "track": {
+            "trackName": "Get Lucky (feat. Pharrell Williams & Nile Rodgers)",
+            "artistName": "Daft Punk",
+            "albumName": "Random Access Memories",
+            "trackUri": "spotify:track:69kOkLUCkxIZYexIgSG8rq"
+          },
+          "episode": null,
+          "audiobook": null,
+          "localTrack": null,
+          "addedDate": "2023-08-01"
+        },
+        {
+          "track": null,
+          "episode": {
+            "episodeName": "Episode 12",
+            "showName": "A Podcast About Music",
+            "episodeUri": "spotify:episode:512ojhOuo1ktJprKbVcKyQ"
+          },
+          "audiobook": null,
+          "localTrack": null,
+          "addedDate": "2023-08-02"
+        },
+        {
+          "track": {
+            "trackName": "Teardrop",
+            "artistName": "Massive Attack",
+            "albumName": "Mezzanine",
+            "trackUri": "spotify:track:67Hna13dNDkZvBpTXRIaOJ"
+          },
+          "episode": null,
+          "audiobook": null,
+          "localTrack": null,
+          "addedDate": "2023-08-03"
+        },
+        {
+          "track": null,
+          "episode": null,
+          "audiobook": null,
+          "localTrack": {
+            "uri": "spotify:local:Old+Band:Garage+Tapes:Demo+%2301:187"
+          },
+          "addedDate": "2023-08-04"
+        },
+        {
+          "track": {
+            "artistName": "Nobody",
+            "albumName": "Nothing",
+            "trackUri": "spotify:track:0000000000000000000000"
+          },
+          "episode": null,
+          "audiobook": null,
+          "localTrack": null,
+          "addedDate": "2023-08-05"
+        },
+        {
+          "track": {
+            "trackName": "Glory Box"
+          },
+          "episode": null,
+          "localTrack": null
+        }
+      ]
+    },
+    {
+      "name": "Empty one",
+      "lastModifiedDate": "2022-01-01",
+      "items": []
+    },
+    {
+      "lastModifiedDate": "2021-01-01",
+      "items": [
+        {
+          "track": {
+            "trackName": "Nude",
+            "artistName": "Radiohead",
+            "albumName": "In Rainbows",
+            "trackUri": "spotify:track:5k7VKj1Xwy5DjO4B0PdAOb"
+          },
+          "episode": null,
+          "localTrack": null,
+          "addedDate": "2021-01-01"
+        }
+      ]
+    }
+  ]
+}
