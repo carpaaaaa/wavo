@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerCloud</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PlayerModels/PlayerModels.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Le prove leggono anche i pezzi interni, come @testable in Swift. -->
+    <InternalsVisibleTo Include="PlayerCloud.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PlayerCloud.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerCloud/PlayerCloud.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Le risposte vere del server sono quelle delle prove Swift: si leggono da lì, una copia sola. -->
+    <None Include="../../../../Packages/PlayerCloud/Tests/PlayerCloudTests/Fixtures/*.json" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
