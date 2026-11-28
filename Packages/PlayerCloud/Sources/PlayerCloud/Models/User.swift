@@ -419,8 +419,8 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
     public var followers: Int?
     /// Quante persone segue; nullo come sopra.
     public var following: Int?
-    /// Cosa siamo l'uno per l'altro nel seguire (vuoto per i server di prima).
-    public var follow: FollowState
+    /// Cosa siamo l'uno per l'altro nel seguire; nullo per i server di prima, che non sanno cosa sia seguire.
+    public var follow: FollowState?
 
     public var id: String { profile.id }
 
@@ -440,7 +440,7 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         requestID = try c.decodeIfPresent(String.self, forKey: .requestID)
         followers = try c.decodeIfPresent(Int.self, forKey: .followers)
         following = try c.decodeIfPresent(Int.self, forKey: .following)
-        follow = try c.decodeIfPresent(FollowState.self, forKey: .follow) ?? FollowState()
+        follow = try c.decodeIfPresent(FollowState.self, forKey: .follow)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -452,7 +452,7 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         try c.encode(requestID, forKey: .requestID)
         try c.encode(followers, forKey: .followers)
         try c.encode(following, forKey: .following)
-        try c.encode(follow, forKey: .follow)
+        try c.encodeIfPresent(follow, forKey: .follow)
     }
 }
 

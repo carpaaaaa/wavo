@@ -64,7 +64,7 @@ struct PlayerApp: App {
 /// `SCATTO_VISTA`: `home`, `testo`, `suono`, `profilo`, `cerca`, `libreria`, `amici`, `classifica`, `impostazioni`,
 /// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `pannello:coda`, `pannello:jam`, `accesso`, `sceltaHandle`,
 /// e per i fogli (disegnati da soli, al centro) `foglio:modificaProfilo`, `foglio:importa`, `foglio:nuovaPlaylist`, `foglio:badge`,
-/// `foglio:badge:<handle>`,
+/// `foglio:badge:<handle>`, `foglio:seguaci`, `foglio:seguiti`,
 /// `foglio:playlist:<id>`; `genere:<id>:<nome>` la pagina di un genere. Per la Home: `PROVA_NUOVO=1` è chi comincia adesso
 /// (niente cronologia), `SCATTO_PAUSA=<secondi>` aspetta più a lungo la rete, e una misura alta (`SCATTO_MISURA=1280x2700`)
 /// la mostra tutta in un colpo solo.
@@ -94,6 +94,11 @@ enum Scatto {
                     Group {
                         if argomento == "modificaProfilo" { FoglioModificaProfilo() }
                         else if argomento == "importa" { FoglioImporta() }
+                        // le liste di chi mi segue e di chi seguo (src: Viste/VistaRete.swift)
+                        else if argomento == "seguaci" || argomento == "seguiti" {
+                            FoglioSeguaci(handle: modello.servizi.account.account?.handle ?? "carpa", nome: "carpa",
+                                          elenco: argomento == "seguaci" ? .seguaci : .seguiti, mio: true)
+                        }
                         else if argomento == "nuovaPlaylist" { FoglioPlaylist(id: nil) }
                         // la finestra dei badge: «badge» il mio profilo, «badge:<handle>» quello di un altro
                         else if argomento == "badge" || argomento.hasPrefix("badge:") {

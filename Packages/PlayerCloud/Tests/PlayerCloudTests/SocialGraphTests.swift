@@ -54,7 +54,7 @@ import PlayerModels
         #expect(user.following == 1)
         // Un server di prima non manda niente di tutto questo.
         let old = try decodeFixture("user_public", as: UserEnvelope.self).user
-        #expect(old.follow == FollowState())
+        #expect(old.follow == nil, "un server di prima non manda il campo")
         #expect(old.followers == nil)
         #expect(old.following == nil)
     }
@@ -158,9 +158,14 @@ import PlayerModels
         #expect(reactions.total == 2)
         #expect(reactions.ranked.map { $0.reaction } == [.love, .fire], "a pari merito, nell'ordine in cui si propongono")
         #expect(pulse.pulseSeconds == 120)
+        #expect(pulse.supportsSocial)
         // Senza il campo (server di prima, o niente in ascolto) è nullo.
         http.on("GET", "/v1/me/pulse", json: #"{"notifications":{"items":[],"next_cursor":null,"unread":0},"activity":{"items":[]},"reactions":null}"#)
-        #expect(try await makeClient(http, token: testToken).pulse().reactions == nil)
+        let quiet = try await makeClient(http, token: testToken).pulse()
+        #expect(quiet.reactions == nil)
+        #expect(quiet.supportsSocial, "il campo c'è anche se è nullo")
+        http.on("GET", "/v1/me/pulse", json: #"{"notifications":{"items":[],"next_cursor":null,"unread":0},"activity":{"items":[]}}"#)
+        #expect(try await makeClient(http, token: testToken).pulse().supportsSocial == false, "un server di prima non lo manda")
     }
 
     @Test func iSegniPiuDatiVannoPrima() {

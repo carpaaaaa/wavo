@@ -19,6 +19,8 @@ struct VistaRaccolta: View {
     @State private var filtro = ""
     @State private var trascino = Trascinamento()
     @State private var chiediElimina = false
+    /// I brani o il registro di chi ha lavorato alla playlist (solo per le playlist a più mani).
+    @State private var scheda: SchedaPlaylist = Prova.valore("PROVA_REGISTRO") != nil ? .attivita : .brani
     /// Per un album: se sta nella libreria.
     @State private var salvato = false
 
@@ -37,7 +39,12 @@ struct VistaRaccolta: View {
                         VStack(alignment: .leading, spacing: 0) {
                             intestazione(raccolta)
                             comandi(raccolta).padding(.top, 22)
-                            elenco(raccolta).padding(.top, 14)
+                            SelettoreRegistro(raccolta: raccolta, scheda: $scheda).padding(.top, 14)
+                            if scheda == .attivita, raccolta.haRegistro(io: app.servizi.account.account?.id) {
+                                RegistroPlaylist(id: id).padding(.top, 10)
+                            } else {
+                                elenco(raccolta).padding(.top, 14)
+                            }
                         }
                         .padding(.horizontal, Tema.margine)
                         .padding(.top, 14)

@@ -489,6 +489,57 @@ enum ProvaServer {
                         ["next_seconds": attesa ?? -1, "presence_seconds": battito, "friends_listening": app.amici.map(\.nome)])
         }
 
+        // 15a2. chi segue chi, le reazioni, le novità e il registro di una playlist, dai servizi di rete dell'app
+        do {
+            let rete = server.rete!
+            let handleC = "cara_\(sigla)"
+            var dati: [String: Any] = ["available_before": rete.disponibile]
+            // Ada segue Cara, Ben segue Ada; i profili letti portano i numeri e cosa siamo l'uno per l'altro
+            try await rete.segui(handleC)
+            _ = try await sociale.profilo(handle: handleC)
+            let cara = rete.rete(di: handleC)
+            try await clientB.follow(handle: handleA)
+            _ = try await sociale.profilo(handle: nil)
+            let miei = rete.rete(di: handleA)
+            dati["cara"] = ["followers": cara?.seguaci ?? -1, "i_follow": cara?.seguo ?? false] as [String: Any]
+            dati["mine"] = ["followers": miei?.seguaci ?? -1, "following": miei?.seguiti ?? -1] as [String: Any]
+            let seguaci = try await rete.persone(.seguaci, di: handleA, dopo: nil)
+            dati["my_followers"] = seguaci.voci.map { $0.persona.handle }
+
+            // il controllo periodico porta le novità e le reazioni; Ben suona il brano 6: Ada reagisce
+            _ = await server.controlloPeriodico()
+            let ben = try await sociale.profilo(handle: handleB)
+            let persona = Persona(id: ben.id, handle: handleB, nome: ben.nome)
+            let puo = rete.puoReagire(a: ben.id)
+            try await rete.reagisci(a: persona, brano: brani[6], con: .fire)
+            let riletta = try await sociale.amiciInAscolto()
+            _ = riletta
+            let miaReazione = rete.reazione(di: ben.id, brano: brani[6].key)
+            let pulseB = try await clientB.pulse()
+            dati["can_react"] = puo
+            dati["my_reaction"] = miaReazione?.rawValue ?? ""
+            dati["b_received"] = pulseB.reactions.map { ["track": $0.trackKey, "fire": $0.counts[.fire] ?? 0] as [String: Any] } ?? [:]
+            dati["news"] = rete.novita.map { "\($0.testo)" }
+
+            // il registro della playlist a più mani (Ben ci ha aggiunto un brano e Ada l'ha invitato)
+            let registro = try await rete.attivita(playlist: listaID, dopo: nil)
+            dati["activity"] = registro.voci.map { "\($0.frase)" }
+            await rete.segnaLette()
+            let ok = rete.disponibile && cara?.seguo == true && cara?.seguaci == 1 && miei?.seguaci == 1
+                && seguaci.voci.map(\.persona.handle) == [handleB] && puo && miaReazione == .fire
+                && pulseB.reactions?.trackKey == brani[6].key && pulseB.reactions?.counts[.fire] == 1
+                && rete.novita.contains { if case .segue = $0.tipo { return true } else { return false } }
+                && registro.voci.contains { $0.tipo == .entrato && $0.bersaglio?.handle == handleB }
+                && registro.voci.contains { $0.tipo == .aggiunto && $0.persona?.handle == handleB }
+                && rete.novitaDaLeggere == 0
+            // Ben smette e rimette la reazione: la notifica sparisce
+            try await rete.reagisci(a: persona, brano: brani[6], con: nil)
+            dati["removed_reaction"] = rete.reazione(di: ben.id, brano: brani[6].key) == nil
+            fatti.passo("social_graph", ok: ok, dati)
+        } catch {
+            fatti.passo("social_graph", ok: false, ["error": error.localizedDescription])
+        }
+
         // 15b. un cuore messo da un altro dispositivo: aprire la Libreria non deve toglierlo
         do {
             _ = try await server.client.saveToLibrary(brani[1])

@@ -7,6 +7,8 @@ public struct Pulse: Decodable, Sendable {
     public var activity: [ActivityEntry]
     /// Le reazioni arrivate al brano che sto ascoltando adesso; nullo se non ne condivido uno (o per i server di prima).
     public var reactions: ReceivedReactions?
+    /// Vero se il server manda il campo delle reazioni (anche vuoto): sa di follower e reazioni. Falso per i server di prima.
+    public var supportsSocial: Bool
     /// Ogni quanti secondi rifare questo controllo, con la finestra davanti.
     public var pulseSeconds: Int
     /// Ogni quanti secondi, mentre suona e non cambia niente, ripetere la presenza.
@@ -25,6 +27,7 @@ public struct Pulse: Decodable, Sendable {
         notifications = try c.decode(NotificationsPage.self, forKey: .notifications)
         activity = try c.decode(Items.self, forKey: .activity).items
         reactions = try c.decodeIfPresent(ReceivedReactions.self, forKey: .reactions)
+        supportsSocial = c.contains(.reactions)
         pulseSeconds = try c.decodeIfPresent(Int.self, forKey: .pulseSeconds) ?? 120
         presenceSeconds = try c.decodeIfPresent(Int.self, forKey: .presenceSeconds) ?? 300
     }

@@ -53,7 +53,9 @@ final class ServerSociale: ServizioSociale {
 
     /// Gli amici in ascolto da voci già arrivate (per esempio col controllo periodico, `Server.controlloPeriodico`).
     func amiciInAscolto(da voci: [ActivityEntry]) -> [AmicoInAscolto] {
-        voci.map { voce in
+        // la mia reazione a quello che suona (src: ServiziServerRete) arriva con la stessa risposta
+        server.rete.ricorda(attivita: voci)
+        return voci.map { voce in
             let p = Converti.persona(voce.user, .amico, client)
             return AmicoInAscolto(id: p.id, nome: p.nome, handle: p.handle, foto: p.foto, colore: p.colore, brano: voce.track, suona: voce.playing)
         }
@@ -129,6 +131,7 @@ final class ServerSociale: ServizioSociale {
         let client = self.client
         let me = try await alServer { try await client.me() }
         io = me.user
+        server.rete.ricorda(me: me)
         let handle = me.user.handle
         async let numeri = try? client.myStats()
         async let liste = try? Pagination.collect(maxItems: 30) { try await client.userPlaylists(handle: handle, cursor: $0) }
@@ -152,6 +155,7 @@ final class ServerSociale: ServizioSociale {
     private func altro(_ handle: String) async throws -> Profilo {
         let client = self.client
         let utente = try await alServer(handle: handle) { try await client.user(handle: handle) }
+        server.rete.ricorda(utente)
         async let numeri = try? client.userStats(handle: handle)
         async let liste = try? Pagination.collect(maxItems: 30) { try await client.userPlaylists(handle: handle, cursor: $0) }
         async let tavola = try? client.leaderboard(limit: 100)
@@ -170,6 +174,7 @@ final class ServerSociale: ServizioSociale {
         // le ore del mese non sono nei numeri pubblici: si leggono dalla classifica, se ci sta
         if let voce = await tavola?.entries.first(where: { $0.user.id == utente.id }) { profilo.oreStagione = voce.seconds / 3600 }
         let ascolti = utente.relation == .friend ? ((try? await client.friendsActivity()) ?? []) : []
+        server.rete.ricorda(attivita: ascolti)
         if let ascolto = ascolti.first(where: { $0.user.id == utente.id }) {
             profilo.ascolta = ascolto.track
             profilo.suona = ascolto.playing

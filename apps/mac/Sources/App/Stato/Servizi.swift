@@ -403,4 +403,6 @@ struct Servizi {
     var account: any ServizioAccount
     var jam: any ServizioJam
     var impostazioni: any ServizioImpostazioni
+    /// Chi segue chi, le reazioni ai brani, le novità e il registro delle playlist (`ServiziRete.swift`).
+    var rete: any ServizioRete = ProvaRete()
 }

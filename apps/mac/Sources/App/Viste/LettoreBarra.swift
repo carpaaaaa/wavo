@@ -77,6 +77,7 @@ struct LettoreBarra: View {
                     // il cuore della barra vale come quello delle righe: arriva anche alla libreria
                     if let brano = lettore.corrente { Scaffale.comune.alternaPreferito(brano, in: app) }
                 }
+                ReazioniRicevuteChip()
             } else {
                 Text("Nothing playing").carattere(13).foregroundStyle(Tema.inchiostro3)
             }

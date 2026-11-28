@@ -26,6 +26,7 @@ struct VistaAmici: View {
                     condivisione
                     aggiungi
                     if !richieste.isEmpty { daSbrigare }
+                    TesseraRete()
                 }
                 .frame(width: 300)
             }
@@ -238,6 +239,7 @@ struct RigaAmicoInAscolto: View {
                 .padding(.leading, 6)
                 .accessibilityLabel("Listen along to \(brano.title)")
                 .help("Listen along")
+                PulsanteReazione(amico: Persona(id: amico.id, handle: amico.handle, nome: amico.nome, foto: amico.foto, colore: amico.colore), brano: brano)
             }
         }
         .padding(.horizontal, 8)

@@ -56,6 +56,7 @@ final class Server {
     @ObservationIgnored private(set) var account: ServerAccount!
     @ObservationIgnored private(set) var sociale: ServerSociale!
     @ObservationIgnored private(set) var libreria: ServerLibreria!
+    @ObservationIgnored private(set) var rete: ServerRete!
     @ObservationIgnored weak var app: AppModel?
 
     /// Apre un indirizzo nel browser di sistema. Negli scatti lo si sostituisce: non si apre niente.
@@ -75,6 +76,7 @@ final class Server {
         account = ServerAccount(server: self)
         sociale = ServerSociale(server: self)
         libreria = ServerLibreria(server: self)
+        rete = ServerRete(server: self)
         // un compito solo che passa gli ascolti al reporter, uno dopo l'altro e nell'ordine in cui arrivano
         let (flusso, entrata) = AsyncStream.makeStream(of: Ascolto.self, bufferingPolicy: .bufferingNewest(64))
         self.entrata = entrata
@@ -132,6 +134,7 @@ final class Server {
         app.servizi.account = account
         app.servizi.sociale = sociale
         app.servizi.libreria = libreria
+        app.servizi.rete = rete
         app.servizi.jam = JamVera(client: client, lettore: app.lettore)
     }
 
@@ -176,6 +179,7 @@ final class Server {
         app.servizi.account = ProvaAccount()
         app.servizi.sociale = ProvaSociale()
         app.servizi.libreria = ProvaLibreria()
+        app.servizi.rete = ProvaRete()
         app.servizi.jam = ProvaJam()
         invitoJam = nil
         await Dimostrazione.carica(in: app)
@@ -218,6 +222,7 @@ final class Server {
         account.codiceDiProva = nil
         sociale.dimentica()
         libreria.dimentica()
+        rete.dimentica()
         discordInCorso = nil
         giroAmici?.cancel()
         giroAmici = nil
@@ -283,6 +288,8 @@ final class Server {
         ultimoControllo = Date()
         guard let pulse = try? await client.pulse() else { return nil }
         leggiInviti(pulse.notifications)
+        // follower e reazioni viaggiano nello stesso controllo: nessuna richiesta in più
+        rete.leggi(pulse)
         app?.amici = sociale.amiciInAscolto(da: pulse.activity)
         await reporter.setHeartbeat(Double(pulse.presenceSeconds))
         return Double(pulse.pulseSeconds)

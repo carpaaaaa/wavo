@@ -398,6 +398,7 @@ struct SchedaProfilo<Azioni: View>: View {
                     NomeProfilo(testo: profilo.nome, effetto: profilo.effettoNome, carattere: profilo.carattereNome, tinta: tinta)
                         .frame(maxWidth: larghezza - 40)
                     chiSono
+                    RigaSeguaci(profilo: profilo).padding(.top, 4)
                 }
                 // sul mio profilo quello che ascolto lo dice già il lettore
                 if profilo.amicizia != .io, let brano = profilo.ascolta { inAscolto(brano, tinta) }
@@ -466,15 +467,20 @@ struct SchedaProfilo<Azioni: View>: View {
 
     /// Quello che sta ascoltando un amico: una riga sola sotto il nome.
     private func inAscolto(_ brano: Track, _ tinta: TintaProfilo) -> some View {
-        HStack(spacing: 7) {
-            Barre(attive: profilo.suona && !spenti, colore: tinta.nome)
-            Text(brano.title).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro)
-            Text(brano.artistLine).carattere(12).foregroundStyle(Tema.inchiostro2)
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Barre(attive: profilo.suona && !spenti, colore: tinta.nome)
+                Text(brano.title).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro)
+                Text(brano.artistLine).carattere(12).foregroundStyle(Tema.inchiostro2)
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Listening to \(brano.title), \(brano.artistLine)")
+            // reagire a quello che suona, come dalla riga dell'amico (src: Design/Reazioni.swift)
+            PulsanteReazione(amico: Persona(id: profilo.id, handle: profilo.handle, nome: profilo.nome, foto: profilo.foto),
+                             brano: brano, lato: 26, riservaPosto: false)
         }
-        .lineLimit(1)
-        .frame(maxWidth: larghezza - 60)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Listening to \(brano.title), \(brano.artistLine)")
+        .frame(maxWidth: larghezza - 40)
     }
 
     /// Le canzoni del profilo, fino a 3, in una tessera sola con un filo fra una e l'altra.
