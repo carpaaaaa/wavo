@@ -21,11 +21,13 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
     privacy: {
       share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
       leaderboard: true, show_views: true, show_discord: false,
+      follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends',
     },
   });
   assert.deepEqual(me.body.counts, {
     friends: 0, friend_requests: 0, playlists: 0, unread_notifications: 0, media_bytes: 0, media_allowance_bytes: 64 * 1024 * 1024,
     views_today: 0,
+    followers: 0, following: 0,
   });
   assert.equal(me.body.handle_changes_left, 2);
 });
@@ -140,7 +142,7 @@ test('privacy: si scrive, si rilegge, e una sessione privata finita torna null',
   const anna = await w.account('riservata');
   const until = Date.now() + 3_600_000;
   const res = await patch(anna, { privacy: { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false } });
-  const rest = { leaderboard: true, show_views: true, show_discord: false };
+  const rest = { leaderboard: true, show_views: true, show_discord: false, follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends' };
   assert.deepEqual(res.body.user.privacy, { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false, ...rest });
   // Un'impostazione sola non tocca le altre.
   const one = await patch(anna, { privacy: { discoverable: true } });
@@ -160,7 +162,7 @@ test('il profilo visto da un altro: solo la parte pubblica, col rapporto fra i d
     'accent', 'anthem', 'anthems', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'card', 'created_at', 'discord',
     'display_name', 'featured_badges', 'handle', 'id', 'links', 'location', 'name_effect', 'pronouns', 'relation', 'request_id', 'showcase',
     'status', 'theme', 'views',
-  ]);
+  ].concat(['follow', 'followers', 'following']).sort());
   assert.equal(seen.body.user.display_name, 'Anna Pubblica');
   assert.equal(seen.body.user.relation, 'none');
   assert.ok(!JSON.stringify(seen.body).includes('@example.com'), 'l’email non esce');

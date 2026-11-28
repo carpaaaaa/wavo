@@ -15,6 +15,7 @@ import { playlistJson, PLAYLIST_COLUMNS } from './playlists.js';
 import { MAX_SNAPSHOT_BYTES, checkSnapshot } from './tracks.js';
 import { loadBadges, checkFeatured, profileExtras } from './badges.js';
 import { dayOf } from './clock.js';
+import { followView, socialCounts, socialPrivacy } from './follows.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -49,6 +50,7 @@ async function counts(c) {
     media_bytes: n(media),
     media_allowance_bytes: MEDIA_ALLOWANCE_BYTES,
     views_today: n(views),
+    ...socialCounts(c.me),
   };
 }
 
@@ -173,6 +175,8 @@ function checkPrivacy(raw, now) {
   for (const name of ['discoverable', 'show_playlists', 'leaderboard', 'show_views', 'show_discord']) {
     if (name in raw) out[name] = checkBool(raw[name], name) ? 1 : 0;
   }
+  // Chi può seguirmi, se i numeri si vedono, chi può reagire a quello che ascolto (src/follows.js).
+  Object.assign(out, socialPrivacy(raw));
   return out;
 }
 
@@ -304,6 +308,8 @@ export async function visibleUser(c, rawHandle) {
          (SELECT 1 FROM friends f WHERE f.user_id = ?2 AND f.friend_id = u.id) AS is_friend,
          (SELECT r.id FROM friend_requests r WHERE r.from_id = ?2 AND r.to_id = u.id) AS sent_id,
          (SELECT r.id FROM friend_requests r WHERE r.from_id = u.id AND r.to_id = ?2) AS received_id,
+         (SELECT 1 FROM follows fo WHERE fo.follower_id = ?2 AND fo.followee_id = u.id) AS i_follow,
+         (SELECT 1 FROM follows fo WHERE fo.follower_id = u.id AND fo.followee_id = ?2) AS follows_me,
          ${blockedSql('?2', 'u.id')} AS blocked
        FROM users u WHERE u.handle = ?1 AND u.email_verified = 1`,
     )
@@ -330,7 +336,7 @@ export async function getUser(c, rawHandle) {
   if (!u) notFound('No one has this handle.');
   if (u.id !== c.me.id) await countView(c, u);
   const extras = await profileExtras(c.db, u, c.now);
-  const view = (relation, requestId = null) => json({ user: publicUser(u, c.now, relation, requestId, extras) });
+  const view = (relation, requestId = null) => json({ user: { ...publicUser(u, c.now, relation, requestId, extras), ...followView(u, c.me.id) } });
   if (u.id === c.me.id) return view('self');
   if (u.is_friend) return view('friend');
   if (u.sent_id) return view('request_sent', u.sent_id);

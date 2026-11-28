@@ -115,6 +115,9 @@ export function privateUser(u, now, extras = null) {
       leaderboard: Boolean(u.leaderboard ?? 1),
       show_views: Boolean(u.show_views ?? 1),
       show_discord: Boolean(u.show_discord ?? 0),
+      follow_policy: u.follow_policy ?? 'everyone',
+      show_follow_counts: Boolean(u.show_follow_counts ?? 1),
+      song_reactions: u.song_reactions ?? 'friends',
     },
   };
 }

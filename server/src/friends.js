@@ -5,6 +5,7 @@ import { fail, json, noContent, notFound, readJson, checkUuid } from './http.js'
 import { normalizeHandle, HANDLE_RE } from './handles.js';
 import { compactUser, compactFrom, U_COLUMNS, blockedBetween, areFriends } from './users.js';
 import { notify, unnotify } from './notifications.js';
+import { blockStatements } from './follows.js';
 
 export const MAX_FRIENDS = 1000;
 const MAX_PENDING = 200;
@@ -187,6 +188,8 @@ export async function addBlock(c) {
     c.db
       .prepare('UPDATE playlists SET followers = (SELECT count(*) FROM playlist_follows pf WHERE pf.playlist_id = playlists.id) WHERE owner_id IN (?1, ?2)')
       .bind(me, other),
+    // E chi seguiva chi, con i numeri, e le reazioni fra i due (src/follows.js).
+    ...blockStatements(c.db, me, other),
   ]);
   return noContent();
 }

@@ -25,6 +25,9 @@ import * as google from './google.js';
 import * as pages from './pages.js';
 import { useMediaBase } from './users.js';
 import * as support from './support.js';
+import * as follows from './follows.js';
+import * as reactions from './reactions.js';
+import * as playlistActivity from './playlist-activity.js';
 
 export { JamRoom } from './room.js';
 
@@ -156,6 +159,8 @@ async function routeAuthed(c, parts, method) {
     if (n === 3 && b === 'presence') return by({ PUT: () => presence.putPresence(c), DELETE: () => presence.deletePresence(c) });
     if (n === 3 && b === 'pulse') return only(method, 'GET', () => presence.pulse(c));
     if (n === 3 && b === 'stats') return only(method, 'GET', () => stats.getMyStats(c));
+    // Toglie uno dai miei follower (src/follows.js).
+    if (n === 4 && b === 'followers') return only(method, 'DELETE', () => follows.removeFollower(c, x));
     notFound();
   }
 
@@ -169,6 +174,11 @@ async function routeAuthed(c, parts, method) {
     if (n === 3) return only(method, 'GET', () => profile.getUser(c, b));
     if (n === 4 && x === 'playlists') return only(method, 'GET', () => profile.getUserPlaylists(c, b));
     if (n === 4 && x === 'stats') return only(method, 'GET', async () => stats.getUserStats(c, await profile.visibleUser(c, b)));
+    // Seguire, chi segue e chi è seguito (src/follows.js); le reazioni al brano che ascolta (src/reactions.js).
+    if (n === 4 && x === 'follow') return by({ PUT: () => follows.follow(c, b), DELETE: () => follows.unfollow(c, b) });
+    if (n === 4 && x === 'followers') return only(method, 'GET', () => follows.listFollowers(c, b));
+    if (n === 4 && x === 'following') return only(method, 'GET', () => follows.listFollowing(c, b));
+    if (n === 5 && x === 'reactions') return by({ PUT: () => reactions.putReaction(c, b, y), DELETE: () => reactions.deleteReaction(c, b, y) });
     notFound();
   }
 
@@ -219,6 +229,7 @@ async function routeAuthed(c, parts, method) {
     }
     if (n === 4 && x === 'follow') return by({ PUT: () => playlists.followPlaylist(c, b), DELETE: () => playlists.unfollowPlaylist(c, b) });
     if (n === 4 && x === 'copy') return only(method, 'POST', () => playlists.copyPlaylist(c, b));
+    if (n === 4 && x === 'activity') return only(method, 'GET', () => playlistActivity.listActivity(c, b));
     notFound();
   }
 

@@ -9,6 +9,7 @@ import { seasonOf, dayOf } from './clock.js';
 import { closePastSeasons } from './seasons.js';
 import { PRESENCE_KEEP_MS } from './presence.js';
 import { TOMBSTONE_KEEP_MS } from './library.js';
+import { REACTION_CLEANUP, reactionCutoff } from './reactions.js';
 
 // Quanto restano le notifiche e gli account mai verificati.
 const NOTIFICATIONS_KEEP_MS = 90 * DAY_MS;
@@ -51,6 +52,8 @@ export async function cleanUp(db, now) {
     ['DELETE FROM presence WHERE updated_at < ?1', now - PRESENCE_KEEP_MS],
     ['DELETE FROM library WHERE removed = 1 AND updated_at < ?1', now - TOMBSTONE_KEEP_MS],
     ['DELETE FROM notifications WHERE created_at < ?1', now - NOTIFICATIONS_KEEP_MS],
+    // Le reazioni ai brani vivono 24 ore (src/reactions.js).
+    [REACTION_CLEANUP, reactionCutoff(now)],
     ['DELETE FROM auth_tickets WHERE expires_at <= ?1', now],
     // Le visite ai profili servono solo a non contare due volte lo stesso giorno: quelle dei giorni passati vanno via.
     ['DELETE FROM profile_views WHERE day < ?1', dayOf(now)],

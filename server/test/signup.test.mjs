@@ -46,6 +46,7 @@ test('registrazione, codice per email, verifica, sessione', async () => {
   assert.deepEqual(done.body.user.privacy, {
     share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
     leaderboard: true, show_views: true, show_discord: false,
+    follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends',
   });
   assert.ok(!('password_hash' in done.body.user));
 

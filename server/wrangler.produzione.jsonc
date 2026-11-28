@@ -75,6 +75,14 @@
         "limit": 30,
         "period": 60
       }
+    },
+    {
+      "name": "RL_SOCIAL",
+      "namespace_id": "6005",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ],
   "vars": {

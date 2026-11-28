@@ -24,7 +24,7 @@ test('un amico vede cosa ascolto, col brano com’era e il contesto', async () =
   assert.deepEqual(res.body, { shared: true, presence_seconds: 30 });
 
   const [entry] = await activity(bruno);
-  assert.deepEqual(Object.keys(entry).sort(), ['context', 'playing', 'position_ms', 'track', 'updated_at', 'user']);
+  assert.deepEqual(Object.keys(entry).sort(), ['can_react', 'context', 'my_reaction', 'playing', 'position_ms', 'track', 'updated_at', 'user']);
   assert.deepEqual(entry.user, { id: anna.id, handle: 'anna', display_name: 'Anna', avatar: null, accent: null });
   assert.deepEqual(entry.track, track(7), 'l’istantanea torna uguale');
   assert.equal(entry.playing, true);
