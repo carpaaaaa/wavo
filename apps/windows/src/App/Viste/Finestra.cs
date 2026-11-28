@@ -30,6 +30,11 @@ public sealed class Finestra : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Opened += (_, _) => StaNelloSchermo();
         ExtendClientAreaToDecorationsHint = true;
+        // della barra del titolo disegnata restano solo i tre pulsanti di Windows: niente titolo scritto in alto a
+        // sinistra né tasto dello schermo intero (sul Mac non ci sono; visti nella prova dell'app vera su Windows)
+        Avalonia.Controls.Chrome.WindowDrawnDecorations.SetTitleBarDecorations(this,
+            Avalonia.Controls.Chrome.TitleBarDecorations.MinimizeButton | Avalonia.Controls.Chrome.TitleBarDecorations.MaximizeButton |
+            Avalonia.Controls.Chrome.TitleBarDecorations.CloseButton);
         FontFamily = Tema.Jakarta;
         this.Colore(BackgroundProperty, "Fondo");
         Content = new Ingresso(modello);
