@@ -486,6 +486,34 @@ enum ProvaServer {
                 let mio = try await sociale.profilo(handle: nil)
                 controlla("my_note_and_status", mio.vivo.nota?.testo == "slow records only today" && mio.vivo.stato?.testo == "coffee and headphones"
                           && mio.vivo.stato?.scade != nil, mio.vivo)
+                // salvare il resto del profilo (come il foglio) non rimette a correre né la nota né lo stato; cambiare la nota sì
+                let prima = try await sociale.profilo(handle: nil)
+                try? await Task.sleep(for: .seconds(1.2))
+                var modifica = ModificaProfilo(nome: prima.nome, handle: prima.handle, bio: prima.bio, accento: prima.tinta,
+                                               sfumatura: prima.tinteScheda, verso: prima.verso, badgeInVista: prima.badge)
+                modifica.pronomi = prima.pronomi
+                modifica.luogo = prima.luogo
+                modifica.schedaOpacita = prima.schedaOpacita
+                modifica.schedaSfocatura = prima.schedaSfocatura
+                modifica.effettoNome = prima.effettoNome
+                modifica.carattereNome = prima.carattereNome
+                modifica.anello = prima.anello
+                modifica.inni = prima.inni
+                modifica.vetrina = prima.vetrina
+                modifica.legami = prima.legami
+                _ = try await sociale.salva(modifica)
+                let nessunCambio = try await ModificaVivo.salva(da: prima.vivo, a: prima.vivo, servizio: sociale)
+                let dopoIlSalvataggio = try await sociale.profilo(handle: nil)
+                controlla("profile_save_keeps_expiries", !nessunCambio && dopoIlSalvataggio.vivo.nota?.scade == prima.vivo.nota?.scade
+                          && dopoIlSalvataggio.vivo.stato?.scade == prima.vivo.stato?.scade && prima.vivo.nota?.scade != nil,
+                          [prima.vivo.nota?.scade as Any, dopoIlSalvataggio.vivo.nota?.scade as Any])
+                var cambiata = prima.vivo
+                cambiata.nota = NotaVeloce(testo: "a different note", scade: nil)
+                let scritta = try await ModificaVivo.salva(da: prima.vivo, a: cambiata, servizio: sociale)
+                let ultima = try await sociale.profilo(handle: nil)
+                controlla("changed_note_restarts_24h", scritta && ultima.vivo.nota?.testo == "a different note"
+                          && (ultima.vivo.nota?.scade ?? .distantPast) > (prima.vivo.nota?.scade ?? .distantFuture)
+                          && ultima.vivo.stato?.scade == prima.vivo.stato?.scade)
                 let ben = try await sociale.profilo(handle: handleB)
                 controlla("friend_profile_live", ben.vivo.nota?.testo == "new B-sides every Friday" && ben.vivo.stato?.emoji == "🎸"
                           && ben.vivo.ascolto?.brano.key == brani[6].key && ben.vivo.stanza == nil, ben.vivo)

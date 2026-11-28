@@ -76,7 +76,8 @@ final class JamVera: ServizioJam {
     }
 
     /// «Listen with me»: una sequenza sola e aspettata, perché ogni passo vuole che il precedente sia arrivato alla stanza.
-    /// La stanza è la mia (la apro, o uso quella che ospito già); un'altra stanza in cui sono solo ospite non si tocca.
+    /// La stanza è la mia (la apro, o uso quella che ospito già), oppure una in cui posso comandare. Se sono ospite e non
+    /// posso comandare non si cambia la musica di un altro: lo dice.
     /// Il brano entra subito dopo quello in corso, parte da zero e si porta dov'è arrivata l'altra persona; poi parte
     /// l'invito. Lei entra solo quando lo accetta: qui non si dice mai che c'è già.
     func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws {

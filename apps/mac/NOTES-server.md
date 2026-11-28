@@ -143,4 +143,4 @@ Now playing card, written status with emoji, quick note. Server part: `server/sr
 - Listen with me (`JamVera.ascolta`): opens my room (or reuses the one I host), queues the friend's track right after the
   current one, skips to it, seeks to the friend's estimated position, invites the friend. The friend joins only by accepting.
   If I am a guest in a room I cannot control, it says so instead of changing someone else's music.
-- Proof against a local server: `ProvaServer` step `live_profile` (13e), 19 checks.
+- Proof against a local server: `ProvaServer` step `live_profile` (13e), 18 checks.

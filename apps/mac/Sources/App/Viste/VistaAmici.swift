@@ -19,7 +19,7 @@ struct VistaAmici: View {
         ScrollView {
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 26) {
-                    StrisciaNote(amici: amici)
+                    StrisciaNote(amici: amici).zIndex(1)
                     if !inAscolto.isEmpty { ascolto }
                     tutti
                 }

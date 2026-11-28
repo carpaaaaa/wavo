@@ -32,6 +32,16 @@ struct StrisciaNote: View {
                 }
                 .scrollIndicators(.never)
             }
+            // solo nelle prove: `PROVA_VIVO_APERTO=nota` disegna il riquadro per scrivere la nota sotto la fila (il vero è una
+            // finestra a parte, che gli scatti fuori schermo non prendono)
+            .overlay(alignment: .topLeading) {
+                if Prova.valore("PROVA_VIVO_APERTO") == "nota" {
+                    NotaRapida(attuale: mia?.testo ?? "") {}
+                        .background(Tema.fondo, in: .rect(cornerRadius: 14, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tema.filo) }
+                        .offset(x: 10, y: 196)
+                }
+            }
         }
     }
 

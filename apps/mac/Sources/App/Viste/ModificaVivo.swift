@@ -20,6 +20,17 @@ struct ModificaVivo: View {
             stato
             nota
         }
+        // solo nelle prove: `PROVA_VIVO_APERTO=emoji` disegna la griglia delle emoji sotto il tasto, perché il riquadro vero è una
+        // finestra a parte e gli scatti fuori schermo non la prendono
+        .overlay(alignment: .topLeading) {
+            if Prova.valore("PROVA_VIVO_APERTO") == "emoji" {
+                GrigliaEmoji(scelta: vivo.stato?.emoji ?? "") { _ in }
+                    .fixedSize()
+                    .background(Tema.fondo, in: .rect(cornerRadius: 14, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tema.filo) }
+                    .offset(y: 96)
+            }
+        }
     }
 
     /// Un titolo di sezione con, sotto, una riga che dice dove si vede.
