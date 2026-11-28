@@ -56,6 +56,11 @@ public enum Taste {
 
     /// I generi che contano di più: ogni voce porta il peso del brano da cui viene e i generi del suo album.
     public static func topGenres(_ items: [(weight: Double, genres: [Genre])], limit: Int = 4) -> [Genre] {
+        weightedGenres(items, limit: limit).map(\.genre)
+    }
+
+    /// Come `topGenres`, ma col peso che ogni genere ha raccolto: serve a pubblicare e confrontare i gusti.
+    public static func weightedGenres(_ items: [(weight: Double, genres: [Genre])], limit: Int = 4) -> [(genre: Genre, weight: Double)] {
         var table: [Int: (genre: Genre, weight: Double)] = [:]
         for item in items {
             for genre in item.genres where genre.id > 0 {
@@ -65,6 +70,6 @@ public enum Taste {
         return table.values
             .sorted { $0.weight != $1.weight ? $0.weight > $1.weight : $0.genre.id < $1.genre.id }
             .prefix(limit)
-            .map(\.genre)
+            .map { (genre: $0.genre, weight: $0.weight) }
     }
 }

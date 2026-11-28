@@ -17,10 +17,10 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
     id: anna.id, handle: 'anna', display_name: 'Anna', bio: '', pronouns: '', location: '', accent: null, banner_color: null,
     avatar: null, banner: null, background: null, theme: null, card: null, name_effect: 'none', avatar_ring: null,
     status: null, showcase: [], anthem: null, anthems: [], links: [], badges: [], featured_badges: [], created_at: me.body.user.created_at,
-    views: 0, discord: null, email: anna.email, email_verified: true, has_password: true, google: false, needs_handle_review: false, language: 'en',
+    views: 0, discord: null, email: anna.email, email_verified: true, has_password: true, google: false, taste: null, needs_handle_review: false, language: 'en',
     privacy: {
       share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
-      leaderboard: true, show_views: true, show_discord: false,
+      leaderboard: true, show_views: true, show_discord: false, share_taste: false,
     },
   });
   assert.deepEqual(me.body.counts, {
@@ -140,7 +140,7 @@ test('privacy: si scrive, si rilegge, e una sessione privata finita torna null',
   const anna = await w.account('riservata');
   const until = Date.now() + 3_600_000;
   const res = await patch(anna, { privacy: { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false } });
-  const rest = { leaderboard: true, show_views: true, show_discord: false };
+  const rest = { leaderboard: true, show_views: true, show_discord: false, share_taste: false };
   assert.deepEqual(res.body.user.privacy, { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false, ...rest });
   // Un'impostazione sola non tocca le altre.
   const one = await patch(anna, { privacy: { discoverable: true } });
@@ -159,7 +159,7 @@ test('il profilo visto da un altro: solo la parte pubblica, col rapporto fra i d
   assert.deepEqual(Object.keys(seen.body.user).sort(), [
     'accent', 'anthem', 'anthems', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'card', 'created_at', 'discord',
     'display_name', 'featured_badges', 'handle', 'id', 'links', 'location', 'name_effect', 'pronouns', 'relation', 'request_id', 'showcase',
-    'status', 'theme', 'views',
+    'status', 'taste', 'theme', 'views',
   ]);
   assert.equal(seen.body.user.display_name, 'Anna Pubblica');
   assert.equal(seen.body.user.relation, 'none');

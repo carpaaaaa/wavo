@@ -100,6 +100,8 @@ struct RichiestaAmicizia: Identifiable, Hashable {
 /// Le scelte su cosa far vedere agli altri.
 struct Riservatezza: Hashable {
     var condividiAscolto = true
+    /// «Share my taste»: gli amici vedono quanto i gusti combaciano. Spenta di base.
+    var condividiGusti = false
     var sessionePrivata = false
     var inClassifica = true
     /// Il numero di visite sul mio profilo lo vedono anche gli altri.
@@ -440,4 +442,5 @@ struct Servizi {
     var account: any ServizioAccount
     var jam: any ServizioJam
     var impostazioni: any ServizioImpostazioni
+    var gusti: any ServizioGusti = ProvaGusti()
 }

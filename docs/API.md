@@ -173,6 +173,30 @@ Privacy settings (all in `PATCH /v1/me` under `privacy`)
   shows no public listening numbers. Its own stats still work.
 - `show_views` (default true): when false the view counter is hidden from others.
 - `show_discord` (default false): when true the public profile shows the Discord username.
+- `share_taste` (default false): when true the person's taste summary (see Shared taste) is visible to their friends.
+  Turning it off deletes the stored summary.
+
+Shared taste (optional, off by default)
+
+A small summary of what the person listens to, so two friends can see how compatible their taste is. The client computes
+it locally from its own listening history and publishes it; the server only validates, stores and shows it. The
+comparison itself (the compatibility percentage) is done by each client with the two summaries in hand.
+
+- Set it with `PATCH /v1/me`: `taste` is `{ top_artists, top_genres }` or `null` to delete it. `privacy.share_taste` must
+  be true after the request (it can be turned on in the same request), otherwise `400 taste_not_shared`. Like every
+  `PATCH`, all or nothing.
+- `top_artists`: at most 20, `top_genres`: at most 8. Each entry is `{ name, weight }` and nothing else: `name` is 1 to 80
+  characters (genres 1 to 40, no control characters), `weight` a number above 0 and at most 1 (clients scale so the first
+  one is 1). No name twice (compared ignoring case and accents). The server rounds weights to 3 decimals and orders the
+  list from the heaviest. The whole summary is at most 4 KB of JSON. Anything else is `400 invalid_taste`.
+- Two empty lists store nothing (`taste` stays `null`). `updated_at` is set by the server (milliseconds); a client may
+  send one back but it is ignored.
+- Who sees it: the person always sees their own (`taste` in `GET /v1/me`). **Friends** see it in `GET /v1/users/:handle`
+  while `share_taste` is on. Everyone else gets `taste: null`, as does anyone when it is off or never published. Blocked
+  pairs get `404` as for any profile. Ending a friendship hides it at once.
+- Turning `share_taste` off clears `taste` in the same request, and turning it on again starts empty.
+- Clients publish it at most once a day, and only while the setting is on: no periodic polling is needed. There is no
+  server-side limit on how often, beyond the normal per-account one.
 
 Images
 
@@ -205,6 +229,7 @@ Friendship is mutual: one asks, the other accepts.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/v1/friends` | `{ friends, incoming, outgoing }` |
+| GET | `/v1/friends/taste` | `{ items: [{ user_id, taste }], next_cursor }`: the shared taste of every friend who published one, paginated (`limit` 1 to 100, default 50), ordered by `user_id`. One call for the whole friends list |
 | POST | `/v1/friends/requests` | `{ handle }` → `201 { status: "pending", request }`. Asking someone who already asked you accepts at once: `200 { status: "friends", friend }`. Asking twice returns the same request |
 | POST | `/v1/friends/requests/:id/accept` | `200 { friend }` |
 | POST | `/v1/friends/requests/:id/decline` | `204` |
@@ -546,6 +571,7 @@ Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badg
   "email": "ada@example.com",
   "email_verified": true,
   "has_password": true,
+  "taste": null,
   "needs_handle_review": false,
   "language": "en",
   "privacy": {
@@ -556,10 +582,13 @@ Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badg
     "show_playlists": true,
     "leaderboard": true,
     "show_views": true,
-    "show_discord": false
+    "show_discord": false,
+    "share_taste": false
   }
 }
 ```
+
+`taste` is the person's own shared taste (see Shared taste), or null.
 
 `discord` is `{ "username": "..." }` when Discord is connected. `email` is null for an account created through
 Discord without a verified email.
@@ -581,13 +610,19 @@ Discord without a verified email.
 {
   "views": 1,
   "discord": null,
+  "taste": {
+    "top_artists": [{ "name": "Daft Punk", "weight": 1 }, { "name": "Justice", "weight": 0.6 }],
+    "top_genres": [{ "name": "Electro", "weight": 1 }],
+    "updated_at": 1795769010447
+  },
   "relation": "friend",
   "request_id": null
 }
 ```
 
 `relation` is `self`, `friend`, `request_sent`, `request_received` or `none`. `request_id` is set for the two
-request relations. `views` is null when hidden, `discord` is null unless `show_discord` is on. The public view has
+request relations. `views` is null when hidden, `discord` is null unless `show_discord` is on, `taste` is null unless
+the viewer is the person or a friend of someone who shares it. The public view has
 no `email`, `language`, `privacy`, `has_password` or `needs_handle_review`.
 
 `friend` (in `friends`): a compact user plus `since`

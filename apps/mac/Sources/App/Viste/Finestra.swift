@@ -100,6 +100,7 @@ struct Finestra: View {
         case .album(let id): VistaRaccolta(tipo: .album, id: id).id(id)
         case .artista(let id): VistaArtista(id: id).id(id)
         case .persona(let handle): VistaPersona(handle: handle).id(handle)
+        case .annoInMusica: VistaAnnoInMusica()
         case .genere(let genere): VistaGenere(genere: genere).id(genere.id)
         }
     }

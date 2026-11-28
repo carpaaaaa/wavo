@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS users (
   leaderboard     INTEGER NOT NULL DEFAULT 1,    -- 0: mai in classifica e nessun badge di stagione
   show_views      INTEGER NOT NULL DEFAULT 1,    -- 0: il numero di visite al profilo lo vede solo chi lo possiede
   show_discord    INTEGER NOT NULL DEFAULT 0,    -- 1: il nome utente Discord si vede nel profilo pubblico
+  share_taste     INTEGER NOT NULL DEFAULT 0,    -- 1: la sintesi dei gusti (taste) si vede agli amici (src/taste.js)
+  taste           TEXT,                          -- JSON { top_artists, top_genres, updated_at }; null se non condivisa
   views           INTEGER NOT NULL DEFAULT 0,    -- visite al profilo: una per visitatore al giorno
   theme           TEXT,                          -- JSON { colors: [#RRGGBB, ...], angle }: la sfumatura dietro al profilo
   featured_badges TEXT NOT NULL DEFAULT '[]',    -- JSON, fino a 6 { id, season? } da mostrare per primi

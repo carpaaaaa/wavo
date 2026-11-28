@@ -54,6 +54,8 @@ final class Cronologia {
 
     /// Cambia chi ascolta: si legge la cronologia di quell'account (o quella «locale», senza account).
     func usa(account id: String?) {
+        // la cronologia di prova (`riempi`) non si sostituisce con quella di un file: resta com'è
+        guard chiave != "prova" else { return }
         let nuova = id.map { "account-" + $0.filter { $0.isLetter || $0.isNumber || $0 == "-" } } ?? "locale"
         guard nuova != chiave else { return }
         // quello che aspettava di essere scritto va nel file di chi c'era, non in quello di chi arriva

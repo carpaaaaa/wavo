@@ -62,7 +62,8 @@ struct PlayerApp: App {
 /// Disegna la finestra fuori dallo schermo e la salva. Variabili: `SCATTO` (dove salvare), `SCATTO_TEMA`
 /// (`chiaro`, `scuro`), `SCATTO_MISURA` (`1280x800`), `SCATTO_RICERCA` (il testo nel campo di ricerca) e
 /// `SCATTO_VISTA`: `home`, `testo`, `suono`, `profilo`, `cerca`, `libreria`, `amici`, `classifica`, `impostazioni`,
-/// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `pannello:coda`, `pannello:jam`, `accesso`, `sceltaHandle`,
+/// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `anno` (Year in music: `PROVA_PERIODO=year|last30Days|allTime`,
+/// `PROVA_GIORNI=<n>` da quanti giorni comincia il libro di prova, `SCATTO_ANNO_PNG=<file>` scrive anche la scheda da 1080x1440), `pannello:coda`, `pannello:jam`, `accesso`, `sceltaHandle`,
 /// e per i fogli (disegnati da soli, al centro) `foglio:modificaProfilo`, `foglio:importa`, `foglio:nuovaPlaylist`, `foglio:badge`,
 /// `foglio:badge:<handle>`,
 /// `foglio:playlist:<id>`; `genere:<id>:<nome>` la pagina di un genere. Per la Home: `PROVA_NUOVO=1` è chi comincia adesso
@@ -254,6 +255,7 @@ enum Scatto {
             case "album": modello.vai(.album(argomento))
             case "artista": modello.vai(.artista(argomento))
             case "persona": modello.vai(.persona(argomento))
+            case "anno": modello.vai(.annoInMusica)
             case "genere":
                 // `genere:<id>:<nome>`, per esempio `genere:132:Pop`
                 let pezzi = argomento.split(separator: ":", maxSplits: 1).map(String.init)

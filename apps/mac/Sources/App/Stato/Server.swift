@@ -133,6 +133,7 @@ final class Server {
         app.servizi.account = account
         app.servizi.sociale = sociale
         app.servizi.libreria = libreria
+        app.servizi.gusti = ServerGusti(server: self)
         app.servizi.jam = JamVera(client: client, lettore: app.lettore)
     }
 
@@ -177,6 +178,7 @@ final class Server {
         app.servizi.account = ProvaAccount()
         app.servizi.sociale = ProvaSociale()
         app.servizi.libreria = ProvaLibreria()
+        app.servizi.gusti = ProvaGusti()
         app.servizi.jam = ProvaJam()
         invitoJam = nil
         await Dimostrazione.carica(in: app)
@@ -194,6 +196,8 @@ final class Server {
         avvisoAccesso = nil
         stato = .pronto
         avviaGiroAmici()
+        // i gusti condivisi: se sono accesi e l'ultima sintesi ha più di un giorno, parte la nuova (niente altro)
+        if let app { app.gusti.accesso(acceso: user.privacy.shareTaste, pubblicatoIl: user.taste?.updated, app) }
     }
 
     /// Profilo, playlist, cuori e amici in ascolto, nei posti dove l'app li cerca.
