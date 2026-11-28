@@ -473,13 +473,25 @@ public class Importazioni
         Path.Combine(Path.GetDirectoryName(qui)!, "..", "PlayerImport.Tests", "Fixtures", nome);
 
     [Fact]
-    public async Task ScollegareChiudeLaPagina()
+    public async Task ScollegareCancellaLaSessioneEChiudeLaPagina()
     {
         var (accesso, pagina) = GiaDentro();
         await accesso.Collega();
-        accesso.Scollega();
+        await accesso.Scollega();
         Assert.False(accesso.Collegato);
-        Assert.Equal("chiudi", pagina.Fatti[^1]);
+        // come sul Mac: prima si cancella il profilo (la sessione di Spotify compresa), poi si chiude
+        Assert.Equal(["svuota", "chiudi"], pagina.Fatti.TakeLast(2));
+    }
+
+    [Fact]
+    public async Task ScollegareSenzaPaginaApertaCancellaComunque()
+    {
+        var pagina = new PaginaFinta();
+        var aperte = 0;
+        var accesso = new AccessoSpotify(() => { aperte++; return Task.FromResult<IPaginaSpotify>(pagina); });
+        await accesso.Scollega();
+        Assert.Equal(1, aperte);
+        Assert.Equal(["svuota", "chiudi"], pagina.Fatti);
     }
 }
 
@@ -693,6 +705,13 @@ sealed class PaginaFinta : IPaginaSpotify
     }
 
     public Task<bool> HaAccesso() => Task.FromResult(Cookie);
+
+    public Task Svuota()
+    {
+        Annota("svuota");
+        Cookie = false;
+        return Task.CompletedTask;
+    }
 
     public void Chiudi()
     {

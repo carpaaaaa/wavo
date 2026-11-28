@@ -29,6 +29,7 @@ Packages/
   PlayerCloud/        client of the server API and of the rooms (Foundation only)
   PlayerTap/          the equaliser on the web player's audio, through a system audio tap (macOS only)
 apps/mac/             the Mac app (SwiftUI)
+apps/windows/         the Windows client (C# on .NET 10, Avalonia): every module translates one of the above
 design/               boards and visual work
 ```
 
@@ -40,7 +41,8 @@ Module names are neutral on purpose: renaming the product touches `marchio.json`
 |---|---|---|
 | macOS (now) | SwiftUI | everything |
 | iPhone, iPad | SwiftUI | every package; the audio engine already targets iOS |
-| Windows, Linux | to be chosen (a native toolkit or a web shell) | the server, `spec/`, the room protocol; `PlayerModels`, `PlayerCore`, `PlayerCloud` and `PlayerDSP` use Foundation only, so they compile with Swift on both systems; playback is rewritten on the platform's audio API following the same chain |
+| Windows | Avalonia (C#, .NET 10), in `apps/windows` | the server, `spec/` (checked by `tests/Spec.Tests`), `docs/PLAYER.md`, the room protocol, the web player's scripts (`deck.js`, `sound.js`, `guard.js`) unchanged; every Swift package is translated to C# with its tests; playback runs on NAudio (files) and WebView2 (web player), where Web Audio receives the page's samples, so the equaliser runs inside the page |
+| Linux | Avalonia, from the Windows client | the same C# libraries; the web player would need a different web view |
 
 ## Catalogue and sources
 

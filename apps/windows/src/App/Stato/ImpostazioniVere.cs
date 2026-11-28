@@ -142,20 +142,19 @@ public sealed class ImpostazioniVere : IServizioImpostazioni
         return new YouTubeMusicWebLibrary(trasporto);
     }
 
-    public Task Scollega(ServizioMusica musica)
+    public async Task Scollega(ServizioMusica musica)
     {
         switch (musica)
         {
             case ServizioMusica.Spotify:
-                spotify.Scollega();
                 Importazione.Imposta(spotify: null);
+                await spotify.Scollega();
                 break;
             // l'accesso a YouTube resta al lettore (serve per Premium): qui si smette solo di leggere la libreria
             case ServizioMusica.Youtube:
                 Importazione.Imposta(youtube: null);
                 break;
         }
-        return Task.CompletedTask;
     }
 
     public bool Collegato(ServizioMusica musica) => musica switch

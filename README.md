@@ -17,6 +17,7 @@ The name is provisional and lives in one file (`marchio.json`).
 | `Packages/PlayerAudio` | equaliser, loudness, crossfade, playback |
 | `Packages/PlayerCloud` | client of the server, rooms, import from other services |
 | `apps/mac` | the Mac app |
+| `apps/windows` | the Windows client, in C# with Avalonia ([details](apps/windows/README.md)) |
 | `spec/` | data shared by every client |
 | `docs/` | [architecture](docs/ARCHITECTURE.md), [server API](docs/API.md), [research](docs/RESEARCH.md) |
 

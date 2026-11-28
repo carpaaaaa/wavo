@@ -24,6 +24,8 @@ public interface IPaginaSpotify
     Task<bool> HaAccesso();
     /// <summary>Chiude la pagina per sempre.</summary>
     void Chiudi();
+    /// <summary>Cancella tutti i dati del profilo della pagina (cookie, archivi): l'uscita da Spotify dentro l'app.</summary>
+    Task Svuota();
     /// <summary>Un messaggio del nostro script, solo dalla cornice principale di open.spotify.com.</summary>
     event Action<string>? Messaggio;
     /// <summary>La finestra è stata chiusa (dalla persona o dal codice): la pagina non c'è più.</summary>
@@ -105,10 +107,10 @@ public sealed class AccessoSpotify
     }
 
     /// <summary>
-    /// Smette di leggere la libreria e chiude la pagina. L'accesso resta nel profilo della pagina, come quello di
-    /// YouTube resta al lettore: il prossimo Connect lo ritrova senza finestra.
+    /// Esce da Spotify dentro l'app, come sul Mac: smette di leggere la libreria, cancella i dati del profilo della pagina
+    /// (la sessione compresa) e la chiude. Il prossimo Connect chiede di nuovo l'accesso.
     /// </summary>
-    public void Scollega()
+    public async Task Scollega()
     {
         Task<IPaginaSpotify>? vecchia;
         lock (lucchetto)
@@ -119,7 +121,21 @@ public sealed class AccessoSpotify
             pagina = null;
         }
         AnnullaTutto();
-        if (vecchia is { IsCompletedSuccessfully: true }) vecchia.Result.Chiudi();
+        IPaginaSpotify? daSvuotare = vecchia is { IsCompletedSuccessfully: true } ? vecchia.Result : null;
+        try
+        {
+            // senza una pagina aperta se ne apre una nascosta solo per cancellare il profilo
+            if (daSvuotare is null && apri is not null) daSvuotare = await apri().ConfigureAwait(false);
+            if (daSvuotare is not null) await daSvuotare.Svuota().ConfigureAwait(false);
+        }
+        catch
+        {
+            // come sul Mac: uscire non fallisce mai; al peggio la sessione resta e il prossimo Connect la ritrova
+        }
+        finally
+        {
+            daSvuotare?.Chiudi();
+        }
     }
 
     // MARK: Richieste

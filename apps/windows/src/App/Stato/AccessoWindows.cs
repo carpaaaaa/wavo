@@ -106,6 +106,7 @@ sealed class PaginaSpotifyWindows : IPaginaSpotify
     public void Mostra() => filo.Post(pagina.Show);
     public void Nascondi() => filo.Post(pagina.Hide);
     public void Chiudi() => filo.Post(pagina.Close);
+    public Task Svuota() => filo.InvokeAsync(async () => await pagina.View.Profile.ClearBrowsingDataAsync());
 
     public Task<string?> Valuta(string corpo, IReadOnlyList<KeyValuePair<string, object?>> argomenti, CancellationToken annulla) =>
         filo.InvokeAsync(async () =>
