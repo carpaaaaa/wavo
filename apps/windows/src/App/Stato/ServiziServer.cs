@@ -29,7 +29,10 @@ public static class Testi
         {
             case ApiErrorKind.NetworkDown: return "Can't reach the server. Check your connection.";
             case ApiErrorKind.NotSignedIn or ApiErrorKind.Unauthorized: return "You were signed out. Sign in again.";
+            case ApiErrorKind.InvalidResponse when (api.ResponseStatus ?? 0) >= 500: return "The server is busy right now. Try again in a moment.";
             case ApiErrorKind.InvalidResponse: return "The server sent something unexpected. Try again.";
+            // il limite davanti al server (un import grande): passa in pochi secondi
+            case ApiErrorKind.RateLimited when api.Code == "rate_limited": return "Too many requests at once. Wait a few seconds and try again.";
             case ApiErrorKind.RateLimited:
                 if (api.Code == "too_many_attempts") return "Too many tries. Wait 15 minutes and try again.";
                 if (api.Code == "handle_change_limit") return "You can change your @name twice every 14 days.";
@@ -486,6 +489,7 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         "google_unavailable" or "discord_unavailable" => $"{nome} isn't answering. Try again in a moment.",
         "google_conflict" => "An account with this email is connected to a different Google account. Sign in with your password.",
         "discord_conflict" => "An account with this email is connected to a different Discord account. Sign in with your password.",
+        "google_taken" or "discord_taken" => $"This {nome} account is already connected to another {Marchio.Nome} account.",
         _ => "Something went wrong with the sign-in. Try again.",
     };
 

@@ -249,6 +249,11 @@ public sealed class ProvaLibreria(CatalogoPubblico pubblico) : IServizioLibreria
     public async Task<Raccolta> Crea(string nome)
     {
         await Pronta();
+#if DEBUG
+        // per provare un import in cui una playlist non si salva: `PROVA_IMPORTA_ROTTA=<nome>`
+        if (Environment.GetEnvironmentVariable("PROVA_IMPORTA_ROTTA") is { Length: > 0 } rotta && rotta == nome)
+            throw new Avviso("The server is busy right now. Try again in a moment.");
+#endif
         contatore++;
         var nuova = new Raccolta { Id = $"nuova-{contatore}", Tipo = TipoRaccolta.Playlist, Titolo = nome, Sottotitolo = PersoneProva.Io.Nome, Mia = true };
         raccolte.Insert(0, nuova);

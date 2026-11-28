@@ -270,7 +270,7 @@ struct LastraAmici: View {
                 ForEach(app.amici) { amico in
                     HStack(spacing: 10) {
                         Avatar(url: amico.foto, nome: amico.nome, lato: 34, colore: Color(hex: amico.colore))
-                        DueRighe(sopra: amico.nome, sotto: amico.brano.map { "\($0.title), \($0.artistLine)" } ?? "Paused")
+                        DueRigheVive(nome: amico.nome, sotto: amico.brano.map { "\($0.title), \($0.artistLine)" } ?? "Paused", vivo: amico.vivo)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if amico.suona { Barre(colore: aspetto.accentoTesto(schema)) }
                     }

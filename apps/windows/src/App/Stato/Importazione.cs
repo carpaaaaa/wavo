@@ -371,89 +371,102 @@ public sealed partial class Importazione
             var fatta = new ListaFatta(nome, raccolta.Kind, raccolta);
             var id = $"{numero}.{posto}";
 
-            switch (raccolta.Kind)
+            // Una raccolta che non si riesce a salvare non ferma le altre: diventa un avviso. Importando di nuovo si
+            // riprende da lì (la playlist creata si riusa, i brani già dentro non si ripetono).
+            try
             {
-                case CollectionKind.Playlist:
+                switch (raccolta.Kind)
                 {
-                    // i brani non trovati restano fuori dalla playlist: compaiono fra i mancanti
-                    var prima = raccolta.Report;
-                    if (prima.Matched + prima.Uncertain == 0)
+                    case CollectionKind.Playlist:
                     {
-                        avvisi.Add($"{nome}: none of the songs are in the catalog, so the playlist wasn't made.");
+                        // i brani non trovati restano fuori dalla playlist: compaiono fra i mancanti
+                        var prima = raccolta.Report;
+                        if (prima.Matched + prima.Uncertain == 0)
+                        {
+                            avvisi.Add($"{nome}: none of the songs are in the catalog, so the playlist wasn't made.");
+                        }
+                        else
+                        {
+                            var (playlist, riusata, nuova) = await Playlist(raccolta, nome, esistenti, create, libreria, ambito);
+                            fatta.Playlist = playlist;
+                            // appena creata è vuota: si legge solo quella che c'era già (una richiesta in meno a playlist)
+                            var presenti = new Impronte(nuova ? [] : (await libreria.Playlist(playlist)).Voci.Select(v => v.Brano));
+                            GiaScelti(fatta, presenti);
+                            var nuovi = new List<Track>();
+                            foreach (var voce in raccolta.Items.Where(v => v.IsMatched))
+                            {
+                                fatta.Posti[voce.Id] = voce.Track;
+                                if (presenti.Aggiungi(voce.Track)) nuovi.Add(voce.Track);
+                            }
+                            if (nuovi.Count > 0)
+                            {
+                                await libreria.Aggiungi(nuovi, playlist);
+                                HaScritto = true;
+                            }
+                            if (riusata)
+                                avvisi.Add(nuovi.Count == 0 ? $"{nome} was imported before. Nothing new to add."
+                                    : $"{nome} was imported before, so only the {Quanti(nuovi.Count, "new song")} were added.");
+                        }
+                        var conto = fatta.Raccolta.Report;
+                        liste.Add(new(id, nome, conto.Matched, conto.Uncertain, conto.Missing));
+                        break;
                     }
-                    else
+                    case CollectionKind.Liked:
                     {
-                        var (playlist, riusata) = await Playlist(raccolta, nome, esistenti, create, libreria, ambito);
-                        fatta.Playlist = playlist;
-                        var presenti = new Impronte((await libreria.Playlist(playlist)).Voci.Select(v => v.Brano));
-                        GiaScelti(fatta, presenti);
+                        amati ??= new Impronte(await libreria.Preferiti());
+                        GiaScelti(fatta, amati);
                         var nuovi = new List<Track>();
                         foreach (var voce in raccolta.Items.Where(v => v.IsMatched))
                         {
                             fatta.Posti[voce.Id] = voce.Track;
-                            if (presenti.Aggiungi(voce.Track)) nuovi.Add(voce.Track);
+                            if (amati.Aggiungi(voce.Track)) nuovi.Add(voce.Track);
                         }
-                        if (nuovi.Count > 0)
+                        var parte = 0.1 / confrontate.Count;
+                        await Accendi(nuovi, libreria, quota => avanzamento(inizio + parte * quota, "Saving to your library"), annulla);
+                        var conto = fatta.Raccolta.Report;
+                        liste.Add(new(id, nome, conto.Matched, conto.Uncertain, conto.Missing));
+                        break;
+                    }
+                    case CollectionKind.Albums:
+                    {
+                        salvati ??= (await libreria.AlbumSalvati()).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+                        for (var i = 0; i < raccolta.Albums.Count; i++)
                         {
-                            await libreria.Aggiungi(nuovi, playlist);
+                            var trovato = album[posto][i];
+                            fatta.Album.Add((raccolta.Albums[i], trovato));
+                            if (trovato is null || !salvati.Add(trovato.Id)) continue;
+                            annulla.ThrowIfCancellationRequested();
+                            await libreria.ImpostaSalvato(true, trovato);
                             HaScritto = true;
                         }
-                        if (riusata)
-                            avvisi.Add(nuovi.Count == 0 ? $"{nome} was imported before. Nothing new to add."
-                                : $"{nome} was imported before, so only the {Quanti(nuovi.Count, "new song")} were added.");
+                        var presi = album[posto].Count(a => a is not null);
+                        liste.Add(new(id, nome, presi, 0, raccolta.Albums.Count - presi, DiBrani: false));
+                        break;
                     }
-                    var conto = fatta.Raccolta.Report;
-                    liste.Add(new(id, nome, conto.Matched, conto.Uncertain, conto.Missing));
-                    break;
-                }
-                case CollectionKind.Liked:
-                {
-                    amati ??= new Impronte(await libreria.Preferiti());
-                    GiaScelti(fatta, amati);
-                    var nuovi = new List<Track>();
-                    foreach (var voce in raccolta.Items.Where(v => v.IsMatched))
+                    case CollectionKind.Artists:
                     {
-                        fatta.Posti[voce.Id] = voce.Track;
-                        if (amati.Aggiungi(voce.Track)) nuovi.Add(voce.Track);
+                        seguitiPrima ??= (await libreria.ArtistiSeguiti()).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+                        for (var i = 0; i < raccolta.Artists.Count; i++)
+                        {
+                            var trovato = seguiti[posto][i];
+                            fatta.Artisti.Add((raccolta.Artists[i], trovato));
+                            if (trovato is null || !seguitiPrima.Add(trovato.Id)) continue;
+                            annulla.ThrowIfCancellationRequested();
+                            await libreria.ImpostaSeguito(true, trovato);
+                            HaScritto = true;
+                        }
+                        var presi = seguiti[posto].Count(a => a is not null);
+                        liste.Add(new(id, nome, presi, 0, raccolta.Artists.Count - presi, DiBrani: false));
+                        break;
                     }
-                    var parte = 0.1 / confrontate.Count;
-                    await Accendi(nuovi, libreria, quota => avanzamento(inizio + parte * quota, "Saving to your library"), annulla);
-                    var conto = fatta.Raccolta.Report;
-                    liste.Add(new(id, nome, conto.Matched, conto.Uncertain, conto.Missing));
-                    break;
                 }
-                case CollectionKind.Albums:
-                {
-                    salvati ??= (await libreria.AlbumSalvati()).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
-                    for (var i = 0; i < raccolta.Albums.Count; i++)
-                    {
-                        var trovato = album[posto][i];
-                        fatta.Album.Add((raccolta.Albums[i], trovato));
-                        if (trovato is null || !salvati.Add(trovato.Id)) continue;
-                        annulla.ThrowIfCancellationRequested();
-                        await libreria.ImpostaSalvato(true, trovato);
-                        HaScritto = true;
-                    }
-                    var presi = album[posto].Count(a => a is not null);
-                    liste.Add(new(id, nome, presi, 0, raccolta.Albums.Count - presi, DiBrani: false));
-                    break;
-                }
-                case CollectionKind.Artists:
-                {
-                    seguitiPrima ??= (await libreria.ArtistiSeguiti()).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
-                    for (var i = 0; i < raccolta.Artists.Count; i++)
-                    {
-                        var trovato = seguiti[posto][i];
-                        fatta.Artisti.Add((raccolta.Artists[i], trovato));
-                        if (trovato is null || !seguitiPrima.Add(trovato.Id)) continue;
-                        annulla.ThrowIfCancellationRequested();
-                        await libreria.ImpostaSeguito(true, trovato);
-                        HaScritto = true;
-                    }
-                    var presi = seguiti[posto].Count(a => a is not null);
-                    liste.Add(new(id, nome, presi, 0, raccolta.Artists.Count - presi, DiBrani: false));
-                    break;
-                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException && !annulla.IsCancellationRequested)
+            {
+                avvisi.Add($"{nome} couldn't be saved. {Testi.Errore(e)} Import again to finish it.");
+                // resta nella sessione senza incerti: i numeri degli incerti delle raccolte dopo indicano il loro posto
+                fatte.Add(fatta);
+                continue;
             }
 
             incerti.AddRange(fatta.Raccolta.UncertainItems.Select(voce =>
@@ -560,21 +573,25 @@ public sealed partial class Importazione
     /// Accende i cuori: prima li dice al lettore, poi li scrive. Al contrario, perché chi mette in cima ogni nuovo
     /// cuore finisca con l'ordine della sorgente.
     /// </summary>
-    async Task Accendi(IReadOnlyList<Track> brani, IServizioLibreria libreria, Action<double> passo, CancellationToken annulla)
+    internal async Task Accendi(IReadOnlyList<Track> brani, IServizioLibreria libreria, Action<double> passo, CancellationToken annulla)
     {
         if (brani.Count == 0) return;
         Cuori?.Invoke(brani.Select(b => b.Key).ToList(), true);
         var fila = brani.Reverse().ToList();
+        // a pezzi da 500 alla volta (una richiesta per pezzo, non una a brano): mille cuori uno per uno passavano il
+        // limite di richieste del server e l'import si fermava a metà
+        const int pezzo = 500;
         var scritti = 0;
         try
         {
-            foreach (var brano in fila)
+            while (scritti < fila.Count)
             {
                 annulla.ThrowIfCancellationRequested();
-                await libreria.ImpostaPreferito(true, brano);
-                scritti++;
+                var fine = Math.Min(scritti + pezzo, fila.Count);
+                await libreria.ImportaPreferiti(fila.GetRange(scritti, fine - scritti));
+                scritti = fine;
                 HaScritto = true;
-                if (scritti % 20 == 0) passo((double)scritti / fila.Count);
+                passo((double)scritti / fila.Count);
             }
         }
         catch (Exception)
@@ -602,13 +619,14 @@ public sealed partial class Importazione
     /// La playlist in cui scrivere: quella creata da un'importazione precedente della stessa sorgente, se c'è ancora,
     /// è mia e ha lo stesso nome; se no una nuova.
     /// </summary>
-    async Task<(string Id, bool Riusata)> Playlist(MatchedCollection raccolta, string nome, IReadOnlyList<Raccolta> esistenti, Dictionary<string, string> create,
-                                                   IServizioLibreria libreria, string ambito)
+    /// <c>Nuova</c> è vero solo per quella creata adesso, ancora vuota.
+    async Task<(string Id, bool Riusata, bool Nuova)> Playlist(MatchedCollection raccolta, string nome, IReadOnlyList<Raccolta> esistenti,
+                                                               Dictionary<string, string> create, IServizioLibreria libreria, string ambito)
     {
         var chiave = ambito + "|" + Impronta(raccolta);
-        if (create.TryGetValue(chiave, out var gia)) return (gia, false);
+        if (create.TryGetValue(chiave, out var gia)) return (gia, false, false);
         if (registro.TryGetValue(chiave, out var vecchiaId) && esistenti.FirstOrDefault(r => r.Id == vecchiaId) is { Mia: true } vecchia && vecchia.Titolo == nome)
-            return (vecchiaId, true);
+            return (vecchiaId, true, false);
         var nuova = await libreria.Crea(nome);
         HaScritto = true;
         create[chiave] = nuova.Id;
@@ -618,7 +636,7 @@ public sealed partial class Importazione
         {
             try { await libreria.Salva(nuova with { Descrizione = descrizione }); } catch (Exception) { }
         }
-        return (nuova.Id, false);
+        return (nuova.Id, false, true);
     }
 
     void SalvaRegistro()

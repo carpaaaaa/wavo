@@ -284,6 +284,8 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var nameEffect: NameEffect
     public var avatarRing: AvatarRing?
     public var status: ProfileStatus?
+    /// La nota veloce di 24 ore, sopra la foto: la vedono gli amici e chi la scrive. Nulla se non c'è o è scaduta.
+    public var note: ProfileNote?
     public var showcase: [ShowcaseEntry]
     /// La canzone del profilo: la prima di `anthems`.
     public var anthem: Track?
@@ -299,6 +301,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, anthems, links, badges, taste
+        case note
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -325,6 +328,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         nameEffect = try c.decodeIfPresent(NameEffect.self, forKey: .nameEffect) ?? .none
         avatarRing = try c.decodeIfPresent(AvatarRing.self, forKey: .avatarRing)
         status = try c.decodeIfPresent(ProfileStatus.self, forKey: .status)
+        note = try c.decodeIfPresent(ProfileNote.self, forKey: .note)
         showcase = try c.decodeIfPresent([ShowcaseEntry].self, forKey: .showcase) ?? []
         anthem = try c.trackIfPresent(forKey: .anthem)
         anthems = try c.decodeIfPresent([TolerantTrack].self, forKey: .anthems)?.map(\.value) ?? anthem.map { [$0] } ?? []
@@ -411,14 +415,19 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
     public var relation: Relation
     /// L'id della richiesta di amicizia aperta, per `requestSent` e `requestReceived`.
     public var requestID: String?
+    /// Cosa sta ascoltando, solo per un amico che condivide (nulla anche per un server di prima).
+    public var nowPlaying: NowPlaying?
+    /// La stanza che ospita adesso, solo per un amico che condivide.
+    public var jam: JamHint?
 
     public var id: String { profile.id }
 
     public subscript<T>(dynamicMember keyPath: KeyPath<UserProfile, T>) -> T { profile[keyPath: keyPath] }
 
     enum CodingKeys: String, CodingKey {
-        case views, discord, relation
+        case views, discord, relation, jam
         case requestID = "request_id"
+        case nowPlaying = "now_playing"
     }
 
     public init(from decoder: Decoder) throws {
@@ -428,6 +437,8 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         discord = try c.decodeIfPresent(DiscordAccount.self, forKey: .discord)
         relation = try c.decodeIfPresent(Relation.self, forKey: .relation) ?? .none
         requestID = try c.decodeIfPresent(String.self, forKey: .requestID)
+        nowPlaying = try c.decodeIfPresent(NowPlaying.self, forKey: .nowPlaying)
+        jam = try c.decodeIfPresent(JamHint.self, forKey: .jam)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -437,6 +448,8 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         try c.encode(discord, forKey: .discord)
         try c.encode(relation, forKey: .relation)
         try c.encode(requestID, forKey: .requestID)
+        try c.encodeIfPresent(nowPlaying, forKey: .nowPlaying)
+        try c.encodeIfPresent(jam, forKey: .jam)
     }
 }
 

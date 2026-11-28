@@ -49,9 +49,13 @@ public sealed partial class ApiClient : IDisposable
     /// La rete. Di base un client senza cookie e senza cache: l'accesso è solo col token, e le risposte non si riusano.
     /// </param>
     /// <param name="store">Dove resta il token fra un avvio e l'altro; di base solo in memoria.</param>
-    public ApiClient(Uri baseUrl, ClientIdentity identity, HttpClient? httpClient = null, ISessionStore? store = null)
+    /// <param name="retry">Quando riprovare da solo una richiesta respinta per un motivo che passa; di base mai.</param>
+    /// <param name="clock">Chi aspetta fra un tentativo e l'altro; di base l'orologio vero (le prove ne danno uno che non aspetta).</param>
+    public ApiClient(Uri baseUrl, ClientIdentity identity, HttpClient? httpClient = null, ISessionStore? store = null,
+                     RetryPolicy? retry = null, ICloudClock? clock = null)
     {
         BaseUrl = baseUrl; Identity = identity; Store = store ?? new InMemorySessionStore();
+        Retry = retry ?? RetryPolicy.None; Clock = clock ?? SystemCloudClock.Shared;
         if (httpClient is null)
         {
             var handler = new SocketsHttpHandler
@@ -72,6 +76,8 @@ public sealed partial class ApiClient : IDisposable
     public Uri BaseUrl { get; }
     public ClientIdentity Identity { get; }
     internal ISessionStore Store { get; }
+    internal RetryPolicy Retry { get; }
+    internal ICloudClock Clock { get; }
 
     public void Dispose()
     {
@@ -188,6 +194,23 @@ public sealed partial class ApiClient : IDisposable
     internal async Task<HttpReply> PerformAsync(string method, string[] segments, IEnumerable<(string Name, string? Value)>? query = null,
                                                 RequestBody? body = null, bool authenticated = true, bool expiresSession = true,
                                                 CancellationToken cancellationToken = default)
+    {
+        for (var tentativo = 0; ; tentativo++)
+        {
+            try
+            {
+                return await PerformOnceAsync(method, segments, query, body, authenticated, expiresSession, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ApiError error) when (Retry.Wait(error, method, tentativo) is { } attesa)
+            {
+                await Clock.SleepAsync(attesa, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Un tentativo solo: la richiesta nasce ogni volta da capo, perché un messaggio già partito non si rimanda.</summary>
+    async Task<HttpReply> PerformOnceAsync(string method, string[] segments, IEnumerable<(string Name, string? Value)>? query,
+                                           RequestBody? body, bool authenticated, bool expiresSession, CancellationToken cancellationToken)
     {
         string? used = null;
         if (authenticated) used = SessionToken() ?? throw ApiError.NotSignedIn;

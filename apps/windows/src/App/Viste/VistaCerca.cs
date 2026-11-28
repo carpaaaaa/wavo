@@ -94,7 +94,8 @@ public sealed class VistaCerca : PaginaCheScorre
     Control Brani(IReadOnlyList<Track> brani)
     {
         var titolo = TitoloConAzione("Songs", brani.Count > 6 ? (tuttiIBrani ? "Show less" : "Show all") : null, () => { tuttiIBrani = !tuttiIBrani; Ricostruisci(); });
-        var righe = RigaBrano.Colonna((tuttiIBrani ? brani : brani.Take(6)).Select(b => (Control)new RigaBrano(App, b, brani)));
+        // senza coda: dopo il brano scelto parte la sua radio (canzoni simili), non il resto dei risultati
+        var righe = RigaBrano.Colonna((tuttiIBrani ? brani : brani.Take(6)).Select(b => (Control)new RigaBrano(App, b)));
         return Pila(8, titolo, righe);
     }
 

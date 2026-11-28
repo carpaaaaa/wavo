@@ -39,6 +39,8 @@ struct VistaPersona: View {
             }
         }
         .task { await carica() }
+        // il controllo periodico già in corso porta l'ascolto aggiornato degli amici: il profilo aperto lo segue
+        .onChange(of: app.amici) { _, nuovi in profilo?.aggiorna(da: nuovi) }
     }
 
     /// Il pulsante dell'amicizia: cambia con quello che siamo l'uno per l'altro.

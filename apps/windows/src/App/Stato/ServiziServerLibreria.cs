@@ -43,17 +43,40 @@ public sealed class ServerLibreria(Server server) : IServizioLibreria
         var client = Client;
         var elenco = await AlServer.Fai(() => Pagination.CollectAsync(c => client.PlaylistsAsync(c)));
         var daLeggere = elenco.Where(l => !lette.TryGetValue(l.Id, out var v) || v.Aggiornata != l.UpdatedAt).Select(l => l.Id).ToList();
-        var pagine = await Task.WhenAll(daLeggere.Select(async id =>
-        {
-            try { return await client.FullPlaylistAsync(id); }
-            catch (Exception) { return null; }
-        }));
-        foreach (var pagina in pagine.OfType<PlaylistPage>()) lette[pagina.Playlist.Id] = (pagina.Playlist.UpdatedAt, pagina);
+        // al massimo 4 insieme: con tante playlist (dopo un import) tutte in una volta passavano il limite di richieste
+        // davanti al server, e la barra restava a metà
+        var pagine = await AlPiuInsieme(daLeggere, 4, id => client.FullPlaylistAsync(id));
+        foreach (var pagina in pagine) lette[pagina.Playlist.Id] = (pagina.Playlist.UpdatedAt, pagina);
         var viste = elenco.Select(l => l.Id).ToHashSet();
         foreach (var vecchia in lette.Keys.Where(k => !viste.Contains(k)).ToList()) lette.Remove(vecchia);
         IReadOnlyList<Persona> amici;
         try { amici = await server.Sociale.Amici(); } catch (Exception) { amici = []; }
         return elenco.Select(lista => lette.TryGetValue(lista.Id, out var letta) ? DaPagina(letta.Pagina, amici) : DaPagina(Vuota(lista), amici)).ToList();
+    }
+
+    /// <summary>
+    /// Legge ogni id con <paramref name="leggi"/>, al massimo <paramref name="insieme"/> alla volta: appena una lettura
+    /// finisce parte la prossima. Una lettura andata male resta fuori, come <c>try?</c>. L'ordine è quello di arrivo.
+    /// </summary>
+    internal static async Task<List<T>> AlPiuInsieme<T>(IReadOnlyList<string> ids, int insieme, Func<string, Task<T>> leggi) where T : class
+    {
+        async Task<T?> Prova(string id)
+        {
+            try { return await leggi(id); }
+            catch (Exception) { return null; }
+        }
+        var coda = new Queue<string>(ids);
+        var inCorso = new List<Task<T?>>();
+        while (inCorso.Count < insieme && coda.Count > 0) inCorso.Add(Prova(coda.Dequeue()));
+        var tutte = new List<T>();
+        while (inCorso.Count > 0)
+        {
+            var finita = await Task.WhenAny(inCorso);
+            inCorso.Remove(finita);
+            if (await finita is { } letta) tutte.Add(letta);
+            if (coda.Count > 0) inCorso.Add(Prova(coda.Dequeue()));
+        }
+        return tutte;
     }
 
     public async Task<Raccolta> Playlist(string id)
@@ -312,6 +335,15 @@ public sealed class ServerLibreria(Server server) : IServizioLibreria
             await AlServer.Fai(() => client.RemoveFromLibraryAsync(LibraryKind.Track, brano.Key));
             cuoriServer?.Remove(brano.Key);
         }
+    }
+
+    /// <summary>A pezzi da 500 con l'import della libreria: una richiesta ogni 500 cuori, non una a brano.</summary>
+    public async Task ImportaPreferiti(IReadOnlyList<Track> brani)
+    {
+        if (brani.Count == 0) return;
+        var client = Client;
+        await AlServer.Fai(() => client.ImportAllLibraryAsync(brani));
+        cuoriServer?.UnionWith(brani.Select(b => b.Key));
     }
 
     public async Task<IReadOnlyList<Album>> AlbumSalvati() =>

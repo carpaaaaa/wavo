@@ -286,6 +286,13 @@ public interface IServizioLibreria
     Task Sposta(string voce, string? dopo, string id);
     Task<IReadOnlyList<Track>> Preferiti();
     Task ImpostaPreferito(bool preferito, Track brano);
+
+    /// <summary>Tanti cuori insieme (un import): l'ultimo dell'elenco diventa il più recente. Di base uno alla volta, nell'ordine dell'elenco.</summary>
+    async Task ImportaPreferiti(IReadOnlyList<Track> brani)
+    {
+        foreach (var brano in brani) await ImpostaPreferito(true, brano);
+    }
+
     Task<IReadOnlyList<Album>> AlbumSalvati();
     Task<IReadOnlyList<Artist>> ArtistiSeguiti();
     Task ImpostaSalvato(bool salvato, Album album);

@@ -17,6 +17,8 @@ struct Persona: Identifiable, Hashable {
     /// Il colore piatto dietro l'iniziale quando non c'è la foto.
     var colore: UInt32 = Tema.accentoBase
     var amicizia: StatoAmicizia = .nessuno
+    /// Stato scritto e nota veloce (negli elenchi di amici); vuoto per chi non li ha.
+    var vivo = Vivo()
 }
 
 struct RisultatiRicerca {
@@ -374,6 +376,11 @@ extension ServizioLibreria {
     func salva(_ modifica: ModificaProfilo) async throws -> Profilo
     func riservatezza() async throws -> Riservatezza
     func salva(_ riservatezza: Riservatezza) async throws
+    /// Lo stato scritto col suo orario di scadenza; nil lo toglie. Si salva da solo: un salvataggio del resto del profilo
+    /// non lo tocca, così la scadenza non riparte.
+    func imposta(stato: StatoScritto?) async throws
+    /// La nota veloce: dura 24 ore da adesso (la scadenza la mette il server); nil o vuota la toglie.
+    func imposta(nota: String?) async throws
     /// `stagione` nil è quella in corso.
     func classifica(stagione: String?, soloAmici: Bool) async throws -> Stagione
     func stagioniPassate() async throws -> [String]
@@ -410,6 +417,9 @@ extension ServizioLibreria {
     func togli(voce: String) async throws
     func imposta(ospitiAggiungono: Bool, ospitiControllano: Bool) async throws
     func invita(_ persone: [String]) async throws
+    /// «Listen with me»: in una jam mia (la apre, o usa quella in cui sono se posso comandarla) parte il brano che
+    /// ascolta quella persona, dov'è arrivata lei, e lei riceve l'invito. Non entra nessuno finché lei non accetta.
+    func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws
 }
 
 @MainActor protocol ServizioImpostazioni {

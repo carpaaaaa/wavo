@@ -159,16 +159,19 @@ public sealed class ApiError : Exception, IEquatable<ApiError>
     /// <summary>Dal corpo e dallo stato di una risposta rifiutata all'errore col suo caso.</summary>
     internal static ApiError From(byte[] data, int status, string? retryAfterHeader)
     {
+        double? retryAfter = double.TryParse(retryAfterHeader?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ? seconds : null;
         ValueMap<JsonValue>? body = null;
         try { body = JsonSerializer.Deserialize<JsonValue>(data, PlayerModels.Json.Options)?.ObjectValue; }
         catch (JsonException) { }
         if (body is null || !body.TryGetValue("error", out var error) || error.StringValue is not { } code)
         {
+            // Il limite davanti al Worker (la regola della zona) risponde 429 con una pagina sua, non col JSON del
+            // server: è sempre «troppe richieste», e va trattato così (si aspetta e si riprova).
+            if (status == 429) return RateLimited(retryAfter, new ApiFailure("rate_limited", 429, "", retryAfter));
             var text = Encoding.UTF8.GetString(data, 0, Math.Min(200, data.Length));
             return InvalidResponse(status, text.Length == 0 ? "empty body" : text);
         }
         var details = body.Removing("error").Removing("message");
-        double? retryAfter = double.TryParse(retryAfterHeader?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ? seconds : null;
         var message = body.TryGetValue("message", out var text2) ? text2.StringValue ?? "" : "";
         var failure = new ApiFailure(code, status, message, retryAfter, details);
 

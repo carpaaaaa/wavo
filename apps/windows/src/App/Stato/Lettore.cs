@@ -60,7 +60,12 @@ public sealed class Lettore : Osservabile
         private set { if (Imposta(ref inCaricamento, value)) Avvisa(nameof(Suonando)); }
     }
     /// <summary>Una frase da mostrare quando un brano non si riesce a suonare (sul Mac <c>avviso</c>).</summary>
-    public string? AvvisoBrano { get => avviso; private set => Imposta(ref avviso, value); }
+    public string? AvvisoBrano
+    {
+        get => avviso;
+        // un brano che non si trova si può cercare fra le versioni del sito
+        private set { if (Imposta(ref avviso, value)) Avvisa(nameof(PuoCercareVersioni)); }
+    }
     public double Volume
     {
         get => volume;
@@ -781,7 +786,7 @@ public sealed class Lettore : Osservabile
         {
             InCaricamento = false;
             if (Automatici.Contains(brano.Key) && Stanza is null) { ScartaAutomatico(brano); return; }
-            AvvisoBrano = "Can't find this song";
+            AvvisoBrano = NonTrovato;
             RaccontaOra();
             return;
         }
@@ -814,7 +819,7 @@ public sealed class Lettore : Osservabile
         InCaricamento = false;
         if (!caricato)
         {
-            AvvisoBrano = "Can't find this song";
+            AvvisoBrano = NonTrovato;
             return;
         }
         ApplicaPosizioneIniziale();
@@ -865,6 +870,29 @@ public sealed class Lettore : Osservabile
             trovato.LoudnessLufs, Album(brano), trovato.IsPreview, trovato.Mime);
 
     const string ChiaveSorgenti = "sorgenti";
+    const string ChiaveAnteprimeSpente = "anteprimeSpenteDiSerie";
+
+    /// <summary>
+    /// Le scelte salvate per le sorgenti. Le anteprime di trenta secondi sono spente di serie (carpa, 28 nov): chi le
+    /// vuole le riaccende. Chi aveva già delle scelte salvate le trova spente una volta sola.
+    /// </summary>
+    static SourceResolver.Settings ScelteSorgenti()
+    {
+        var scelte = new SourceResolver.Settings();
+        if (Preferenze.Testo(ChiaveSorgenti) is { } salvate)
+        {
+            try { scelte = JsonSerializer.Deserialize<SourceResolver.Settings>(salvate, PlayerModels.Json.Options) ?? scelte; }
+            catch (Exception) { }
+        }
+        if (Preferenze.Vero(ChiaveAnteprimeSpente) != true)
+        {
+            // "preview" è l'id di PreviewSource
+            scelte = scelte with { Disabled = new HashSet<string>(scelte.Disabled) { "preview" } };
+            Preferenze.Imposta(ChiaveAnteprimeSpente, true);
+            Preferenze.Imposta(ChiaveSorgenti, JsonSerializer.Serialize(scelte, PlayerModels.Json.Options));
+        }
+        return scelte;
+    }
 
     /// <summary>
     /// Accende la prima volta il lettore web e chi chiede alle sorgenti: il lettore web è la prima sorgente, perché ha
@@ -897,12 +925,9 @@ public sealed class Lettore : Osservabile
         sorgenti.AddRange(SorgentiAperte);
         // il lettore web la prima volta deve aprire il sito: ha più tempo delle altre prima che si passi oltre
         var creato = new SourceResolver(sorgenti, Cartella, timeouts: new Dictionary<string, double> { ["youtube"] = 15 });
-        // l'ordine e le sorgenti spente scelti nelle impostazioni
-        if (Preferenze.Testo(ChiaveSorgenti) is { } salvate)
-        {
-            try { if (JsonSerializer.Deserialize<SourceResolver.Settings>(salvate, PlayerModels.Json.Options) is { } scelte) creato.Apply(scelte); }
-            catch (Exception) { }
-        }
+        // l'ordine e le sorgenti spente scelti nelle impostazioni. Qui si mettono subito (sul Mac in un compito a parte, che
+        // il primo brano doveva aspettare)
+        creato.Apply(ScelteSorgenti());
         risolutore = creato;
         // il sito si apre subito, così il primo brano non aspetta
         if (motore is not null && !PerFinta) _ = Scalda(motore);
@@ -1051,7 +1076,10 @@ public sealed class Lettore : Osservabile
     /// Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione sul sito (non in una
     /// jam: lì suona quello che decide la stanza).
     /// </summary>
-    public bool PuoCercareVersioni => SoloAnteprima && Corrente is not null && Stanza is null;
+    /// <remarks>Suona solo l'anteprima, o (con le anteprime spente) il brano non si trova: si può cercare un'altra versione.</remarks>
+    public bool PuoCercareVersioni => (SoloAnteprima || AvvisoBrano == NonTrovato) && Corrente is not null && Stanza is null;
+
+    public const string NonTrovato = "Can't find this song";
 
     /// <summary>Le altre versioni del brano in corso che ha il sito, anche caricate da altri; nullo se il sito non risponde.</summary>
     public async Task<IReadOnlyList<VersioneWeb>?> CercaVersioni()

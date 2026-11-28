@@ -18,6 +18,8 @@ import { dayOf } from './clock.js';
 import { applyTaste } from './taste.js';
 import { checkDecorationId, requireUnlocked } from './decorations.js';
 import { normalizeLink } from './links.js';
+import { checkNote } from './note.js';
+import { liveFields } from './live.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -30,6 +32,8 @@ const RING_STYLES = ['none', 'solid', 'glow', 'double'];
 // Il carattere del nome, facoltativo dentro theme.
 const NAME_FONTS = ['jakarta', 'grotesk', 'serif', 'wide'];
 const SEARCH_RESULTS = 20;
+// Un'emoji vera (anche bandiere e tasti con la cornice), non lettere o cifre: nello stato scritto sta accanto al nome.
+const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]️?⃣/u;
 
 // ---------- Il mio profilo ----------
 
@@ -79,7 +83,7 @@ function checkStatus(raw, now) {
   let emoji = null;
   if (raw.emoji != null) {
     emoji = checkText(raw.emoji, 'status', 0, 16) || null;
-    if (emoji && /\s/.test(emoji)) invalid('status', 'status.emoji must be a single emoji.');
+    if (emoji && (/\s/.test(emoji) || !EMOJI_RE.test(emoji))) invalid('status', 'status.emoji must be a single emoji.');
   }
   const expiresAt = raw.expires_at == null ? null : checkTime(raw.expires_at, 'status');
   if (!text && !emoji) return null;
@@ -199,6 +203,8 @@ export async function patchMe(c) {
     const status = checkStatus(body.status, now);
     set.status = status ? JSON.stringify(status) : null;
   }
+  // La nota veloce: 60 caratteri, dura 24 ore da adesso (src/note.js).
+  if ('note' in body) set.note = checkNote(body.note, now);
   if ('showcase' in body) set.showcase = JSON.stringify(checkShowcase(body.showcase ?? []));
   if ('links' in body) set.links = JSON.stringify(checkLinks(body.links ?? []));
   if ('theme' in body) set.theme = clearable(body.theme, (v) => JSON.stringify(checkTheme(v)));
@@ -341,7 +347,9 @@ export async function getUser(c, rawHandle) {
   if (!u) notFound('No one has this handle.');
   if (u.id !== c.me.id) await countView(c, u);
   const extras = await profileExtras(c.db, u, c.now);
-  const view = (relation, requestId = null) => json({ user: publicUser(u, c.now, relation, requestId, extras) });
+  // Per un amico anche cosa ascolta e la stanza che ospita (src/live.js): nessuna richiesta in più dell'app.
+  const view = async (relation, requestId = null) =>
+    json({ user: { ...publicUser(u, c.now, relation, requestId, extras), ...(await liveFields(c, u, relation)) } });
   if (u.id === c.me.id) return view('self');
   if (u.is_friend) return view('friend');
   if (u.sent_id) return view('request_sent', u.sent_id);

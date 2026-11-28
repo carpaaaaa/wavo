@@ -118,7 +118,7 @@ Listening amounts are seconds, so the leaderboard reads "0 min": real, not a dis
   only owned playlists. No UI to add collaborators (the proof uses the API directly).
 - Private session needs an end time: the switch sets `private_until = now + 6 h` (`ServerSociale.durataSessionePrivata`)
   only when it flips. The copy says nothing "counts toward the leaderboard"; the server still credits time.
-- `privacy.show_playlists`, `banner_color`, `status`, showcase entries of kind track/artist/playlist: no UI.
+- `privacy.show_playlists`, `banner_color`, showcase entries of kind track/artist/playlist: no UI.
   Saving the profile rewrites the showcase from the app's albums, so non-album entries set by another client drop.
 - A login answering `email_not_verified` carries no `dev_code` (the server sent a new code by itself).
 - Presence context (playlist/album) is not sent: the player does not say where a track was started from.
@@ -145,3 +145,23 @@ Listening amounts are seconds, so the leaderboard reads "0 min": real, not a dis
   to the bottom), `PROVA_GIF=<file>` (already there: photo, banner and background).
 - Not done: short MP4 banners. The server takes only the four image formats and an MP4 needs its own sniffing, duration and size rules and an
   AVPlayerLayer; it is not cheap or safe enough for this round.
+
+## The live profile (28 Nov)
+
+Now playing card, written status with emoji, quick note. Server part: `server/src/live.js`, `server/src/note.js`, migration
+`server/migrations/2026-11-28-note.sql` (run it BEFORE deploying: the friends and activity queries name the column).
+- `GET /v1/users/:handle` carries `note`, `now_playing`, `jam` (friend only, only while the owner shares listening). The app no
+  longer calls `GET /v1/friends/activity` from `ServerSociale.altro()`: it needs the new server for a friend's card to show.
+- `GET /v1/friends` and `GET /v1/friends/activity` carry `status` and `note` per friend.
+- App: `Stato/ProfiloVivo.swift` (`Vivo` on `Profilo`, `Persona`, `AmicoInAscolto`), `Design/SchedaVivo.swift` (note bubble,
+  status pill, now playing card, Listen with me / Join their jam button), `Viste/ModificaVivo.swift` (Status tab of the
+  profile editor, curated emoji grid), `Viste/StrisciaNote.swift` (notes row on Friends).
+- The card moves from `position_ms` plus `updated_at` and makes no request. An open friend profile follows the existing pulse
+  through `Profilo.aggiorna(da:)`. The lyric line of a friend's song is read with the normal lyrics cache (nothing goes to
+  Wavo's server).
+- Status and note are saved one at a time (`ServizioSociale.imposta(stato:)`, `imposta(nota:)`), and only when changed: saving
+  the rest of the profile never restarts the status expiry or the note's 24 hours.
+- Listen with me (`JamVera.ascolta`): opens my room (or reuses the one I host), queues the friend's track right after the
+  current one, skips to it, seeks to the friend's estimated position, invites the friend. The friend joins only by accepting.
+  If I am a guest in a room I cannot control, it says so instead of changing someone else's music.
+- Proof against a local server: `ProvaServer` step `live_profile` (13e), 18 checks.

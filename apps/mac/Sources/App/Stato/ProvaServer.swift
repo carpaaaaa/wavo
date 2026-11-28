@@ -497,6 +497,164 @@ enum ProvaServer {
             fatti.passo("jam", ok: tuttoBene, jamFatti)
         }
 
+        // 13e. il profilo vivo: stato scritto e nota veloce (miei e dell'amico) nei profili e negli elenchi; cosa ascolta
+        // l'amico e la stanza che ospita sul suo profilo; «Join their jam»; «Listen with me» (stanza mia, brano suo alla sua
+        // posizione, invito); la privacy che toglie ascolto e stanza
+        if !idB.isEmpty {
+            var vivi: [String: Any] = [:]
+            var bene = true
+            func controlla(_ nome: String, _ ok: Bool, _ dato: Any = "") { vivi[nome] = ok ? "ok" : "FAILED \(dato)"; if !ok { bene = false } }
+            // come l'app: se si ospita già una stanza (rimasta vuota dal passo della jam) ci si rientra, invece di aprirne un'altra
+            func ospita(_ stanza: JamClient) async throws -> String {
+                do { return try await stanza.open().code } catch let errore as APIError {
+                    guard let codice = errore.hostedJamCode else { throw errore }
+                    try await stanza.join(code: codice)
+                    return codice
+                }
+            }
+            do {
+                // lo stato scritto e la nota: salvati da soli, letti dagli altri
+                try await sociale.imposta(nota: "slow records only today")
+                try await sociale.imposta(stato: StatoScritto(emoji: "☕", testo: "coffee and headphones", scade: Date().addingTimeInterval(3600)))
+                _ = try await clientB.setNote("new B-sides every Friday")
+                _ = try await clientB.setStatus(ProfileStatus(emoji: "🎸", text: "rehearsal", expiresAt: ServerTime(Date().addingTimeInterval(7200))))
+                let mio = try await sociale.profilo(handle: nil)
+                controlla("my_note_and_status", mio.vivo.nota?.testo == "slow records only today" && mio.vivo.stato?.testo == "coffee and headphones"
+                          && mio.vivo.stato?.scade != nil, mio.vivo)
+                // salvare il resto del profilo (come il foglio) non rimette a correre né la nota né lo stato; cambiare la nota sì
+                let prima = try await sociale.profilo(handle: nil)
+                try? await Task.sleep(for: .seconds(1.2))
+                var modifica = ModificaProfilo(nome: prima.nome, handle: prima.handle, bio: prima.bio, accento: prima.tinta,
+                                               sfumatura: prima.tinteScheda, verso: prima.verso, badgeInVista: prima.badge)
+                modifica.pronomi = prima.pronomi
+                modifica.luogo = prima.luogo
+                modifica.schedaOpacita = prima.schedaOpacita
+                modifica.schedaSfocatura = prima.schedaSfocatura
+                modifica.effettoNome = prima.effettoNome
+                modifica.carattereNome = prima.carattereNome
+                modifica.anello = prima.anello
+                modifica.inni = prima.inni
+                modifica.vetrina = prima.vetrina
+                modifica.legami = prima.legami
+                _ = try await sociale.salva(modifica)
+                let nessunCambio = try await ModificaVivo.salva(da: prima.vivo, a: prima.vivo, servizio: sociale)
+                let dopoIlSalvataggio = try await sociale.profilo(handle: nil)
+                controlla("profile_save_keeps_expiries", !nessunCambio && dopoIlSalvataggio.vivo.nota?.scade == prima.vivo.nota?.scade
+                          && dopoIlSalvataggio.vivo.stato?.scade == prima.vivo.stato?.scade && prima.vivo.nota?.scade != nil,
+                          [prima.vivo.nota?.scade as Any, dopoIlSalvataggio.vivo.nota?.scade as Any])
+                var cambiata = prima.vivo
+                cambiata.nota = NotaVeloce(testo: "a different note", scade: nil)
+                let scritta = try await ModificaVivo.salva(da: prima.vivo, a: cambiata, servizio: sociale)
+                let ultima = try await sociale.profilo(handle: nil)
+                controlla("changed_note_restarts_24h", scritta && ultima.vivo.nota?.testo == "a different note"
+                          && (ultima.vivo.nota?.scade ?? .distantPast) > (prima.vivo.nota?.scade ?? .distantFuture)
+                          && ultima.vivo.stato?.scade == prima.vivo.stato?.scade)
+                let ben = try await sociale.profilo(handle: handleB)
+                controlla("friend_profile_live", ben.vivo.nota?.testo == "new B-sides every Friday" && ben.vivo.stato?.emoji == "🎸"
+                          && ben.vivo.ascolto?.brano.key == brani[6].key && ben.vivo.stanza == nil, ben.vivo)
+                let amici = try await sociale.amici()
+                let bInLista = amici.first { $0.handle == handleB }
+                controlla("friends_list_live", bInLista?.vivo.nota?.testo == "new B-sides every Friday" && bInLista?.vivo.stato?.testo == "rehearsal", bInLista?.vivo as Any)
+                let ascoltano = try await sociale.amiciInAscolto()
+                let bAscolta = ascoltano.first { $0.handle == handleB }
+                controlla("activity_live", bAscolta?.vivo.stato?.testo == "rehearsal" && bAscolta?.vivo.ascolto?.posizione ?? 0 > 0, bAscolta?.vivo as Any)
+                // il profilo aperto segue il controllo periodico: l'amico non c'è più fra chi ascolta, l'ascolto va via
+                var copia = ben
+                copia.aggiorna(da: [])
+                controlla("open_profile_follows_pulse", copia.vivo.ascolto == nil && !copia.suona)
+
+                // «Join their jam»: B ospita, il suo codice compare sul suo profilo, A entra
+                let stanzaB = JamClient(client: clientB)
+                let codiceB = try await ospita(stanzaB)
+                _ = await aspetta(4) { ((try? await sociale.profilo(handle: handleB))?.vivo.stanza) == codiceB }
+                let conStanza = try await sociale.profilo(handle: handleB)
+                controlla("friend_hosting_shows_code", conStanza.vivo.stanza == codiceB, conStanza.vivo.stanza ?? "nil")
+                let jamEntra = JamVera(client: server.client, lettore: app.lettore)
+                app.servizi.jam = jamEntra
+                try await jamEntra.entra(codice: codiceB)
+                controlla("join_their_jam", jamEntra.stato?.codice == codiceB && jamEntra.stato?.sonoIlPadrone == false, jamEntra.stato?.codice ?? "nil")
+                // chi è ospite di una stanza non sua non può cambiare cosa suona: «Listen with me» lo dice invece di fallire in silenzio
+                do {
+                    try await jamEntra.ascolta(con: Converti.persona(CompactUser(id: idB, handle: handleB, displayName: "Ben"), .amico, server.client),
+                                               brano: brani[6], posizione: 46)
+                    controlla("listen_with_me_blocked_for_guest", false, "no error")
+                } catch {
+                    controlla("listen_with_me_blocked_for_guest", error.localizedDescription.hasPrefix("You're in someone else's jam"), error.localizedDescription)
+                }
+                await jamEntra.esci()
+                try await stanzaB.end()
+                await stanzaB.leave()
+                _ = await aspetta(4) { ((try? await sociale.profilo(handle: handleB))?.vivo.stanza) == nil }
+                let chiusa = try await sociale.profilo(handle: handleB)
+                controlla("closed_room_code_gone", chiusa.vivo.stanza == nil, chiusa.vivo.stanza ?? "nil")
+
+                // «Listen with me»: B suona brani[6] dalla posizione detta; A apre la sua stanza, ci mette il brano alla
+                // posizione di B e invita B; B entra da un client suo e si ritrova dov'è A
+                _ = try? await clientB.putPresence(track: brani[6], positionMs: 60_000, playing: true)
+                let vistoDaA = try await sociale.profilo(handle: handleB)
+                let persona = Converti.persona(CompactUser(id: idB, handle: handleB, displayName: "Ben"), .amico, server.client)
+                let jamAscolta = JamVera(client: server.client, lettore: app.lettore)
+                app.servizi.jam = jamAscolta
+                if let ascolto = vistoDaA.vivo.ascolto {
+                    try await jamAscolta.ascolta(con: persona, brano: ascolto.brano, posizione: ascolto.posizioneOra())
+                }
+                let codiceA = jamAscolta.stato?.codice ?? ""
+                controlla("listen_with_me_room_opened", !codiceA.isEmpty && jamAscolta.stato?.sonoIlPadrone == true && jamAscolta.stato?.invitati.contains(idB) == true, codiceA)
+                let coda = await aspetta(6) { jamAscolta.stato?.corrente?.key == brani[6].key }
+                controlla("listen_with_me_track_current", coda, jamAscolta.stato?.corrente?.title ?? "nil")
+                let notificheB = try await clientB.notifications(limit: 10)
+                let invitoArrivato = notificheB.items.contains { notifica in
+                    if case .jamInvite(let c) = notifica.payload { return c == codiceA } else { return false }
+                }
+                controlla("listen_with_me_invite_reached_friend", invitoArrivato)
+                let ospiteB = JamClient(client: clientB)
+                try await ospiteB.join(code: codiceA)
+                // la posizione della stanza: partita da quella di B (60 s) più il tempo passato
+                var posizioneStanza = -1.0
+                _ = await aspetta(6) {
+                    guard let punto = await ospiteB.expectedPosition() else { return false }
+                    posizioneStanza = Double(punto.positionMs) / 1000
+                    return punto.playing && posizioneStanza >= 59 && posizioneStanza < 90
+                }
+                vivi["room_position_seconds"] = posizioneStanza
+                controlla("listen_with_me_position_near_friend", posizioneStanza >= 59 && posizioneStanza < 90, posizioneStanza)
+                // chi entra non fa ricominciare la sequenza: una seconda volta aggiunge un altro brano e basta
+                await ospiteB.leave()
+                await jamAscolta.esci()
+
+                // la privacy: B spegne la condivisione, e sul suo profilo non c'è né ascolto né stanza
+                let stanzaB2 = JamClient(client: clientB)
+                _ = try await ospita(stanzaB2)
+                _ = await aspetta(4) { ((try? await sociale.profilo(handle: handleB))?.vivo.stanza) != nil }
+                _ = try await clientB.updateProfile(ProfilePatch(privacy: PrivacyPatch(shareListening: .off)))
+                let nascosto = try await sociale.profilo(handle: handleB)
+                controlla("privacy_hides_listening_and_room", nascosto.vivo.ascolto == nil && nascosto.vivo.stanza == nil && !nascosto.suona,
+                          [nascosto.vivo.ascolto == nil, nascosto.vivo.stanza ?? "nil"])
+                _ = try await clientB.updateProfile(ProfilePatch(privacy: PrivacyPatch(shareListening: .friends)))
+                // spegnere la condivisione cancella la riga dell'ascolto: i passi dopo (il controllo periodico) la ritrovano
+                _ = try? await clientB.putPresence(track: brani[6], positionMs: 61_000, playing: true)
+                try await stanzaB2.end()
+                await stanzaB2.leave()
+
+                // togliere: la nota e lo stato spariscono dal mio profilo
+                try await sociale.imposta(nota: nil)
+                try await sociale.imposta(stato: nil)
+                let vuoto = try await sociale.profilo(handle: nil)
+                controlla("clear_note_and_status", vuoto.vivo.nota == nil && vuoto.vivo.stato == nil)
+                // un testo troppo lungo lo rifiuta il server, con parole semplici
+                do {
+                    _ = try await clientB.setNote(String(repeating: "x", count: 61))
+                    controlla("note_too_long_rejected", false, "accepted")
+                } catch {
+                    controlla("note_too_long_rejected", true)
+                }
+            } catch {
+                bene = false
+                vivi["error"] = error.localizedDescription
+            }
+            fatti.passo("live_profile", ok: bene, vivi)
+        }
+
         // 14. Discord: il server locale non lo ha, e il browser non si apre
         do {
             try await account.entraConDiscord()

@@ -7,11 +7,12 @@ import { U_COLUMNS, compactFrom, sharesListening } from './users.js';
 import { creditListening } from './stats.js';
 import { presenceFreshMs, presenceSeconds, cadence } from './cadence.js';
 import { listNotifications } from './notifications.js';
+import { PRESENCE_KEEP_MS, LIVE_COLUMNS, liveOf } from './live.js';
 
 // Oltre un intervallo di presenza (più un minuto) senza aggiornamenti non è più «sta ascoltando» ma «ultimo
 // ascolto»: presenceFreshMs in src/cadence.js.
-// L'ultimo ascolto resta visibile una settimana, poi la riga si cancella (pulizie di ogni ora).
-export const PRESENCE_KEEP_MS = 7 * 86_400_000;
+// L'ultimo ascolto resta visibile una settimana, poi la riga si cancella (pulizie di ogni ora): src/live.js.
+export { PRESENCE_KEEP_MS };
 const CONTEXT_KINDS = ['playlist', 'album', 'artist', 'jam', 'library'];
 // Sotto questa distanza una chiamata identica alla precedente non scrive niente (vedi putPresence).
 const MIN_GAP_MS = 4000;
@@ -89,7 +90,7 @@ export async function friendsActivity(c) {
   const now = c.now;
   const { results } = await c.db
     .prepare(
-      `SELECT p.track, p.position_ms, p.playing, p.context, p.updated_at, ${U_COLUMNS}
+      `SELECT p.track, p.position_ms, p.playing, p.context, p.updated_at, ${U_COLUMNS}, ${LIVE_COLUMNS}
        FROM friends f JOIN users u ON u.id = f.friend_id JOIN presence p ON p.user_id = u.id
        WHERE f.user_id = ?1 AND u.share_listening = 'friends' AND (u.private_until IS NULL OR u.private_until <= ?2)
          AND p.updated_at > ?3
@@ -105,6 +106,7 @@ export async function friendsActivity(c) {
       position_ms: row.position_ms,
       context: row.context ? JSON.parse(row.context) : null,
       updated_at: row.updated_at,
+      ...liveOf(row, now),
     })),
   });
 }

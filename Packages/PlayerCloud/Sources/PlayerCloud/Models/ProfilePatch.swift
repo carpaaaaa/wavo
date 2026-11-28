@@ -79,6 +79,10 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
     /// `.clear` la toglie. Al massimo una volta al giorno.
     public var taste: Field<TasteSummary>
 
+    /// La nota veloce: `.set(testo)` la scrive (24 ore da adesso, la scadenza la mette il server), `.clear` la toglie.
+    /// Un salvataggio qualunque la lascia com'è (`.unchanged`), così non si rimette a correre da capo.
+    public var note: Field<String> = .unchanged
+
     public init(displayName: String? = nil, bio: String? = nil, pronouns: String? = nil, location: String? = nil,
                 accent: Field<String> = .unchanged, bannerColor: Field<String> = .unchanged, theme: Field<ProfileTheme> = .unchanged,
                 card: Field<ProfileCard> = .unchanged, nameEffect: NameEffect? = nil, avatarRing: Field<AvatarRing> = .unchanged,
@@ -94,12 +98,16 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case bio, pronouns, location, accent, theme, card, status, showcase, anthem, anthems, links, handle, language, privacy, taste
+        case note
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
         case avatarRing = "avatar_ring"
         case featuredBadges = "featured_badges"
     }
+
+    /// `{ "text": "…" }`: com'è scritta una nota nella richiesta.
+    private struct NoteBody: Encodable { var text: String }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -131,6 +139,11 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
         case .unchanged: break
         case .clear: try c.encodeNil(forKey: .taste)
         case .set(let summary): try c.encode(TasteSummary(topArtists: summary.topArtists, topGenres: summary.topGenres), forKey: .taste)
+        }
+        switch note {
+        case .unchanged: break
+        case .clear: try c.encodeNil(forKey: .note)
+        case .set(let text): try c.encode(NoteBody(text: text), forKey: .note)
         }
     }
 }

@@ -3,6 +3,7 @@
 
 import { tasteJson, tasteFor } from './taste.js';
 import { visibleRing } from './decorations.js';
+import { noteOf } from './note.js';
 
 // Dove stanno le immagini per chi le scarica: di base GET /v1/media/<chiave> su questo server; con MEDIA_PUBLIC_URL
 // (lo spazio R2 aperto su un suo indirizzo) le scarica direttamente da lì, senza passare dal Worker e senza contare
@@ -34,7 +35,7 @@ const parse = (text, fallback) => {
 };
 
 // Lo stato scaduto non si mostra più, anche se la riga non è ancora stata ripulita.
-function statusOf(u, now) {
+export function statusOf(u, now) {
   const status = parse(u.status, null);
   if (!status || (status.expires_at != null && status.expires_at <= now)) return null;
   return { emoji: status.emoji ?? null, text: status.text ?? '', expires_at: status.expires_at ?? null };
@@ -101,6 +102,7 @@ export const sharesListening = (u, now) => u.share_listening === 'friends' && pr
 export function privateUser(u, now, extras = null) {
   return {
     ...profileOf(u, now, extras),
+    note: noteOf(u, now),
     views: u.views ?? 0,
     discord: discordOf(u),
     email: u.email ?? null,
@@ -129,6 +131,8 @@ export function privateUser(u, now, extras = null) {
 export function publicUser(u, now, relation, requestId = null, extras = null) {
   return {
     ...profileOf(u, now, extras),
+    // La nota veloce la vedono solo gli amici (src/note.js).
+    note: relation === 'friend' || relation === 'self' ? noteOf(u, now) : null,
     views: u.show_views ? (u.views ?? 0) : null,
     discord: u.show_discord ? discordOf(u) : null,
     taste: tasteFor(u, relation),

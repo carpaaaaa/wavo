@@ -73,13 +73,13 @@ public sealed class LettoreBarra : UserControl
         if (lettore.Corrente is { } b)
         {
             Control righe;
-            if (lettore.PuoCercareVersioni && (lettore.AvvisoBrano is null || lettore.AvvisoBrano == "Preview only"))
+            if (lettore.PuoCercareVersioni && (lettore.AvvisoBrano is null || lettore.AvvisoBrano == "Preview only" || lettore.AvvisoBrano == Lettore.NonTrovato))
             {
-                // suona solo l'anteprima: accanto all'avviso, il modo di cercare un'altra versione
-                var trova = Premi(Testo("Find full version", 12, Peso.Semi, "AccentoTesto"),
+                // suona solo l'anteprima, o non si trova: accanto all'avviso, il modo di cercare un'altra versione
+                var trova = Premi(Testo(lettore.SoloAnteprima ? "Find full version" : "Find a version", 12, Peso.Semi, "AccentoTesto"),
                                   () => app.Pannello = app.Pannello == Pannello.Versioni ? null : Pannello.Versioni, "Find the full version of this song");
                 trova.RenderTransform = null;
-                righe = Pila(1, Testo(b.Title, 13, Peso.Semi), Fila(6, Testo("Preview only", 12, Peso.Medio, "Inchiostro2"), trova));
+                righe = Pila(1, Testo(b.Title, 13, Peso.Semi), Fila(6, Testo(lettore.SoloAnteprima ? "Preview only" : "Not found", 12, Peso.Medio, "Inchiostro2"), trova));
             }
             else
             {

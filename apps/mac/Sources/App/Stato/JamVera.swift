@@ -75,6 +75,41 @@ final class JamVera: ServizioJam {
         stato?.invitati.formUnion(persone)
     }
 
+    /// «Listen with me»: una sequenza sola e aspettata, perché ogni passo vuole che il precedente sia arrivato alla stanza.
+    /// La stanza è la mia (la apro, o uso quella che ospito già), oppure una in cui posso comandare. Se sono ospite e non
+    /// posso comandare non si cambia la musica di un altro: lo dice.
+    /// Il brano entra subito dopo quello in corso, parte da zero e si porta dov'è arrivata l'altra persona; poi parte
+    /// l'invito. Lei entra solo quando lo accetta: qui non si dice mai che c'è già.
+    func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws {
+        let partenza = Date()
+        if let attuale = stato, !attuale.sonoIlPadrone, !attuale.ospitiControllano {
+            throw Avviso("You're in someone else's jam. Leave it first to listen with \(persona.nome).")
+        }
+        if stato == nil { try await apri() }
+        guard let jam, !codice.isEmpty else { throw Avviso("Couldn't open a jam. Try again.") }
+        do {
+            let prima = Set(await jam.state?.queue.map(\.id) ?? [])
+            try await jam.add(tracks: [brano], next: true)
+            // il brano nuovo si riconosce dall'id: aspettato dal primo stato che lo contiene
+            var nuovo: PlaylistItem?
+            for _ in 0..<60 where nuovo == nil {
+                nuovo = await jam.state?.queue.first { !prima.contains($0.id) && $0.track.key == brano.key }
+                if nuovo == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            }
+            guard let nuovo else { throw Avviso("The jam didn't take the song. Try again.") }
+            try await jam.skip(.item(nuovo.id))
+            // il tempo passato fra il tocco e adesso: lei è andata avanti
+            let dove = posizione + Date().timeIntervalSince(partenza)
+            try await jam.seek(to: brano.duration.map { min(dove, $0) } ?? dove)
+            _ = try await client.inviteToJam(code: codice, userIDs: [persona.id])
+            stato?.invitati.insert(persona.id)
+        } catch let avviso as Avviso {
+            throw avviso
+        } catch {
+            throw Avviso(TestiJam.frase(error))
+        }
+    }
+
     // MARK: Dentro
 
     private func prepara() async throws -> JamClient {

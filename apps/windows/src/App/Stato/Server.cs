@@ -131,7 +131,8 @@ public sealed class Server : Osservabile
     ApiClient Costruisci()
     {
         var identita = new PlayerCloud.ClientIdentity(Marchio.Nome, Marchio.Versione, Environment.MachineName);
-        var nuovo = new ApiClient(Indirizzo, identita, store: Portachiavi.Deposito());
+        // troppe richieste in poco tempo (un import grande): si aspetta e si riprova da soli, senza errori a metà
+        var nuovo = new ApiClient(Indirizzo, identita, store: Portachiavi.Deposito(), retry: RetryPolicy.Standard);
         var vecchio = reporter;
         client = nuovo;
         // la presenza si ripete ogni 5 minuti mentre suona (i cambi partono subito); il server può chiedere altro

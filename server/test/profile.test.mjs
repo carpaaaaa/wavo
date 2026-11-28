@@ -16,7 +16,7 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
   assert.deepEqual(me.body.user, {
     id: anna.id, handle: 'anna', display_name: 'Anna', bio: '', pronouns: '', location: '', accent: null, banner_color: null,
     avatar: null, banner: null, background: null, theme: null, card: null, name_effect: 'none', avatar_ring: null,
-    status: null, showcase: [], anthem: null, anthems: [], links: [], badges: [], featured_badges: [], created_at: me.body.user.created_at,
+    status: null, note: null, showcase: [], anthem: null, anthems: [], links: [], badges: [], featured_badges: [], created_at: me.body.user.created_at,
     views: 0, discord: null, email: anna.email, email_verified: true, has_password: true, google: false, taste: null, needs_handle_review: false, language: 'en',
     privacy: {
       share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
@@ -158,7 +158,7 @@ test('il profilo visto da un altro: solo la parte pubblica, col rapporto fra i d
   assert.equal(seen.status, 200);
   assert.deepEqual(Object.keys(seen.body.user).sort(), [
     'accent', 'anthem', 'anthems', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'card', 'created_at', 'discord',
-    'display_name', 'featured_badges', 'handle', 'id', 'links', 'location', 'name_effect', 'pronouns', 'relation', 'request_id', 'showcase',
+    'display_name', 'featured_badges', 'handle', 'id', 'jam', 'links', 'location', 'name_effect', 'note', 'now_playing', 'pronouns', 'relation', 'request_id', 'showcase',
     'status', 'taste', 'theme', 'views',
   ]);
   assert.equal(seen.body.user.display_name, 'Anna Pubblica');
