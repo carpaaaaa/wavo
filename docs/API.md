@@ -132,6 +132,7 @@ Everyone has one `@handle`, unique in the whole service, separate from the free-
 | GET | `/v1/users/:handle` | `{ user }`: public profile as the viewer may see it |
 | GET | `/v1/users/:handle/playlists` | public playlists, paginated |
 | GET | `/v1/users/:handle/stats` | public listening numbers (see Listening time) |
+| GET | `/v1/users/:handle/link-preview?url=` | the rich preview of one link on that profile (see Links) |
 | GET | `/v1/users/search?q=` | `{ items: [compact user] }`, at most 20 |
 | GET | `/v1/media/:key` | the image itself, cached for a year |
 
@@ -146,8 +147,10 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
   over the background
 - `name_effect`: `none` (default), `tint`, `gradient`, `wave`, `shimmer`, `typewriter` or `offset`. `glow` is still
   accepted for older profiles; current clients show it as `none`
-- `avatar_ring`: `{ color: "#RRGGBB", style }` with style `none`, `solid` or `double`. `glow` is still accepted for
-  older profiles; current clients show it as `solid`
+- `avatar_ring`: `{ color: "#RRGGBB", style, decoration? }` with style `none`, `solid` or `double`. `glow` is still
+  accepted for older profiles; current clients show it as `solid`. `decoration` is the id of a drawn decoration
+  around the photo (see Photo decorations); it is drawn in `color`, with or without the ring line (`style: "none"`).
+  Values saved before decorations existed stay valid. Sending the ring without `decoration` removes it
 - `status`: `{ emoji?, text (0 to 60), expires_at? }`. An expired status is not shown
 - `showcase`: up to 6 pinned things, each an object with `kind` (`track`, `album`, `artist` or `playlist`) and at
   most 2 KB
@@ -155,12 +158,70 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
 - `anthems`: up to 3 track snapshots, the profile songs, in order. Sending it replaces them all and wins over `anthem`;
   `[]` or `null` removes them. Profiles always carry both: `anthems` as a list and `anthem` as its first song (or `null`)
 - `links`: up to 6 `{ kind, url, label? }`. `kind` is one of `website`, `instagram`, `tiktok`, `youtube`, `x`,
-  `twitch`, `discord`, `github`, `soundcloud`, `spotify`, `other`. `url` is https only, at most 200 characters.
-  `label` is 0 to 40
+  `twitch`, `discord`, `github`, `soundcloud`, `spotify`, `other`, and is only a hint: clients recognise the platform
+  from the address. `url` is checked and stored normalised (see Links). `label` is 0 to 40
 - `featured_badges`: up to 6 `{ id, season? }` among the badges the person owns, shown first by clients
 - `handle` (see the rules above), `language` (`en` or `it`)
 
 `theme`, `card` and `avatar_ring` reject unknown keys. Unknown top-level fields are ignored.
+
+### Photo decorations
+
+A decoration is a flat figure the client draws around the photo (a stitched ring, beads, a laurel, a crown). The
+server knows only the ids and the rules to unlock them; names and drawings belong to the clients. Some are for
+everyone, the others need a badge (see Badges). The rule is enforced here: saving a decoration that is not unlocked
+answers `403 decoration_locked` and changes nothing (the whole `PATCH` is refused); an unknown id is
+`400 invalid_avatar_ring`. A decoration whose badge is gone (`member` ends with the membership) is left out of the
+profile, for the owner and for everyone else, and comes back if the badge does.
+
+| Id | Needs |
+|---|---|
+| `stitch`, `beads`, `dial`, `grooves` | nothing, for everyone |
+| `seal` | `founder`, `founder_friend`, `contributor` or `early_supporter` |
+| `rays` | `streak_7` or higher (`streak_30`, `streak_100`) |
+| `spectrum` | `minutes_1k` or higher (`minutes_10k`, `minutes_100k`) |
+| `laurel` | any season badge (`season_champion`, `season_podium`, `season_top10`) |
+| `crown` | `season_champion` |
+| `gems` | `supporter` or `member` |
+| `orbit` | `member` of tier 2 or 3 |
+
+### Links
+
+Saving: a link `url` must be a plain https address of at most 200 characters, without spaces or control characters,
+without a user name or password (`https://www.youtube.com@evil.example/` is refused), without a port, with a real
+site name (no IP numbers, no `localhost`, no names ending in `.local`, `.lan`, `.internal` and the like). It is saved
+in its normalised form (lowercase host, internationalised host in punycode, the default port dropped). Anything else
+is `400 invalid_links`. Old saved links are not rewritten until the next save.
+
+`GET /v1/users/:handle/link-preview?url=<link>` answers `{ preview }` for a link that is on that profile (as the
+viewer may see it: unknown handle and blocked pairs are `404`, a link that is not on the profile is `404`, a
+malformed `url` is `400 invalid_url`). `preview` is `null` when the link has no preview, which is every link that is
+not YouTube, Spotify or SoundCloud, and also a video that is private or gone or a site that does not answer. Else:
+`{ provider, type, url, title, author, thumbnail }`, with `provider` `youtube`, `spotify` or `soundcloud`, `type`
+the kind of thing (`video`, `playlist`, `track`, `album`, `artist`, `episode`, `show`, `set`, `user`), `url` the
+canonical address, `author` and `thumbnail` possibly `null`. Clients call it when the person points at a link, not
+when a profile opens, and keep the answer for the session. There is no preview for the platforms where the
+client shows only the icon and the handle (Instagram, TikTok, X, Twitch, GitHub, Discord, websites).
+
+What the Worker is allowed to fetch: nothing a person writes. For a recognised link it builds the address itself
+from an identifier it has checked character by character, and the only addresses it ever requests are the official
+oEmbed endpoints `https://www.youtube.com/oembed`, `https://open.spotify.com/oembed` and
+`https://soundcloud.com/oembed`. The request has 3 seconds (`LINK_PREVIEW_TIMEOUT_MS`), follows no redirects (a
+`3xx` is a failure), reads at most 64 kB and needs a JSON answer. Titles are cleaned (control and direction
+characters removed, 140 characters at most); a thumbnail is kept only when it is an https address on a fixed host of
+the site (`i.ytimg.com`, the Spotify image hosts, `*.sndcdn.com`). Clients load the thumbnail from that host.
+The recognised shapes: YouTube `watch?v=`, `youtu.be/`, `shorts/`, `live/`, `embed/` and `playlist?list=` on
+`youtube.com`, `www.`, `m.` and `music.`; Spotify `open.spotify.com/<track|album|playlist|artist|episode|show>/<id>`;
+SoundCloud `soundcloud.com/<user>`, `/<user>/<track>` and `/<user>/sets/<set>`. Short links that redirect
+(`spotify.link`, `on.soundcloud.com`) have no preview.
+
+Cache and limits: the answer is kept in D1 (`link_previews`, one row per canonical address, shared by everyone).
+A good answer, or the site saying the link is not there (`401`, `403`, `404`), is kept for a day; a failed
+attempt for an hour (an older good answer is kept meanwhile). So one link costs one download a day at most.
+Downloads that are really new are capped at 20 an hour per account and 600 an hour in all
+(`LINK_PREVIEW_USER_PER_HOUR`, `LINK_PREVIEW_ALL_PER_HOUR`); past the cap a cached answer, even an old one, is still
+served and only a link with nothing cached gets `429`. The route also counts against the search limiter (30 a minute
+per account). Rows older than a week are deleted by the hourly cleanup. Tables: `migrations/2026-11-28-link-previews.sql`.
 
 Privacy settings (all in `PATCH /v1/me` under `privacy`)
 
@@ -178,8 +239,17 @@ Images
 
 - PNG, JPEG, WebP or GIF, checked by their first bytes, not by the declared type (`400 invalid_image`). Over the
   size: `413 too_large`.
-- Each answer gives `{ url, type, animated }`. `animated` is true for a GIF with more than one frame and for an
-  animated WebP. `url` is a path on this server.
+- Each answer gives `{ url, type, animated }`. `animated` is true for a GIF with more than one frame, for an
+  animated WebP and for an APNG (a PNG with an `acTL` chunk of more than one frame; its `type` stays `image/png`).
+  `url` is a path on this server and has no file extension: clients must not guess animation from the name.
+- Animation is for everyone: photo, banner and background accept animated images with no badge or membership, within
+  the same size limits (4 MB the photo, 8 MB the banner and the background). There are no short video banners (MP4):
+  the server accepts only the four image formats above.
+- What clients do with animated images (the Mac app, and the Windows client should match): decode once and share the
+  frames between the card and the editor preview, draw the first frame only when the system asks to reduce motion
+  (or the app's own setting does), and stop animating while the window is hidden or covered or while the image is
+  scrolled out of view. Frames are scaled to the size they are drawn at; an image too big to keep in memory frame
+  by frame is decoded as it plays.
 - An image gets a new random key every time it changes, and the old object is deleted.
 - Each account has 64 MB for all its images together (`403 media_full`). `GET /v1/me` reports the use in
   `counts`.

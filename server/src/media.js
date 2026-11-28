@@ -48,9 +48,22 @@ function gifAnimated(b) {
   return false;
 }
 
+// Un PNG è animato (APNG) se prima dei dati dell'immagine ha un blocco acTL con più di un fotogramma.
+function apngAnimated(b) {
+  let i = PNG.length;
+  for (let chunks = 0; chunks < 64 && i + 12 <= b.length; chunks++) {
+    const length = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+    if (type === 'IDAT' || type === 'IEND') return false;
+    if (type === 'acTL') return length >= 8 && i + 16 <= b.length && (((b[i + 8] << 24) | (b[i + 9] << 16) | (b[i + 10] << 8) | b[i + 11]) >>> 0) > 1;
+    i += 12 + length;
+  }
+  return false;
+}
+
 /** { type, animated } dai primi byte, o null se non è PNG, JPEG, WebP o GIF. */
 export function sniffImage(bytes) {
-  if (starts(bytes, PNG) && bytes.length > PNG.length) return { type: 'image/png', animated: false };
+  if (starts(bytes, PNG) && bytes.length > PNG.length) return { type: 'image/png', animated: apngAnimated(bytes) };
   if (starts(bytes, [0xff, 0xd8, 0xff]) && bytes.length > 3) return { type: 'image/jpeg', animated: false };
   if ((starts(bytes, ascii('GIF89a')) || starts(bytes, ascii('GIF87a'))) && bytes.length >= 14) {
     return { type: 'image/gif', animated: gifAnimated(bytes) };

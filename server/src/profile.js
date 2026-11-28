@@ -15,6 +15,8 @@ import { playlistJson, PLAYLIST_COLUMNS } from './playlists.js';
 import { MAX_SNAPSHOT_BYTES, checkSnapshot } from './tracks.js';
 import { loadBadges, checkFeatured, profileExtras } from './badges.js';
 import { dayOf } from './clock.js';
+import { checkDecorationId, requireUnlocked } from './decorations.js';
+import { normalizeLink } from './links.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -120,13 +122,15 @@ function checkAnthems(raw) {
   return `[${raw.map((song) => checkSnapshot(song, 'anthem')).join(',')}]`;
 }
 
-// L'anello attorno alla foto: un colore e uno stile.
+// L'anello attorno alla foto: un colore e uno stile, e facoltativa una decorazione (src/decorations.js).
 function checkRing(raw) {
   if (raw == null) return null;
-  checkShape(raw, 'avatar_ring', ['color', 'style'], '{ "color": "#RRGGBB", "style": "solid" }');
+  checkShape(raw, 'avatar_ring', ['color', 'style', 'decoration'], '{ "color": "#RRGGBB", "style": "solid" }');
   if (typeof raw.color !== 'string' || !COLOR_RE.test(raw.color)) invalid('avatar_ring', 'avatar_ring.color must look like #RRGGBB.');
   if (!RING_STYLES.includes(raw.style)) invalid('avatar_ring', `avatar_ring.style must be one of: ${RING_STYLES.join(', ')}.`);
-  return { color: raw.color.toUpperCase(), style: raw.style };
+  const ring = { color: raw.color.toUpperCase(), style: raw.style };
+  if (raw.decoration != null) ring.decoration = checkDecorationId(raw.decoration);
+  return ring;
 }
 
 // Fino a 6 cose in vetrina: ognuna è un'istantanea con il suo tipo, al massimo 2 kB.
@@ -141,17 +145,16 @@ function checkShowcase(raw) {
   });
 }
 
-// Fino a 6 link { kind, url, label? }: il tipo da un elenco fisso (i client ne disegnano l'icona), solo https.
+// Fino a 6 link { kind, url, label? }: il tipo da un elenco fisso (è un suggerimento: i client riconoscono la
+// piattaforma dall'indirizzo, vedi src/links.js), solo https e solo indirizzi veri (niente nome e password, niente
+// numeri IP, niente porte).
 function checkLinks(raw) {
   if (!Array.isArray(raw) || raw.length > MAX_LINKS) invalid('links', `links must be a list of at most ${MAX_LINKS} links.`);
   return raw.map((link) => {
     if (!link || typeof link !== 'object' || Array.isArray(link)) invalid('links', 'Every link must be an object like { "kind": "website", "url": "https://..." }.');
     if (!LINK_KINDS.includes(link.kind)) invalid('links', `A link kind must be one of: ${LINK_KINDS.join(', ')}.`);
-    let url = null;
-    try {
-      url = typeof link.url === 'string' && link.url.length <= 200 ? new URL(link.url.trim()) : null;
-    } catch {}
-    if (!url || url.protocol !== 'https:') invalid('links', 'A link url must be an https address of at most 200 characters.');
+    const url = normalizeLink(link.url);
+    if (!url) invalid('links', 'A link url must be a plain https address of at most 200 characters: no password, no IP number, no port.');
     const out = { kind: link.kind, url: url.href };
     if (link.label != null) {
       const label = checkText(link.label, 'links', 0, 40);
@@ -199,7 +202,12 @@ export async function patchMe(c) {
   if ('links' in body) set.links = JSON.stringify(checkLinks(body.links ?? []));
   if ('theme' in body) set.theme = clearable(body.theme, (v) => JSON.stringify(checkTheme(v)));
   if ('card' in body) set.card = clearable(body.card, (v) => JSON.stringify(checkCard(v)));
-  if ('avatar_ring' in body) set.avatar_ring = clearable(body.avatar_ring, (v) => JSON.stringify(checkRing(v)));
+  if ('avatar_ring' in body) {
+    const ring = body.avatar_ring == null ? null : checkRing(body.avatar_ring);
+    // Una decorazione che non si è sbloccata non si salva: la regola sta qui, non solo nell'app.
+    if (ring?.decoration) requireUnlocked(ring.decoration, await loadBadges(c.db, c.me.id, now));
+    set.avatar_ring = ring ? JSON.stringify(ring) : null;
+  }
   if ('name_effect' in body) set.name_effect = clearable(body.name_effect, (v) => checkChoice(v, 'name_effect', NAME_EFFECTS));
   // La canzone del profilo: un'istantanea di brano, come tutte le altre. anthems ne porta fino a 3 e vince su anthem;
   // stanno nella stessa colonna, un elenco al posto del brano solo.
