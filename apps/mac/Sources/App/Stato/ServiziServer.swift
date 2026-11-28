@@ -65,6 +65,7 @@ enum Testi {
         case "library_full": return "Your library is full."
         case "not_public": return "Only public playlists can be followed."
         case "own_playlist": return "This playlist is yours."
+        case "decoration_locked": return "That photo decoration isn't unlocked yet. Pick another one."
         case "forbidden": return "You can't do that here."
         case "not_found": return nome.map { "Can't find anyone called \($0)." } ?? "This isn't here anymore."
         default:
@@ -150,17 +151,9 @@ enum Converti {
     // I legami: l'app ha tipi generici (sito, social, video, musica, codice, altro), il server tipi più precisi.
     // Verso il server si riconosce il sito dall'indirizzo; al ritorno il tipo preciso torna a quello generico.
     static func tipoServer(_ legame: Profilo.Legame) -> LinkKind {
-        let host = (legame.url.host() ?? "").lowercased()
-        func è(_ dominio: String) -> Bool { host == dominio || host.hasSuffix("." + dominio) }
-        if è("instagram.com") { return .instagram }
-        if è("tiktok.com") { return .tiktok }
-        if è("youtube.com") || è("youtu.be") { return .youtube }
-        if è("x.com") || è("twitter.com") { return .x }
-        if è("twitch.tv") { return .twitch }
-        if è("discord.gg") || è("discord.com") { return .discord }
-        if è("github.com") { return .github }
-        if è("soundcloud.com") { return .soundcloud }
-        if è("spotify.com") { return .spotify }
+        // la piattaforma si legge dall'indirizzo (PlayerCloud `LinkInfo`): un sito che somiglia a un altro non vale
+        let piattaforma = LinkInfo.platform(of: legame.url)
+        if piattaforma != .website { return piattaforma.linkKind }
         return legame.tipo == "sito" ? .website : .other
     }
 

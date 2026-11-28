@@ -57,6 +57,8 @@ export async function cleanUp(db, now) {
     // Un abbonamento disdetto vale fino alla fine del periodo pagato: passata quella il badge member va via.
     [`DELETE FROM user_badges WHERE badge_id = 'member' AND expires_at IS NOT NULL AND expires_at <= ?1`, now],
     ['DELETE FROM pending_supports WHERE expires IS NOT NULL AND expires <= ?1', now],
+    // Le anteprime dei link (src/links.js) si rifanno ogni giorno: quelle di una settimana fa non servono più.
+    ['DELETE FROM link_previews WHERE fetched_at < ?1', now - 7 * DAY_MS],
     // Lo stato scaduto e la sessione privata finita non si mostrano già più: qui si toglie anche il testo.
     [`UPDATE users SET status = NULL WHERE status IS NOT NULL AND json_extract(status, '$.expires_at') <= ?1`, now],
     ['UPDATE users SET private_until = NULL WHERE private_until <= ?1', now],

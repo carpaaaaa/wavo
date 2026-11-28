@@ -373,3 +373,19 @@ CREATE TABLE IF NOT EXISTS auth_tickets (
   expires_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS auth_tickets_user ON auth_tickets (user_id);
+
+-- Anteprime dei link del profilo (src/links.js): quello che l'oEmbed di YouTube, Spotify o SoundCloud ha risposto,
+-- una riga per indirizzo canonico (key = prime 32 cifre dello SHA-256). Valgono un giorno (status 'ok' e 'gone'),
+-- un'ora se l'ultimo tentativo è fallito ('error'); le righe di una settimana fa si cancellano ogni ora.
+-- Niente di una persona: la stessa riga serve a tutti quelli che mettono quel link.
+CREATE TABLE IF NOT EXISTS link_previews (
+  key        TEXT PRIMARY KEY,
+  provider   TEXT NOT NULL,                  -- youtube, spotify o soundcloud
+  url        TEXT NOT NULL,                  -- l'indirizzo canonico chiesto all'oEmbed
+  status     TEXT NOT NULL CHECK (status IN ('ok', 'gone', 'error')),
+  title      TEXT,
+  author     TEXT,
+  thumbnail  TEXT,                           -- https, da un host fisso del sito
+  fetched_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS link_previews_fetched ON link_previews (fetched_at);

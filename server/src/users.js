@@ -2,6 +2,7 @@
 // e quella compatta (dentro agli elenchi: amici, proprietario di una playlist, persone in una stanza).
 
 import { tasteJson, tasteFor } from './taste.js';
+import { visibleRing } from './decorations.js';
 
 // Dove stanno le immagini per chi le scarica: di base GET /v1/media/<chiave> su questo server; con MEDIA_PUBLIC_URL
 // (lo spazio R2 aperto su un suo indirizzo) le scarica direttamente da lì, senza passare dal Worker e senza contare
@@ -75,7 +76,7 @@ function profileOf(u, now, extras) {
     theme: parse(u.theme, null),
     card: parse(u.card, null),
     name_effect: u.name_effect || 'none',
-    avatar_ring: parse(u.avatar_ring, null),
+    avatar_ring: visibleRing(parse(u.avatar_ring, null), extras?.badges),
     status: statusOf(u, now),
     showcase: parse(u.showcase, []),
     // Le canzoni del profilo stanno nella colonna anthem: un brano solo (come prima) o un elenco fino a 3.

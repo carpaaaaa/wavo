@@ -1,4 +1,5 @@
 import AppKit
+import PlayerCloud
 import PlayerModels
 import SwiftUI
 import UniformTypeIdentifiers
@@ -51,6 +52,7 @@ struct FoglioModificaProfilo: View {
     @State private var brani: [Track] = []
     @State private var cercaDisco = ""
     @State private var dischi: [Album] = []
+    @State private var indizio: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -61,21 +63,30 @@ struct FoglioModificaProfilo: View {
                 Text("Edit profile").carattere(21, .grassetto, stretto: -0.02).foregroundStyle(Tema.inchiostro)
                     .padding(.bottom, 14)
                 SegmentiPiano(voci: Scheda.allCases.map { ($0, $0.nome) }, scelta: $scheda)
-                ScrollView {
-                    Group {
-                        switch scheda {
-                        case .identita: identita
-                        case .aspetto: aspettoScheda
-                        case .musica: musica
-                        case .badge: badge
-                        case .legami: legamiScheda
-                        case .riservatezza: riservatezzaScheda
+                ScrollViewReader { riga in
+                    ScrollView {
+                        Group {
+                            switch scheda {
+                            case .identita: identita
+                            case .aspetto: aspettoScheda
+                            case .musica: musica
+                            case .badge: badge
+                            case .legami: legamiScheda
+                            case .riservatezza: riservatezzaScheda
+                            }
                         }
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(height: 1).id("fondo")
                     }
-                    .padding(.vertical, 18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .scrollIndicators(.never)
+                    // solo nelle prove (`PROVA_SCORRI=1`): il foglio si scorre fino in fondo, per vedere la parte che sta sotto
+                    .task {
+                        guard Prova.valore("PROVA_SCORRI") != nil else { return }
+                        try? await Task.sleep(for: .seconds(1.2))
+                        riga.scrollTo("fondo", anchor: .bottom)
+                    }
                 }
-                .scrollIndicators(.never)
                 HStack(spacing: 8) {
                     if let avviso { RigaAvviso(avviso) }
                     Spacer(minLength: 8)
@@ -89,6 +100,8 @@ struct FoglioModificaProfilo: View {
         }
         .frame(width: 880, height: 620)
         .background(Tema.fondo)
+        // le immagini animate si fermano con il movimento ridotto, anche quelle dei selettori
+        .environment(\.effettiSpenti, fermo || ridotti)
         .task { await carica() }
     }
 
@@ -97,7 +110,7 @@ struct FoglioModificaProfilo: View {
     /// La scheda dal vivo: quello che si cambia a destra si vede subito qui.
     private var anteprima: some View {
         ScrollView {
-            SchedaProfilo(profilo: bozza, larghezza: 300)
+            SchedaProfilo(profilo: bozza, larghezza: 300, legamiVivi: false)
                 .padding(18)
         }
         .scrollIndicators(.never)
@@ -114,6 +127,8 @@ struct FoglioModificaProfilo: View {
                     .frame(width: 96, alignment: .leading)
                 SceltaImmagine(titolo: "Banner", url: $bozza.banner)
             }
+            Text("Animated GIF, WebP and PNG work too. Photo up to 4 MB, banner up to 8 MB.")
+                .carattere(12).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
             voce("Name") { Campo(titolo: "The name others see", testo: $bozza.nome) }
             voce("@name", alto: true) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -218,12 +233,20 @@ struct FoglioModificaProfilo: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 titoletto("Photo ring")
-                // lo stile e, accanto, il colore: su una riga sola, così la scheda Look sta tutta nel foglio
+                // lo stile e, accanto, il colore: su una riga sola
                 HStack(spacing: 10) {
                     SegmentiPiano(voci: [(0, "None"), (1, "Line"), (2, "Double")], scelta: Binding(
-                        get: { bozza.anello.map { $0.doppio ? 2 : 1 } ?? 0 },
+                        get: { guard let anello = bozza.anello, anello.linea else { return 0 }; return anello.doppio ? 2 : 1 },
                         set: { modo in
-                            bozza.anello = modo == 0 ? nil : Profilo.Anello(colore: bozza.anello?.colore ?? coloreAnelloProfilo, doppio: modo == 2)
+                            if modo == 0 {
+                                // senza linea, ma con una decorazione scelta, l'anello resta per il colore
+                                if bozza.anello?.decorazione != nil { bozza.anello?.linea = false } else { bozza.anello = nil }
+                            } else {
+                                var anello = bozza.anello ?? Profilo.Anello(colore: coloreAnelloProfilo)
+                                anello.linea = true
+                                anello.doppio = modo == 2
+                                bozza.anello = anello
+                            }
                         }))
                         .frame(width: 186)
                     if bozza.anello != nil {
@@ -233,6 +256,54 @@ struct FoglioModificaProfilo: View {
                     }
                 }
             }
+
+            decorazioniFoto
+        }
+    }
+
+    // MARK: Decorazioni
+
+    /// Le decorazioni della foto: una griglia di tessere, quelle chiuse con il lucchetto e, toccandole, cosa serve per aprirle.
+    private var decorazioniFoto: some View {
+        let scelta = bozza.anello?.decorazione
+        return VStack(alignment: .leading, spacing: 10) {
+            titoletto("Photo decoration")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                TesseraDecorazione(decorazione: nil, aperta: true, scelta: scelta == nil) { sceglieDecorazione(nil) }
+                ForEach(AvatarDecoration.catalogue, id: \.rawValue) { decorazione in
+                    TesseraDecorazione(decorazione: decorazione, aperta: bozza.puoUsare(decorazione), scelta: scelta == decorazione.rawValue) {
+                        sceglieDecorazione(decorazione)
+                    }
+                }
+            }
+            if let indizio {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Icona("lock", misura: 11, peso: .semibold)
+                    Text(indizio).carattere(12.5, .semi).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Tema.inchiostro)
+                .transition(.opacity)
+            }
+        }
+        .animation(Tema.breve, value: indizio)
+    }
+
+    private func sceglieDecorazione(_ decorazione: AvatarDecoration?) {
+        guard let decorazione else {
+            indizio = nil
+            if bozza.anello?.linea == false { bozza.anello = nil } else { bozza.anello?.decorazione = nil }
+            return
+        }
+        guard bozza.puoUsare(decorazione) else {
+            // chiusa: non si sceglie, si dice cosa serve
+            indizio = "\(decorazione.nome) needs: \(decorazione.requisito ?? "a badge")."
+            return
+        }
+        indizio = nil
+        withAnimation(Tema.breve) {
+            var anello = bozza.anello ?? Profilo.Anello(colore: coloreAnelloProfilo, linea: false)
+            anello.decorazione = decorazione.rawValue
+            bozza.anello = anello
         }
     }
 
@@ -442,18 +513,37 @@ struct FoglioModificaProfilo: View {
 
     // MARK: Legami
 
+    /// L'indirizzo scritto, se è un https che si può aprire.
+    private func indirizzo(_ testo: String) -> URL? {
+        guard let url = URL(string: testo.trimmingCharacters(in: .whitespaces)), url.scheme == "https", url.host() != nil else { return nil }
+        return url
+    }
+
     private var legamiScheda: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach($legami) { $legame in
-                HStack(spacing: 8) {
-                    MenuPillola(titolo: Profilo.Legame.tipi.first { $0.id == legame.tipo }?.nome ?? "Other", largo: 112) {
-                        ForEach(Profilo.Legame.tipi, id: \.id) { tipo in
-                            Button(tipo.nome) { legame.tipo = tipo.id }
+                let url = indirizzo(legame.testo)
+                let vista = url.map(LinkInfo.describe)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        // il segno cambia da solo mentre si scrive: la piattaforma si legge dall'indirizzo
+                        GlifoPiattaforma(piattaforma: vista?.platform ?? .website, lato: 16)
+                            .foregroundStyle(vista == nil ? Tema.inchiostro3 : Tema.inchiostro)
+                            .frame(width: 34, height: 34)
+                            .background(Tema.piano, in: .circle)
+                        Campo(titolo: "https://", testo: $legame.testo)
+                        PulsanteIcona(nome: "xmark", etichetta: "Remove this link", misura: 10, lato: 24) {
+                            withAnimation(Tema.molla) { legami.removeAll { $0.id == legame.id } }
                         }
                     }
-                    Campo(titolo: "https://", testo: $legame.testo, icona: Profilo.Legame.tipi.first { $0.id == legame.tipo }?.icona ?? "link")
-                    PulsanteIcona(nome: "xmark", etichetta: "Remove this link", misura: 10, lato: 24) {
-                        withAnimation(Tema.molla) { legami.removeAll { $0.id == legame.id } }
+                    // come comparirà sulla scheda
+                    if let vista {
+                        Text(vista.handle.map { "\($0) on \(vista.platform.displayName)" } ?? (vista.platform == .website ? vista.host
+                             : vista.canPreview ? "\(vista.platform.displayName), with a preview" : "\(vista.platform.displayName) link"))
+                            .carattere(12).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+                            .padding(.leading, 42)
+                    } else if !legame.testo.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Text("Needs an address that starts with https://").carattere(12).foregroundStyle(Tema.inchiostro2).padding(.leading, 42)
                     }
                 }
             }
@@ -462,7 +552,8 @@ struct FoglioModificaProfilo: View {
                     withAnimation(Tema.molla) { legami.append(LegameBozza(tipo: "sito", testo: "")) }
                 }
             }
-            Text("Up to six, only addresses that start with https.").carattere(12.5).foregroundStyle(Tema.inchiostro2)
+            Text("Up to six, only addresses that start with https. YouTube, Spotify and SoundCloud links show a preview when someone points at them.")
+                .carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
             voce("Discord") { Campo(titolo: "Your name on Discord", testo: $discord, icona: "bubble.left") }
                 .padding(.top, 12)
         }
@@ -510,6 +601,8 @@ struct FoglioModificaProfilo: View {
         if let profilo = try? await app.servizi.sociale.profilo(handle: nil) { prepara(profilo) }
         if let scelte = try? await app.servizi.sociale.riservatezza() { riservatezza = scelte }
         pronto = true
+        // solo nelle prove: `PROVA_INDIZIO=<id>` fa come se si toccasse quella decorazione
+        if let id = Prova.valore("PROVA_INDIZIO") { sceglieDecorazione(AvatarDecoration(rawValue: id)) }
     }
 
     private func prepara(_ profilo: Profilo) {
@@ -850,5 +943,44 @@ private struct SceltaAnello: View {
             }
             PozzettoColore(hex: $hex, etichetta: "Ring color: custom", scelto: !campioni.contains { $0.0 == hex }, mostraSempre: false)
         }
+    }
+}
+
+/// Una tessera della griglia delle decorazioni: la foto di prova con la decorazione e il nome sotto. Chiusa, ha il
+/// lucchetto e si vede più piano. Scelta, ha un filo d'inchiostro attorno a 4 punti (raggio 12 dentro, 16 fuori).
+private struct TesseraDecorazione: View {
+    let decorazione: AvatarDecoration?
+    let aperta: Bool
+    let scelta: Bool
+    let azione: () -> Void
+
+    var body: some View {
+        Button(action: azione) {
+            VStack(spacing: 2) {
+                ZStack {
+                    Circle().fill(Tema.inchiostro.opacity(0.12)).frame(width: 40, height: 40)
+                    if let decorazione {
+                        DisegnoDecorazione(decorazione: decorazione, colore: Tema.inchiostro, lato: 40)
+                    } else {
+                        Icona("nosign", misura: 14).foregroundStyle(Tema.inchiostro3)
+                    }
+                }
+                .frame(height: 72)
+                .opacity(aperta ? 1 : 0.4)
+                Text(decorazione?.nome ?? "None").carattere(11, .semi).foregroundStyle(scelta ? Tema.inchiostro : Tema.inchiostro2)
+            }
+            .padding(.bottom, 6)
+            .frame(maxWidth: .infinity)
+            .background(Tema.piano, in: .rect(cornerRadius: 16, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if !aperta { Icona("lock.fill", misura: 9.5).foregroundStyle(Tema.inchiostro2).padding(9) }
+            }
+            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelta ? 1 : 0) }
+            .contentShape(.rect(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(Premuto())
+        .accessibilityLabel("Photo decoration: \(decorazione?.nome ?? "none")" + (aperta ? "" : ", locked. \(decorazione?.requisito ?? "")"))
+        .accessibilityAddTraits(scelta ? .isSelected : [])
+        .help(aperta ? (decorazione?.nome ?? "No decoration") : "\(decorazione?.nome ?? ""): \(decorazione?.requisito ?? "")")
     }
 }

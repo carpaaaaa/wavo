@@ -122,5 +122,26 @@ Listening amounts are seconds, so the leaderboard reads "0 min": real, not a dis
   Saving the profile rewrites the showcase from the app's albums, so non-album entries set by another client drop.
 - A login answering `email_not_verified` carries no `dev_code` (the server sent a new code by itself).
 - Presence context (playlist/album) is not sent: the player does not say where a track was started from.
-- Server images have no file extension: animated GIF covers in `CopertinaViva` (which checks `.gif`) show still.
+- Server images have no file extension: animated GIF covers in `CopertinaViva` (which checks `.gif`) show still. Profile photos and banners no longer have this problem (see Profile identity below): they are read by their bytes.
 - Discord-only accounts have no email: Settings shows it empty.
+
+## Profile identity (28 Nov): moving images, photo decorations, links
+
+- `Design/ImmagineAnimata.swift`: `Immagine` (the view every profile image uses) draws GIF, animated WebP and APNG through ImageIO, decided
+  by the bytes, never the file name. `SequenzaImmagine` decodes once at the size it is drawn (steps of 256, 512, 768, 1024 px so the card and the
+  editor preview share the frames), all frames in the background when they fit in 40 MB, else one frame ahead keeping three. `VistaAnimata`
+  runs one timer with the frame delays and only while the image shows: it stops when the window is hidden, covered or miniaturized, when the app
+  is hidden, when the image scrolls out (`onScrollVisibilityChange` plus the clip view of the enclosing scroll view). With reduce motion (system
+  or the app's `riduciEffettiProfili`) it keeps the first frame. Measured: about 1% of one core while a 660x240, 36 frame GIF plays, debug build.
+- `Design/DecorazioniFoto.swift`: 11 flat decorations drawn with `Canvas`, in the ring color, one slow light pass on appear and on hover.
+  The catalogue and unlock rules are `AvatarDecoration` in PlayerCloud (a test compares them with `server/src/decorations.js`).
+  `Profilo.Anello` gained `linea` (false = decoration only) and `decorazione`.
+- `Design/LegamiScheda.swift`: link pills (`LinkInfo` in PlayerCloud reads platform and handle from the address), drawn glyphs, hover card for
+  YouTube, Spotify and SoundCloud. The card asks the server only when pointed at (`ServizioSociale.anteprimaLegame`) and `AnteprimeLegami`
+  keeps the answers for the session. The editor preview passes `legamiVivi: false`: unsaved links are unknown to the server.
+- Test switches (DEBUG): `PROVA_ANIMA_T=<s>` (frame at that time, no timer), `PROVA_ANIMA_FORZA=1` (timer even in the off-screen window),
+  `PROVA_DECORAZIONE=<id|none>`, `PROVA_ANELLO=none|line|double`, `PROVA_DECORAZIONE_T=<0..1>` (light pass frozen), `PROVA_LEGAME_APERTO=<n>`
+  (hover card open), `PROVA_ANTEPRIMA=lenta` (never answers), `PROVA_SENZA_BADGE=1`, `PROVA_INDIZIO=<id>`, `PROVA_SCORRI=1` (editor scrolled
+  to the bottom), `PROVA_GIF=<file>` (already there: photo, banner and background).
+- Not done: short MP4 banners. The server takes only the four image formats and an MP4 needs its own sniffing, duration and size rules and an
+  AVPlayerLayer; it is not cheap or safe enough for this round.

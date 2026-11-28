@@ -26,6 +26,7 @@ import * as pages from './pages.js';
 import { useMediaBase } from './users.js';
 import * as support from './support.js';
 import * as taste from './taste.js';
+import * as links from './links.js';
 
 export { JamRoom } from './room.js';
 
@@ -170,6 +171,11 @@ async function routeAuthed(c, parts, method) {
     if (n === 3) return only(method, 'GET', () => profile.getUser(c, b));
     if (n === 4 && x === 'playlists') return only(method, 'GET', () => profile.getUserPlaylists(c, b));
     if (n === 4 && x === 'stats') return only(method, 'GET', async () => stats.getUserStats(c, await profile.visibleUser(c, b)));
+    // L'anteprima ricca di un link del profilo (src/links.js): un tetto per account, come le ricerche.
+    if (n === 4 && x === 'link-preview') {
+      await rateLimit(c.env.RL_SEARCH, c.me.id);
+      return only(method, 'GET', async () => links.getLinkPreview(c, await profile.visibleUser(c, b)));
+    }
     notFound();
   }
 

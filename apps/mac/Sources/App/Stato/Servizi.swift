@@ -369,6 +369,8 @@ extension ServizioLibreria {
     func rimuoviAmico(_ id: String) async throws
     func cercaPersone(_ testo: String) async throws -> [Persona]
     func profilo(handle: String?) async throws -> Profilo
+    /// L'anteprima ricca di un link del profilo di quella persona (YouTube, Spotify, SoundCloud), o nulla se non ce n'è.
+    func anteprimaLegame(handle: String, url: URL) async -> AnteprimaLegame?
     func salva(_ modifica: ModificaProfilo) async throws -> Profilo
     func riservatezza() async throws -> Riservatezza
     func salva(_ riservatezza: Riservatezza) async throws

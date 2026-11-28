@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import PlayerCloud
 import SwiftUI
 
 // Quello che rende un profilo personale, tutto dentro la scheda come su Discord: le due tinte della sfumatura,
@@ -232,105 +233,7 @@ enum Grana {
     }()
 }
 
-// MARK: - Immagini
-
-/// Un'immagine del profilo: ferma o animata, dalla rete o da un file appena scelto. Riempie lo spazio e si ritaglia.
-struct Immagine: View {
-    let url: URL?
-    var raggio: CGFloat = 0
-    /// Falso tiene ferme le immagini animate.
-    var anima = true
-
-    var body: some View {
-        if let url, url.pathExtension.lowercased() == "gif" {
-            ImmagineViva(url: url, raggio: raggio, anima: anima)
-        } else if let url, url.isFileURL {
-            ImmagineDaFile(url: url).clipShape(.rect(cornerRadius: raggio, style: .continuous))
-        } else {
-            Copertina(url: url, raggio: raggio)
-        }
-    }
-}
-
-/// Un file del disco, letto una volta sola.
-private struct ImmagineDaFile: View {
-    let url: URL
-    @State private var figura: NSImage?
-
-    var body: some View {
-        Color.clear
-            .overlay {
-                if let figura { Image(nsImage: figura).resizable().scaledToFill() } else { Tema.piano }
-            }
-            .clipped()
-            .task(id: url) { figura = NSImage(contentsOf: url) }
-    }
-}
-
-/// Un'immagine animata: la disegna la vista di sistema, che fa scorrere i fotogrammi da sola.
-struct ImmagineViva: NSViewRepresentable {
-    let url: URL
-    var raggio: CGFloat = 0
-    var anima = true
-
-    func makeNSView(context: Context) -> Contenitore { Contenitore() }
-
-    func updateNSView(_ vista: Contenitore, context: Context) {
-        vista.raggio = raggio
-        vista.immagine.animates = anima
-        vista.carica(url)
-    }
-
-    /// Tiene l'immagine più grande di sé quanto basta per riempirsi senza deformarla, e taglia quello che avanza.
-    final class Contenitore: NSView {
-        let immagine = NSImageView()
-        var raggio: CGFloat = 0 { didSet { needsLayout = true } }
-        private var caricato: URL?
-        private var compito: Task<Void, Never>?
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            wantsLayer = true
-            layer?.masksToBounds = true
-            immagine.imageScaling = .scaleAxesIndependently
-            immagine.animates = true
-            addSubview(immagine)
-        }
-
-        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("non si crea da file") }
-
-        override func layout() {
-            super.layout()
-            let mezzo = min(bounds.width, bounds.height) / 2
-            layer?.cornerRadius = min(raggio, mezzo)
-            layer?.cornerCurve = raggio >= mezzo ? .circular : .continuous
-            guard let misura = immagine.image?.size, misura.width > 0, misura.height > 0 else { immagine.frame = bounds; return }
-            let scala = max(bounds.width / misura.width, bounds.height / misura.height)
-            let largo = misura.width * scala, alto = misura.height * scala
-            immagine.frame = NSRect(x: (bounds.width - largo) / 2, y: (bounds.height - alto) / 2, width: largo, height: alto)
-        }
-
-        func carica(_ url: URL) {
-            guard url != caricato else { return }
-            caricato = url
-            compito?.cancel()
-            compito = Task { [weak self] in
-                let dati = await Self.leggi(url)
-                guard !Task.isCancelled, let self, let dati, let figura = NSImage(data: dati) else { return }
-                self.immagine.image = figura
-                self.needsLayout = true
-            }
-        }
-
-        private nonisolated static func leggi(_ url: URL) async -> Data? {
-            if url.isFileURL { return try? Data(contentsOf: url) }
-            return try? await URLSession.shared.data(from: url).0
-        }
-
-        // è solo un'immagine: i clic passano a quello che c'è sotto
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
-}
+// Le immagini (ferme e animate) stanno in ImmagineAnimata.swift.
 
 // MARK: - Foto
 
@@ -354,6 +257,11 @@ struct FotoProfilo: View {
         }
         .frame(width: lato, height: lato)
         .overlay { anelli }
+        .overlay {
+            if let id = profilo.anello?.decorazione {
+                DecorazioneFoto(decorazione: AvatarDecoration(rawValue: id), colore: Color(hex: profilo.anello?.colore ?? profilo.tinta), lato: lato)
+            }
+        }
         .accessibilityLabel("Photo of \(profilo.nome)")
     }
 
@@ -362,6 +270,9 @@ struct FotoProfilo: View {
         switch profilo.anello {
         case nil:
             // il bordo serve a staccare la foto dal banner; senza banner la foto sta sulla scheda e basta
+            if profilo.banner != nil { banda(tinta.bordo, 5, 5) }
+        case let anello? where !anello.linea:
+            // solo la decorazione: la foto ha il suo bordo, senza la linea colorata
             if profilo.banner != nil { banda(tinta.bordo, 5, 5) }
         case let anello? where anello.doppio:
             let colore = Color(hex: anello.colore)

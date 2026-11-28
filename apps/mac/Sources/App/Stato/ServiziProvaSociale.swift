@@ -223,7 +223,9 @@ final class MondoProva {
         let calendario = Calendar(identifier: .gregorian)
         func giorno(_ anno: Int, _ mese: Int, _ g: Int) -> Date? { calendario.date(from: DateComponents(year: anno, month: mese, day: g)) }
         let scorsa = Self.stagione(mesiFa: 1)
-        let ottenuti = [
+        // `PROVA_SENZA_BADGE=1`: solo due badge, per vedere le decorazioni chiuse
+        let pochi = Prova.valore("PROVA_SENZA_BADGE") != nil
+        let ottenuti = pochi ? [Badge(id: "mover"), Badge(id: "host")] : [
             Badge(id: "founder", ottenuto: giorno(2026, 3, 2)), Badge(id: "early_supporter", ottenuto: giorno(2026, 3, 2)),
             Badge(id: "season_champion", stagione: scorsa, posto: 1, ottenuto: Self.fine(scorsa)),
             Badge(id: "streak_30", ottenuto: giorno(2026, 10, 16)), Badge(id: "host", ottenuto: giorno(2026, 9, 21)),
@@ -249,14 +251,21 @@ final class MondoProva {
         profilo.schedaSfocatura = 18
         profilo.accento = 0x6E7FD8
         profilo.effettoNome = .nessuno
-        profilo.anello = Profilo.Anello(colore: 0x6E7FD8)
+        // la decorazione si cambia con `PROVA_DECORAZIONE=<id>` (`none` la toglie) e la linea con `PROVA_ANELLO=none|line|double`
+        let decorazione = Prova.valore("PROVA_DECORAZIONE").map { $0 == "none" ? nil : $0 } ?? (pochi ? nil : "laurel")
+        let anello = Prova.valore("PROVA_ANELLO") ?? "line"
+        profilo.anello = Profilo.Anello(colore: 0x6E7FD8, doppio: anello == "double", linea: anello != "none", decorazione: decorazione)
         profilo.inni = Array(brani.dropFirst(2).prefix(3))
         profilo.luogo = "Milano"
         profilo.pronomi = "he/him"
+        // tre con l'anteprima ricca (YouTube, Spotify, SoundCloud), poi un social, il codice e un sito
         profilo.legami = [
+            Profilo.Legame(tipo: "video", url: URL(string: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")!, etichetta: nil),
+            Profilo.Legame(tipo: "musica", url: URL(string: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")!, etichetta: nil),
+            Profilo.Legame(tipo: "musica", url: URL(string: "https://soundcloud.com/forss/flickermood")!, etichetta: nil),
+            Profilo.Legame(tipo: "social", url: URL(string: "https://instagram.com/carpa")!, etichetta: nil),
+            Profilo.Legame(tipo: "codice", url: URL(string: "https://github.com/carpaaaaa/wavo")!, etichetta: nil),
             Profilo.Legame(tipo: "sito", url: URL(string: "https://carpa.example.com")!, etichetta: nil),
-            Profilo.Legame(tipo: "social", url: URL(string: "https://social.example.com/@carpa")!, etichetta: nil),
-            Profilo.Legame(tipo: "codice", url: URL(string: "https://code.example.com/carpa")!, etichetta: nil),
         ]
         profilo.visite = riservatezza.mostraVisite ? 2418 : nil
         profilo.discord = "carpa"
@@ -350,7 +359,9 @@ final class MondoProva {
             profilo.inno = brani.dropFirst(7).first
             profilo.visite = 1206
             profilo.legami = [Profilo.Legame(tipo: "sito", url: URL(string: "https://giulia.example.com")!, etichetta: nil),
-                              Profilo.Legame(tipo: "video", url: URL(string: "https://video.example.com/giuli")!, etichetta: nil)]
+                              Profilo.Legame(tipo: "video", url: URL(string: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")!, etichetta: nil)]
+            profilo.anello?.decorazione = "gems"
+            profilo.anello?.linea = false
         case 1:
             profilo.effettoNome = .luccichio
             profilo.anello = Profilo.Anello(colore: persona.colore)
@@ -365,6 +376,19 @@ final class MondoProva {
             profilo.carattereNome = .wide
             profilo.inno = brani.dropFirst(11).first
         default: break
+        }
+        // le decorazioni degli altri, ognuna fra quelle che avrebbero sbloccato: chi è membro i gioielli, chi è stato sul podio
+        // l'alloro, qualcuno una delle libere
+        if profilo.anello?.decorazione == nil && posto > 3 {
+            let libere = ["stitch", "beads", "dial", "grooves"]
+            let scelta = posto % 6 == 1 ? "gems" : posto % 4 == 0 ? "laurel" : posto % 3 == 0 ? libere[posto % 4] : nil
+            if let scelta { profilo.anello = Profilo.Anello(colore: persona.colore, linea: posto % 2 == 0, decorazione: scelta) }
+        }
+        // qualche link in più per vedere le pillole: un social col suo nome, e il codice
+        if posto > 3 {
+            if posto % 2 == 0 { profilo.legami.append(Profilo.Legame(tipo: "social", url: URL(string: "https://instagram.com/\(handle.replacingOccurrences(of: ".", with: "_"))")!, etichetta: nil)) }
+            if posto % 5 == 0 { profilo.legami.append(Profilo.Legame(tipo: "codice", url: URL(string: "https://github.com/\(handle.replacingOccurrences(of: ".", with: "-"))")!, etichetta: nil)) }
+            if posto % 3 == 0 { profilo.legami.append(Profilo.Legame(tipo: "musica", url: URL(string: "https://soundcloud.com/\(handle.replacingOccurrences(of: ".", with: "-"))/mix-\(posto)")!, etichetta: nil)) }
         }
         return profilo
     }
@@ -439,6 +463,20 @@ final class MondoProva {
         return altro
     }
 
+    func anteprimaLegame(handle: String, url: URL) async -> AnteprimaLegame? {
+        // un'attesa breve come quella della rete, poi quello che direbbe il sito; le miniature sono copertine del mondo di prova
+        try? await Task.sleep(for: .milliseconds(Prova.valore("PROVA_ANTEPRIMA") == "lenta" ? 600_000 : 350))
+        let album = await mondo.materiale().album
+        let miniatura = album.dropFirst(url.absoluteString.utf8.reduce(0) { $0 &+ Int($1) } % max(1, album.count)).first?.artwork
+        let host = url.host() ?? ""
+        if host.contains("youtube") || host == "youtu.be" {
+            return AnteprimaLegame(fornitore: "YouTube", tipo: "video", titolo: "Slow synths for rainy Sundays (live in the studio)", autore: "carpa", miniatura: miniatura)
+        }
+        if host.contains("spotify") { return AnteprimaLegame(fornitore: "Spotify", tipo: "track", titolo: "Notti in tangenziale", miniatura: miniatura) }
+        if host.contains("soundcloud") { return AnteprimaLegame(fornitore: "SoundCloud", tipo: "track", titolo: "Flickermood", autore: "Forss", miniatura: miniatura) }
+        return nil
+    }
+
     func salva(_ modifica: ModificaProfilo) async throws -> Profilo {
         var profilo = await mondo.mioProfilo()
         let nome = modifica.nome.trimmingCharacters(in: .whitespaces)
@@ -451,6 +489,7 @@ final class MondoProva {
         guard modifica.legami.count <= 6, modifica.legami.allSatisfy({ $0.url.scheme == "https" }) else {
             throw Avviso("Up to six links, each starting with https.")
         }
+        if let id = modifica.anello?.decorazione, !profilo.puoUsare(id: id) { throw Avviso("That photo decoration isn't unlocked yet. Pick another one.") }
         profilo.nome = nome
         profilo.handle = modifica.handle
         profilo.bio = modifica.bio
