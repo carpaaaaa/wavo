@@ -144,6 +144,8 @@ struct Profilo: Hashable {
     /// Quello che sta ascoltando, se lo condivide.
     var ascolta: Track? = nil
     var suona = false
+    /// Il profilo vivo: stato scritto, nota veloce, cosa ascolta (con la posizione) e la stanza che ospita.
+    var vivo = Vivo()
     var playlist: [Lista] = []
     var inComune: [Persona] = []
 
@@ -393,14 +395,14 @@ struct SchedaProfilo<Azioni: View>: View {
             banner
             VStack(spacing: 12) {
                 FotoProfilo(profilo: profilo, tinta: tinta, lato: 88)
+                    .overlay(alignment: .top) { NotaSullaFoto(profilo: profilo) }
                     .padding(.top, -44)
                 VStack(spacing: 4) {
                     NomeProfilo(testo: profilo.nome, effetto: profilo.effettoNome, carattere: profilo.carattereNome, tinta: tinta)
                         .frame(maxWidth: larghezza - 40)
                     chiSono
                 }
-                // sul mio profilo quello che ascolto lo dice già il lettore
-                if profilo.amicizia != .io, let brano = profilo.ascolta { inAscolto(brano, tinta) }
+                StatoSullaScheda(profilo: profilo, larghezza: larghezza - 40)
                 if !profilo.badge.isEmpty {
                     StrisciaBadge(badge: profilo.badge, margine: larghezza / 2 - 10, apri: apriBadge)
                 }
@@ -408,6 +410,8 @@ struct SchedaProfilo<Azioni: View>: View {
                     Text(profilo.bio).carattere(13).foregroundStyle(Tema.inchiostro2)
                         .multilineTextAlignment(.center).frame(maxWidth: 250)
                 }
+                // cosa ascolta adesso: sul mio profilo il lettore, su quello di un amico quello che ha detto
+                SchedaAscolto(profilo: profilo, tinta: tinta)
                 if !profilo.inni.isEmpty { canzoni }
                 if !profilo.legami.isEmpty || profilo.discord != nil { legami }
                 azioni
@@ -443,7 +447,7 @@ struct SchedaProfilo<Azioni: View>: View {
                 .help("Profile views")
             }
         }
-        .frame(height: profilo.banner == nil ? 96 : 118)
+        .frame(height: (profilo.banner == nil ? 96 : 118) + profilo.altezzaNota)
         .frame(maxWidth: .infinity)
         .clipped()
     }
@@ -462,19 +466,6 @@ struct SchedaProfilo<Azioni: View>: View {
         }
         .foregroundStyle(Tema.inchiostro2)
         .lineLimit(1)
-    }
-
-    /// Quello che sta ascoltando un amico: una riga sola sotto il nome.
-    private func inAscolto(_ brano: Track, _ tinta: TintaProfilo) -> some View {
-        HStack(spacing: 7) {
-            Barre(attive: profilo.suona && !spenti, colore: tinta.nome)
-            Text(brano.title).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro)
-            Text(brano.artistLine).carattere(12).foregroundStyle(Tema.inchiostro2)
-        }
-        .lineLimit(1)
-        .frame(maxWidth: larghezza - 60)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Listening to \(brano.title), \(brano.artistLine)")
     }
 
     /// Le canzoni del profilo, fino a 3, in una tessera sola con un filo fra una e l'altra.

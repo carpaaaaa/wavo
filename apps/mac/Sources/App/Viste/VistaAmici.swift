@@ -19,6 +19,7 @@ struct VistaAmici: View {
         ScrollView {
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 26) {
+                    StrisciaNote(amici: amici)
                     if !inAscolto.isEmpty { ascolto }
                     tutti
                 }
@@ -209,8 +210,8 @@ struct RigaAmicoInAscolto: View {
             Button(action: apri) {
                 HStack(spacing: 12) {
                     Avatar(url: amico.foto, nome: amico.nome, lato: 40, colore: Color(hex: amico.colore))
-                    Text(amico.nome).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
-                        .frame(width: 84, alignment: .leading)
+                    NomeVivo(nome: amico.nome, vivo: amico.vivo)
+                        .frame(width: 96, alignment: .leading)
                 }
                 .contentShape(.rect)
             }
@@ -257,7 +258,7 @@ struct TesseraAmico: View {
         Button(action: azione) {
             HStack(spacing: 11) {
                 Avatar(url: persona.foto, nome: persona.nome, lato: 40, colore: Color(hex: persona.colore))
-                DueRighe(sopra: persona.nome, sotto: "@" + persona.handle)
+                DueRigheVive(nome: persona.nome, sotto: "@" + persona.handle, vivo: persona.vivo, statoSotto: true)
                 Spacer(minLength: 4)
             }
             .padding(8)

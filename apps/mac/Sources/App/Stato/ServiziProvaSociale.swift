@@ -143,7 +143,43 @@ final class MondoProva {
     func persona(_ handle: String) -> Persona? {
         guard var persona = persone.first(where: { $0.handle == handle }) else { return nil }
         persona.amicizia = amicizia(handle)
+        if persona.amicizia == .amico { persona.vivo = vivoDi(handle) }
         return persona
+    }
+
+    /// Stato scritto e nota veloce inventati per qualche amico (con scadenze da qui a poche ore), e per due di loro cosa
+    /// ascoltano e, per una, la stanza che ospita: così profili ed elenchi si vedono vivi.
+    func vivoDi(_ handle: String) -> Vivo {
+        let ora = Date()
+        func dopo(_ ore: Double) -> Date { ora.addingTimeInterval(ore * 3600) }
+        switch handle {
+        case "giuli":
+            return Vivo(stato: StatoScritto(emoji: "📚", testo: "studying until 6", scade: dopo(3)),
+                        nota: NotaVeloce(testo: "new Khruangbin on repeat", scade: dopo(21)))
+        case "tommi.wav":
+            return Vivo(stato: StatoScritto(emoji: "🎸", testo: "rehearsal, back later", scade: dopo(2)))
+        case "sarabanda":
+            return Vivo(nota: NotaVeloce(testo: "anyone up for a jam tonight?", scade: dopo(12)), stanza: "K7RM2X")
+        case "leo_nardo":
+            return Vivo(stato: StatoScritto(emoji: "🌴", testo: "offline until Monday", scade: dopo(60)))
+        case "martaviola":
+            return Vivo(nota: NotaVeloce(testo: "back from Lisbon, send me your fado", scade: dopo(9)))
+        case "nico.fm":
+            return Vivo(stato: StatoScritto(emoji: "🏃", testo: "running", scade: nil))
+        case "elenoir":
+            return Vivo(nota: NotaVeloce(testo: "on a diet of only B-sides", scade: dopo(4)))
+        default:
+            return Vivo()
+        }
+    }
+
+    /// Cosa ascolta un amico, con dov'era arrivato e quando l'ha detto: i primi quattro suonano, il quinto è in pausa.
+    func ascoltoDi(_ handle: String, brani: [Track]) -> AscoltoVivo? {
+        guard let posto = amici.firstIndex(of: handle), posto < 6, let brano = brani.dropFirst(4 + posto).first else { return nil }
+        let suona = posto < 4
+        let dove = [71.0, 48.0, 133.0, 20.0, 97.0, 12.0][posto]
+        // chi ha detto «suona» lo ha detto da pochi secondi; chi è in pausa da un po'
+        return AscoltoVivo(brano: brano, suona: suona, posizione: dove, aggiornato: Date().addingTimeInterval(suona ? -6 : -(posto == 4 ? 240 : 4 * 3600)))
     }
 
     // MARK: Stagioni
@@ -214,11 +250,14 @@ final class MondoProva {
 
     // MARK: Profili
 
+    /// Vero se gli amici vedrebbero cosa ascolto: condivisione accesa e niente sessione privata.
+    private var condivideAscolto: Bool { riservatezza.condividiAscolto && !riservatezza.sessionePrivata }
+
     func mioProfilo() async -> Profilo {
         // le visite seguono la riservatezza anche sul profilo già pronto
-        if var mio { mio.visite = riservatezza.mostraVisite ? 2418 : nil; return mio }
+        if var mio { mio.visite = riservatezza.mostraVisite ? 2418 : nil; mio.vivo.condivide = condivideAscolto; return mio }
         let m = await materiale()
-        if var mio { mio.visite = riservatezza.mostraVisite ? 2418 : nil; return mio }
+        if var mio { mio.visite = riservatezza.mostraVisite ? 2418 : nil; mio.vivo.condivide = condivideAscolto; return mio }
         let album = m.album, brani = m.brani
         let calendario = Calendar(identifier: .gregorian)
         func giorno(_ anno: Int, _ mese: Int, _ g: Int) -> Date? { calendario.date(from: DateComponents(year: anno, month: mese, day: g)) }
@@ -260,6 +299,10 @@ final class MondoProva {
         ]
         profilo.visite = riservatezza.mostraVisite ? 2418 : nil
         profilo.discord = "carpa"
+        // `PROVA_SENZA_NOTA=1`: il mio profilo senza la nota (si vede il segno per scriverne una)
+        profilo.vivo = Vivo(stato: StatoScritto(emoji: "🎧", testo: "headphones on, door closed"),
+                            nota: Prova.valore("PROVA_SENZA_NOTA") == nil
+                                ? NotaVeloce(testo: "slow records only today", scade: Date().addingTimeInterval(19 * 3600)) : nil)
         profilo.playlist = zip(["notti in tangenziale", "buonumore", "da corsa"], album.dropFirst(2))
             .map { Profilo.Lista(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }
         if let animata = Prova.valore("PROVA_GIF") {
@@ -283,6 +326,7 @@ final class MondoProva {
             profilo.banner = nil
             profilo.anello = nil
         }
+        profilo.vivo.condivide = condivideAscolto
         mio = profilo
         return profilo
     }
@@ -336,6 +380,8 @@ final class MondoProva {
                 profilo.ascolta = brani.dropFirst(4 + ascolto).first
                 profilo.suona = ascolto < 4
             }
+            profilo.vivo = vivoDi(handle)
+            profilo.vivo.ascolto = ascoltoDi(handle, brani: brani)
         }
         // qualcuno si è sbizzarrito, per vedere ogni personalizzazione
         switch posto {
@@ -386,8 +432,10 @@ final class MondoProva {
         let brani = await mondo.materiale().brani
         return mondo.amici.prefix(6).enumerated().compactMap { posto, handle in
             guard let persona = mondo.persona(handle) else { return nil }
+            var vivo = persona.vivo
+            vivo.ascolto = mondo.ascoltoDi(handle, brani: brani)
             return AmicoInAscolto(id: persona.id, nome: persona.nome, handle: persona.handle, foto: persona.foto, colore: persona.colore,
-                                  brano: brani.dropFirst(4 + posto).first, suona: posto < 4)
+                                  brano: brani.dropFirst(4 + posto).first, suona: posto < 4, vivo: vivo)
         }
     }
 
@@ -479,6 +527,19 @@ final class MondoProva {
             mondo.conto?.account = conto
         }
         return profilo
+    }
+
+    func imposta(stato: StatoScritto?) async throws {
+        var profilo = await mondo.mioProfilo()
+        profilo.vivo.stato = stato.flatMap { $0.vuoto ? nil : $0 }
+        mondo.imposta(mio: profilo)
+    }
+
+    func imposta(nota: String?) async throws {
+        var profilo = await mondo.mioProfilo()
+        let testo = String((nota ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(NotaVeloce.massimo))
+        profilo.vivo.nota = testo.isEmpty ? nil : NotaVeloce(testo: testo, scade: Date().addingTimeInterval(24 * 3600))
+        mondo.imposta(mio: profilo)
     }
 
     func riservatezza() async throws -> Riservatezza { mondo.riservatezza }
@@ -599,6 +660,14 @@ final class MondoProva {
         if let modo = Prova.valore("PROVA_JAM") {
             Task { await self.riempi(mia: modo != "ospite") }
         }
+        // `PROVA_ASCOLTA_CON=giuli`: come se si fosse appena premuto «Listen with me» sul profilo di quell'amico
+        if let handle = Prova.valore("PROVA_ASCOLTA_CON") {
+            Task {
+                let brani = await MondoProva.comune.materiale().brani
+                guard let persona = MondoProva.comune.persona(handle), let ascolto = MondoProva.comune.ascoltoDi(handle, brani: brani) else { return }
+                try? await self.ascolta(con: persona, brano: ascolto.brano, posizione: ascolto.posizioneOra())
+            }
+        }
     }
 
     func apri() async throws {
@@ -646,6 +715,19 @@ final class MondoProva {
                 stato?.persone.append(persona)
             }
         }
+    }
+
+    func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws {
+        if let attuale = stato, !attuale.sonoIlPadrone, !attuale.ospitiControllano {
+            throw Avviso("You're in someone else's jam. Leave it first to listen with \(persona.nome).")
+        }
+        if stato == nil { try await apri() }
+        guard var jam = stato else { return }
+        // il brano passa in testa alla coda e parte; lei è solo invitata, e arriva dopo un attimo
+        jam.coda.insert(VoceRaccolta(id: UUID().uuidString, brano: brano, aggiuntoDa: mondo.io, aggiuntoIl: Date()), at: 0)
+        jam.corrente = brano
+        stato = jam
+        try await invita([persona.id])
     }
 
     /// Una jam già avviata, con gente e coda: mia o di un'amica.

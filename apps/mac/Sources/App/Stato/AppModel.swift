@@ -24,6 +24,8 @@ struct AmicoInAscolto: Identifiable, Hashable {
     var colore: UInt32
     var brano: Track?
     var suona: Bool
+    /// Stato scritto, nota veloce e l'ascolto con la posizione (per muovere la barra del profilo).
+    var vivo = Vivo()
 }
 
 /// Lo stato dell'app: dove siamo, cosa c'è da mostrare, cosa suona.

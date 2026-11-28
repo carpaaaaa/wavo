@@ -55,12 +55,17 @@ final class ServerSociale: ServizioSociale {
     func amiciInAscolto(da voci: [ActivityEntry]) -> [AmicoInAscolto] {
         voci.map { voce in
             let p = Converti.persona(voce.user, .amico, client)
-            return AmicoInAscolto(id: p.id, nome: p.nome, handle: p.handle, foto: p.foto, colore: p.colore, brano: voce.track, suona: voce.playing)
+            return AmicoInAscolto(id: p.id, nome: p.nome, handle: p.handle, foto: p.foto, colore: p.colore, brano: voce.track, suona: voce.playing,
+                                  vivo: Converti.vivo(voce))
         }
     }
 
     func amici() async throws -> [Persona] {
-        try await rileggiQuadro().friends.map { Converti.persona($0.user, .amico, client) }
+        try await rileggiQuadro().friends.map { amico in
+            var persona = Converti.persona(amico.user, .amico, client)
+            persona.vivo = Converti.vivo(status: amico.status, note: amico.note)
+            return persona
+        }
     }
 
     func richieste() async throws -> [RichiestaAmicizia] {
@@ -138,6 +143,9 @@ final class ServerSociale: ServizioSociale {
         // con «Show profile views» spento il numero sparisce anche dal mio profilo (il server me lo manda comunque)
         profilo.visite = me.user.privacy.showViews ? me.user.views : nil
         profilo.discord = me.user.privacy.showDiscord ? me.user.discord?.username : nil
+        profilo.vivo = Converti.vivo(status: me.user.status, note: me.user.note)
+        // la scheda dell'ascolto sul mio profilo compare solo se gli amici lo vedrebbero: condivisione accesa e niente sessione privata
+        profilo.vivo.condivide = me.user.privacy.shareListening != .off && (me.user.privacy.privateUntil?.date ?? .distantPast) <= Date()
         if let numeri = await numeri {
             profilo.oreStagione = numeri.season.seconds / 3600
             profilo.postoStagione = numeri.season.rank
@@ -169,11 +177,10 @@ final class ServerSociale: ServizioSociale {
         if let numeri = await numeri { profilo.postoStagione = numeri.season.rank }
         // le ore del mese non sono nei numeri pubblici: si leggono dalla classifica, se ci sta
         if let voce = await tavola?.entries.first(where: { $0.user.id == utente.id }) { profilo.oreStagione = voce.seconds / 3600 }
-        let ascolti = utente.relation == .friend ? ((try? await client.friendsActivity()) ?? []) : []
-        if let ascolto = ascolti.first(where: { $0.user.id == utente.id }) {
-            profilo.ascolta = ascolto.track
-            profilo.suona = ascolto.playing
-        }
+        // cosa ascolta e la stanza che ospita arrivano col profilo stesso (solo per un amico che condivide): niente richieste in più
+        profilo.vivo = Converti.vivo(status: utente.status, note: utente.note, ascolto: utente.nowPlaying, stanza: utente.jam)
+        profilo.ascolta = utente.nowPlaying?.track
+        profilo.suona = utente.nowPlaying?.playing ?? false
         profilo.playlist = schede(await liste ?? [])
         return profilo
     }
@@ -282,6 +289,22 @@ final class ServerSociale: ServizioSociale {
         } else if togli {
             try await alServer { try await client.deleteProfileImage(posto) }
         }
+    }
+
+    // MARK: Stato scritto e nota veloce
+
+    func imposta(stato: StatoScritto?) async throws {
+        let client = self.client
+        let scritto = stato.flatMap { $0.vuoto ? nil : $0 }.map {
+            ProfileStatus(emoji: $0.emoji.isEmpty ? nil : $0.emoji, text: String($0.testo.trimmingCharacters(in: .whitespaces).prefix(StatoScritto.massimo)),
+                          expiresAt: $0.scade.map(ServerTime.init))
+        }
+        io = try await alServer { try await client.setStatus(scritto) }.user
+    }
+
+    func imposta(nota: String?) async throws {
+        let client = self.client
+        io = try await alServer { try await client.setNote(nota.map { String($0.prefix(NotaVeloce.massimo)) }) }.user
     }
 
     // MARK: Riservatezza

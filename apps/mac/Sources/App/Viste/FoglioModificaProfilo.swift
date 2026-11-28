@@ -6,11 +6,12 @@ import UniformTypeIdentifiers
 /// Modificare il profilo: a sinistra la scheda com'è mentre la si cambia, a destra i comandi, divisi per argomento.
 struct FoglioModificaProfilo: View {
     enum Scheda: String, CaseIterable, Hashable {
-        case identita, aspetto, musica, badge, legami, riservatezza
+        case identita, stato, aspetto, musica, badge, legami, riservatezza
 
         var nome: String {
             switch self {
             case .identita: "Identity"
+            case .stato: "Status"
             case .aspetto: "Look"
             case .musica: "Music"
             case .badge: "Badges"
@@ -65,6 +66,8 @@ struct FoglioModificaProfilo: View {
                     Group {
                         switch scheda {
                         case .identita: identita
+                        // stato scritto con l'emoji e nota veloce di 24 ore
+                        case .stato: ModificaVivo(vivo: $bozza.vivo)
                         case .aspetto: aspettoScheda
                         case .musica: musica
                         case .badge: badge
@@ -98,6 +101,7 @@ struct FoglioModificaProfilo: View {
     private var anteprima: some View {
         ScrollView {
             SchedaProfilo(profilo: bozza, larghezza: 300)
+                .environment(\.anteprimaScheda, true)
                 .padding(18)
         }
         .scrollIndicators(.never)
@@ -562,13 +566,17 @@ struct FoglioModificaProfilo: View {
         modifica.legami = pronti
         modifica.discord = discord
         let scelte = riservatezza
+        let vivoPrima = originale.vivo, vivoDopo = bozza.vivo
         attesa = true
         avviso = nil
         Task {
             do {
                 // prima la riservatezza: il profilo che torna dal salvataggio la segue già (le visite nascoste, per esempio)
                 try await app.servizi.sociale.salva(scelte)
-                let salvato = try await app.servizi.sociale.salva(modifica)
+                var salvato = try await app.servizi.sociale.salva(modifica)
+                // stato scritto e nota veloce solo se sono cambiati: così le loro scadenze non ripartono a ogni salvataggio
+                if try await ModificaVivo.salva(da: vivoPrima, a: vivoDopo, servizio: app.servizi.sociale),
+                   let nuovo = try? await app.servizi.sociale.profilo(handle: nil) { salvato = nuovo }
                 app.profilo = salvato
                 app.foglio = nil
             } catch {
