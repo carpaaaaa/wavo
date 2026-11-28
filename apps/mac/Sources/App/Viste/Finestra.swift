@@ -141,6 +141,7 @@ struct Binario: View {
                 VoceBinario(icona: voce.1, etichetta: voce.2, attiva: app.pagina == voce.0 && !app.testoAperto) {
                     app.vai(voce.0)
                 }
+                .overlay(alignment: .topTrailing) { if voce.0 == .amici { BadgeNovita() } }
             }
             Rectangle().fill(Tema.filo).frame(width: 24, height: 1).padding(.vertical, 6)
             ScrollView(.vertical, showsIndicators: false) {

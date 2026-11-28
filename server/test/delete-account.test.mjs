@@ -69,14 +69,27 @@ test('non resta niente: righe, sessioni, immagini, playlist, amicizie, stanze, a
   await w.call('POST', `/v1/playlists/${shared.id}/items`, { tracks: [track(8)] }, bruno.token);
   const followed = (await w.call('POST', '/v1/playlists', { name: 'Pubblica di Carla', visibility: 'public' }, carla.token)).body.playlist;
   await w.call('PUT', `/v1/playlists/${followed.id}/follow`, null, anna.token);
+  const t0 = Date.UTC(2031, 2, 10, 12);
   await w.call('PUT', `/v1/library/track/${encodeURIComponent(track(1).key)}`, track(1), anna.token);
   await w.call('POST', '/v1/library/import', { tracks: [track(2)] }, anna.token);
   await w.call('DELETE', `/v1/library/track/${encodeURIComponent(track(2).key)}`, null, anna.token);
-  const t0 = Date.UTC(2031, 2, 10, 12);
   await w.call('PUT', '/v1/me/presence', { track: track(1) }, anna.token, at(t0));
   await w.call('PUT', '/v1/me/presence', { track: track(1) }, anna.token, at(t0 + 60_000));
   await w.call('GET', '/v1/users/resta', null, anna.token);
   await w.call('GET', '/v1/users/se.ne.va.davvero', null, bruno.token);
+  // Chi segue chi (due versi, e una notifica «follow» in cui Anna non è l'ultima), le reazioni date e ricevute, il
+  // registro delle playlist a più mani (quella di Bruno e la sua).
+  await w.call('PUT', '/v1/users/resta/follow', null, anna.token);
+  await w.call('PUT', '/v1/users/se.ne.va.davvero/follow', null, bruno.token);
+  await w.call('PUT', '/v1/users/resta/follow', null, carla.token);
+  await w.call('PUT', '/v1/users/se.ne.va.davvero/follow', null, carla.token);
+  await w.call('PUT', '/v1/me/presence', { track: track(2) }, bruno.token, at(t0));
+  assert.equal((await w.call('PUT', `/v1/users/resta/reactions/${encodeURIComponent(track(2).key)}`, { emoji: 'fire' }, anna.token, at(t0))).status, 200);
+  assert.equal((await w.call('PUT', `/v1/users/se.ne.va.davvero/reactions/${encodeURIComponent(track(1).key)}`, { emoji: 'love' }, bruno.token, at(t0 + 1000))).status, 200);
+  assert.equal((await w.db.prepare('SELECT count(*) AS n FROM song_reactions').first()).n, 2);
+  await w.call('PATCH', '/v1/me', { privacy: { song_reactions: 'followers' } }, anna.token);
+  assert.equal((await w.call('GET', '/v1/notifications', null, bruno.token)).body.items.filter((n) => n.kind === 'follow')[0].data.count, 2);
+  assert.ok((await w.db.prepare('SELECT count(*) AS n FROM playlist_activity').first()).n >= 3, 'il registro ha righe sue');
   await w.call('POST', '/v1/auth/password/forgot', { email: anna.email }, null, from(freshIp()));
   // Una stanza sua con dentro un'altra persona, e una stanza di un altro in cui è entrata e ha messo un brano.
   const mine = (await w.call('POST', '/v1/jams', {}, anna.token)).body.code;
@@ -135,6 +148,12 @@ test('non resta niente: righe, sessioni, immagini, playlist, amicizie, stanze, a
   assert.deepEqual((await w.call('GET', `/v1/jams/${theirs}`, null, carla.token)).body.people.map((p) => p.handle), ['resta.anche.lei']);
   inMine.close();
   carlaSocket.close();
+
+  // I numeri di chi seguiva e di chi era seguito tornano giusti, e la notifica di Bruno resta senza il suo nome.
+  assert.deepEqual([(await w.call('GET', '/v1/me', null, bruno.token)).body.counts.followers, (await w.call('GET', '/v1/me', null, bruno.token)).body.counts.following], [1, 0]);
+  assert.equal((await w.call('GET', '/v1/users/resta', null, carla.token)).body.user.followers, 1);
+  assert.deepEqual((await w.call('GET', '/v1/me/pulse', null, bruno.token)).body.reactions.counts, {}, 'la sua reazione non c’è più');
+  assert.deepEqual((await w.call('GET', '/v1/playlists/' + shared.id + '/activity', null, bruno.token)).body.items.filter((e) => e.user === null).map((e) => e.kind), ['add']);
 
   // Email e handle tornano liberi: ci si può registrare di nuovo, da zero.
   assert.deepEqual((await w.call('GET', '/v1/handles/check?handle=se.ne.va.davvero')).body, { available: true });

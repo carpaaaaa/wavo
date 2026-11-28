@@ -179,7 +179,7 @@ test('now_playing: lo vede un amico, con posizione e istante dell’ultimo aggio
   assert.deepEqual(seen.context, { kind: 'playlist', id: 'pl-1', name: 'Mattina' });
   // Uguale a quello che dice l'elenco degli ascolti.
   const entry = (await activityOf(bruno, at(t0 + 5000)))[0];
-  assert.deepEqual({ ...entry, user: undefined, status: undefined, note: undefined }, { ...seen, user: undefined, status: undefined, note: undefined });
+  assert.deepEqual({ ...entry, user: undefined, status: undefined, note: undefined, my_reaction: undefined, can_react: undefined }, { ...seen, user: undefined, status: undefined, note: undefined, my_reaction: undefined, can_react: undefined });
 
   for (const who of [estraneo, pending]) assert.equal((await user(who)).now_playing, null, 'solo gli amici');
   assert.equal((await user(anna)).now_playing, null, 'il proprio lo sa già il lettore');

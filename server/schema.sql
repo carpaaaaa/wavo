@@ -44,6 +44,13 @@ CREATE TABLE IF NOT EXISTS users (
   views           INTEGER NOT NULL DEFAULT 0,    -- visite al profilo: una per visitatore al giorno
   theme           TEXT,                          -- JSON { colors: [#RRGGBB, ...], angle }: la sfumatura dietro al profilo
   featured_badges TEXT NOT NULL DEFAULT '[]',    -- JSON, fino a 6 { id, season? } da mostrare per primi
+  -- Chi segue chi (src/follows.js). Senza CHECK apposta: i valori si controllano nel codice, e una colonna aggiunta con
+  -- ALTER TABLE (migrations/2026-11-28-social-graph.sql) non può averne.
+  follow_policy   TEXT NOT NULL DEFAULT 'everyone', -- everyone o nobody: chi può cominciare a seguirmi
+  show_follow_counts INTEGER NOT NULL DEFAULT 1, -- 0: numeri e liste di chi mi segue e di chi seguo li vedo solo io
+  song_reactions  TEXT NOT NULL DEFAULT 'friends', -- friends, followers (amici e chi mi segue) o off: chi può reagire a quello che ascolto
+  followers_count INTEGER NOT NULL DEFAULT 0,    -- quante persone mi seguono (si aggiorna insieme alla riga in follows)
+  following_count INTEGER NOT NULL DEFAULT 0,    -- quante persone seguo
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
 );
@@ -232,6 +239,52 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, created_at);
 CREATE INDEX IF NOT EXISTS notifications_ref ON notifications (ref);
 CREATE INDEX IF NOT EXISTS notifications_from ON notifications (from_id);
+-- Una sola notifica «follow» da leggere per persona (src/follows.js): chi segue mentre quella è ancora da leggere
+-- aggiorna la stessa riga (data = { count, since }) invece di crearne un'altra.
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_follow ON notifications (user_id) WHERE kind = 'follow' AND read_at IS NULL;
+-- Una sola notifica per persona e brano per le reazioni (src/reactions.js): ref è la chiave del brano.
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_reaction ON notifications (user_id, ref) WHERE kind = 'song_reaction';
+
+-- Chi segue chi, a senso unico (src/follows.js). Non serve essere amici. Senza rowid: la riga e la chiave sono la
+-- stessa cosa, e ogni «segui» scrive la riga più due indici (chi mi segue, chi seguo), dal più recente.
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id TEXT NOT NULL,                 -- chi segue
+  followee_id TEXT NOT NULL,                 -- chi è seguito
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (follower_id, followee_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS follows_followee ON follows (followee_id, created_at DESC, follower_id);
+CREATE INDEX IF NOT EXISTS follows_follower ON follows (follower_id, created_at DESC, followee_id);
+
+-- Reazioni al brano che qualcuno sta ascoltando (src/reactions.js): una per chi reagisce, per persona e per brano.
+-- Vivono 24 ore (le pulizie di ogni ora tolgono le altre; le letture guardano comunque l'età).
+CREATE TABLE IF NOT EXISTS song_reactions (
+  target_id  TEXT NOT NULL,                  -- a chi ascolta
+  track_key  TEXT NOT NULL,                  -- la chiave del brano che stava suonando
+  reactor_id TEXT NOT NULL,                  -- chi reagisce
+  emoji      TEXT NOT NULL,                  -- uno degli id di src/reactions.js
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (target_id, track_key, reactor_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS song_reactions_reactor ON song_reactions (reactor_id);
+CREATE INDEX IF NOT EXISTS song_reactions_created ON song_reactions (created_at);
+
+-- Il registro di una playlist con collaboratori (src/playlist-activity.js): chi ha aggiunto, tolto o spostato brani,
+-- chi è entrato o uscito. Più azioni uguali della stessa persona a breve distanza stanno in una riga sola. Si tengono
+-- le ultime 200 per playlist; seq cresce di uno a ogni riga nuova.
+CREATE TABLE IF NOT EXISTS playlist_activity (
+  playlist_id TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  actor_id    TEXT,                          -- null se l'account non c'è più
+  kind        TEXT NOT NULL,                 -- add, remove, move, join o leave
+  subject_id  TEXT,                          -- per join e leave: chi è entrato o uscito
+  data        TEXT NOT NULL DEFAULT '{}',    -- JSON { count, tracks: [{ key, title, artist }] }
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (playlist_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS playlist_activity_actor ON playlist_activity (actor_id) WHERE actor_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS playlist_activity_subject ON playlist_activity (subject_id) WHERE subject_id IS NOT NULL;
 
 -- Registro delle stanze aperte: il Worker risponde 404 a un codice sconosciuto senza svegliare un Durable Object.
 -- Lo stato vero (coda, tempo, persone) sta nel Durable Object; lui tiene aggiornate queste righe.

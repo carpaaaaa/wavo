@@ -16,6 +16,7 @@ import { deleteObjects } from './media.js';
 import { roomStub } from './jams.js';
 import { profileExtras, earlySupporterStatements, earlySupporters } from './badges.js';
 import { applyPendingSupports } from './support.js';
+import { wipeStatements } from './follows.js';
 
 export const LANGUAGES = ['en', 'it'];
 const MIN_PASSWORD = 8;
@@ -536,6 +537,8 @@ export async function wipeAccount(c, user) {
   const emailKeys = await clearLoginAttempts(c.db, user.email ?? `nessuna:${id}`);
   const handleKeys = await clearLoginAttempts(c.db, user.handle);
   await c.db.batch([
+    // Chi seguiva chi, le reazioni e il registro delle playlist (src/follows.js): prima che le playlist spariscano.
+    ...wipeStatements(c.db, id),
     c.db.prepare(`DELETE FROM playlist_items WHERE playlist_id IN ${owned}`).bind(id),
     c.db.prepare(`DELETE FROM playlist_collaborators WHERE user_id = ?1 OR playlist_id IN ${owned}`).bind(id),
     c.db.prepare('UPDATE playlists SET followers = max(followers - 1, 0) WHERE id IN (SELECT playlist_id FROM playlist_follows WHERE user_id = ?1)').bind(id),

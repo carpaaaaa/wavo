@@ -8,6 +8,7 @@ import { creditListening } from './stats.js';
 import { presenceFreshMs, presenceSeconds, cadence } from './cadence.js';
 import { listNotifications } from './notifications.js';
 import { PRESENCE_KEEP_MS, LIVE_COLUMNS, liveOf } from './live.js';
+import { receivedReactions, reactionCutoff } from './reactions.js';
 
 // Oltre un intervallo di presenza (più un minuto) senza aggiornamenti non è più «sta ascoltando» ma «ultimo
 // ascolto»: presenceFreshMs in src/cadence.js.
@@ -90,13 +91,15 @@ export async function friendsActivity(c) {
   const now = c.now;
   const { results } = await c.db
     .prepare(
-      `SELECT p.track, p.position_ms, p.playing, p.context, p.updated_at, ${U_COLUMNS}, ${LIVE_COLUMNS}
+      `SELECT p.track, p.position_ms, p.playing, p.context, p.updated_at, u.song_reactions, ${U_COLUMNS}, ${LIVE_COLUMNS},
+         (SELECT r.emoji FROM song_reactions r WHERE r.reactor_id = ?1 AND r.target_id = u.id
+            AND r.track_key = json_extract(p.track, '$.key') AND r.created_at > ?4) AS my_reaction
        FROM friends f JOIN users u ON u.id = f.friend_id JOIN presence p ON p.user_id = u.id
        WHERE f.user_id = ?1 AND u.share_listening = 'friends' AND (u.private_until IS NULL OR u.private_until <= ?2)
          AND p.updated_at > ?3
        ORDER BY p.updated_at DESC`,
     )
-    .bind(c.me.id, now, now - PRESENCE_KEEP_MS)
+    .bind(c.me.id, now, now - PRESENCE_KEEP_MS, reactionCutoff(now))
     .all();
   return json({
     items: results.map((row) => ({
@@ -107,14 +110,18 @@ export async function friendsActivity(c) {
       context: row.context ? JSON.parse(row.context) : null,
       updated_at: row.updated_at,
       ...liveOf(row, now),
+      // La mia reazione a questo brano (src/reactions.js) e se la persona le accetta.
+      my_reaction: row.my_reaction ?? null,
+      can_react: (row.song_reactions ?? 'friends') !== 'off',
     })),
   });
 }
 
 // GET /v1/me/pulse: il controllo periodico dell'app in una richiesta sola. Le notifiche (con gli inviti alle jam) e
-// gli amici in ascolto, come GET /v1/notifications e GET /v1/me/activity, più i tempi da usare (src/cadence.js).
+// gli amici in ascolto, come GET /v1/notifications e GET /v1/me/activity, le reazioni arrivate al brano che sto
+// ascoltando (src/reactions.js), più i tempi da usare (src/cadence.js).
 // Prima erano due chiamate ogni 20 e 60 secondi; ora è una ogni PULSE_SECONDS, e solo con la finestra davanti.
 export async function pulse(c) {
-  const [notifications, activity] = await Promise.all([listNotifications(c), friendsActivity(c)]);
-  return json({ notifications: await notifications.json(), activity: await activity.json(), ...cadence(c.env) });
+  const [notifications, activity, reactions] = await Promise.all([listNotifications(c), friendsActivity(c), receivedReactions(c)]);
+  return json({ notifications: await notifications.json(), activity: await activity.json(), reactions, ...cadence(c.env) });
 }

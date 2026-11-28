@@ -52,7 +52,7 @@ Rules
   15-minute lockout (`429 too_many_attempts`).
 - `DELETE /v1/me`: 5 wrong passwords lock it for 15 minutes. An account with no password (created through Discord)
   sends `{ handle }` with its own handle instead. Deletion removes everything: rows, sessions, images, owned
-  playlists, collaborations, follows, friendships, listening time, leaderboard entries (also in closed seasons),
+  playlists, collaborations, follows, followers, reactions given and received, friendships, listening time, leaderboard entries (also in closed seasons),
   badges, and the person's place in live rooms. Tracks they added to other people's playlists stay, with
   `added_by: null`. The handle and email are free again at once.
 - Without a mail service the server answers `503 email_unavailable` on signup, resend and forgot. If the email
@@ -266,6 +266,13 @@ comparison itself (the compatibility percentage) is done by each client with the
 - Clients publish it at most once a day, and only while the setting is on: no periodic polling is needed. There is no
   server-side limit on how often, beyond the normal per-account one.
 
+- `follow_policy` (default `everyone`): `everyone` or `nobody`. With `nobody` nobody new can follow the account
+  (`403 follows_closed`); people who already follow stay.
+- `show_follow_counts` (default true): when false the follower and following numbers, and the two lists, are hidden
+  from everyone but the owner.
+- `song_reactions` (default `friends`): who may react to the song the account is playing: `friends`, `followers`
+  (friends and people who follow) or `off`. See Song reactions.
+
 Images
 
 - PNG, JPEG, WebP or GIF, checked by their first bytes, not by the declared type (`400 invalid_image`). Over the
@@ -355,6 +362,40 @@ Quick note and status in lists
 - Nobody who is not a friend sees a note: not on the profile, not in search, not in playlists, rooms or
   leaderboards, which only carry the compact user.
 
+## Followers
+
+Following is one-way, like on Instagram: no request, no answer, no need to be friends. It is separate from
+friendship: a follower sees only what the public profile shows. What a person is listening to stays with their
+friends (`/v1/friends/activity`); the one thing a follower can do with it is react, and only when the person opens
+that up (`song_reactions: followers`, see Song reactions).
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/v1/users/:handle/follow` | `204`. Already following: `204`, nothing is written |
+| DELETE | `/v1/users/:handle/follow` | `204`, also when not following |
+| GET | `/v1/users/:handle/followers` | paginated, newest follow first: `{ items, next_cursor }` |
+| GET | `/v1/users/:handle/following` | same, the people that account follows |
+| DELETE | `/v1/me/followers/:user_id` | `204`, removes one of my followers without telling them |
+
+- A list item is a compact user plus `since` (when the follow began) and `following` (whether the caller follows
+  that person, so a client can draw Follow and Following buttons without more requests).
+- Use your own handle to read your own lists. An account with `show_follow_counts` off shows empty lists to
+  everyone else. Blocked pairs never appear in each other's lists.
+- Errors: `404` for unknown, unverified or blocked people, `400 self_follow`, `403 follows_closed`
+  (`follow_policy: nobody`), `409 following_full` (at most 1,000 followed accounts), `429 rate_limited` (at most
+  200 new follows per day, and the per-account limiter on the follow, unfollow, remove follower and reaction routes).
+- The public profile (`GET /v1/users/:handle`) gains `followers` and `following` (numbers, or null when the person
+  hides them; the owner always sees them) and `follow`: `{ following, follows_you, can_follow }`. `GET /v1/me`
+  gains `counts.followers` and `counts.following`. The numbers are kept on the account, so reading a profile never
+  counts rows.
+- Notification `follow`: `data` is `{ count, since }` and `from` is the latest follower. While it is unread, new
+  followers join the same notification (the count goes up, `from` and `created_at` move to the newest) instead of
+  creating another. Someone who follows and then unfollows before it is read leaves the count again, and a
+  notification left with nobody disappears. Once it is read, the next follow starts a new one. Unfollowing never
+  creates a notification.
+- A block removes the follows between the two people, in both directions, and the numbers are corrected. Deleting
+  an account does the same for all its follows.
+
 ## Listening activity
 
 | Method | Path | Notes |
@@ -369,6 +410,39 @@ Quick note and status in lists
 - `/v1/friends/activity` returns only friends who share right now. An entry older than 2 minutes has
   `playing: false` ("last played"). Entries older than 7 days are not returned and are deleted.
 - `track` is a snapshot (see Tracks). `context` is `{ kind: playlist | album | artist | jam | library, id?, name? }`.
+- Each entry also has `my_reaction` (the caller's reaction id to that song, or null) and `can_react` (false when the
+  person has turned reactions off). See Song reactions.
+
+## Song reactions
+
+A friend can react to the song someone is playing, with one of seven flat signs. A person who sets
+`song_reactions: followers` also accepts them from people who follow them. Nothing is stored for a person who does
+not share what they listen to, and nothing happens for a song that is not on their listening row right now.
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/v1/users/:handle/reactions/:track_key` | `{ emoji }` → `200 { emoji }`. `:track_key` is the track `key`, URL-encoded |
+| DELETE | `/v1/users/:handle/reactions/:track_key` | `204`, also when there is nothing to remove |
+
+- The ids, with the sign a client without its own drawings can show: `love` (U+2764 U+FE0F), `fire` (U+1F525),
+  `bolt` (U+26A1), `clap` (U+1F44F), `headphones` (U+1F3A7), `repeat` (U+1F501), `drop` (U+1F4A7). Any other value is
+  `400 invalid_emoji`.
+- `404 not_found`, always the same, for: no such person, not a friend (or not a follower with `song_reactions:
+  followers`), reactions off, the person not sharing right now, that song is not the one on their row. It never says
+  which, so reactions cannot be used to find out what someone listens to.
+- One reaction per person, per target, per track: `PUT` again with another id changes it, with the same id writes
+  nothing. At most 250 people can react to the same song of the same person (`409 reactions_full`; someone already
+  there can still change theirs).
+- A reaction lives 24 hours. Reads ignore older ones, and the hourly cleanup deletes them.
+- Notification `song_reaction`: one per person and per song; `ref` is the track key and `data` is
+  `{ track_key, title, artist, count, emojis: { <id>: <n> } }` (title and artist come from the listening row, not
+  from the client). `from` is the latest person who reacted. A new person bumps it to unread and makes them `from`;
+  changing a reaction recounts the `emojis` and nothing else; removing one recounts, and the notification goes when
+  nobody is left.
+- `GET /v1/me/pulse` gains `reactions`: `{ track_key, counts: { <id>: <n> }, total }` for the song the caller is
+  playing now, or null when nothing is on their listening row. It adds no request: it rides on the pulse.
+- A block removes the reactions between the two people, in both directions.
+
 
 ## Listening time, leaderboard, seasons
 
@@ -553,6 +627,24 @@ Finding public playlists
 - `discoverable` covers people search only. To keep public playlists out of these lists, turn `show_playlists`
   off or make them `link`.
 
+Activity of a playlist with collaborators
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/playlists/:id/activity` | `{ items, next_cursor }`, newest first, 50 per page (at most 100) |
+
+- Owner and collaborators only, even when the playlist is public or has followers (`403 forbidden` for anyone else
+  who can see it; `404` as everywhere for a private one). A solo playlist keeps no log and answers an empty list.
+- An item is `{ id, kind, user, target, count, tracks, created_at, updated_at }`. `kind` is `add`, `remove`, `move`,
+  `join` (a collaborator was added: `target` is who) or `leave` (a collaborator was removed or left: `target` is who,
+  `user` is who did it). `user` is null when that account was deleted. `count` is how many songs, and `tracks` are
+  up to three `{ key, title, artist }` (the first ones of the entry). `id` grows by one per entry in a playlist.
+- Several `add`, `remove` or `move` by the same person within 10 minutes of the previous entry become one entry
+  ("Ben added 3 songs"): the count grows, `updated_at` moves. Another person's action in between starts a new one.
+- Entries are written when a collaborator exists (or is added), by the routes that add, remove and move items and
+  by the collaborator routes. The last 200 entries of each playlist are kept. Deleting the playlist deletes its log.
+- The per-song `added_by` labels are unchanged.
+
 ## Listening together
 
 A room where a group hears the same thing at the same moment and shares one queue.
@@ -619,13 +711,20 @@ stops at its end. A track without `duration_ms` never advances by itself.
 | POST | `/v1/notifications/read` | `{ up_to? }` → `204`. Marks as read everything up to that time (default: now) |
 
 Kinds and their `data`: `friend_request` `{ request_id }`, `friend_accepted` `{}`, `jam_invite` `{ code }`,
-`playlist_invite` `{ playlist_id, name }`, `badge` `{ badge_id, season?, rank?, tier? }`. A notification tied to
-something (a request, a room, a playlist) disappears with it. Notifications are kept 90 days.
+`playlist_invite` `{ playlist_id, name }`, `badge` `{ badge_id, season?, rank?, tier? }`, `follow` `{ count, since }` and
+`song_reaction` `{ track_key, title, artist, count, emojis }` (the last two sum up many people in one row, see
+Followers and Song reactions). A notification tied to something (a request, a room, a playlist) disappears with it.
+Notifications are kept 90 days.
+
+`GET /v1/me/pulse?limit=` is what a client asks every `pulse_seconds` while its window is in front: `{ notifications,
+activity, reactions, pulse_seconds, presence_seconds }`, the first two shaped like `GET /v1/notifications` and
+`GET /v1/friends/activity`. New social counters and notifications ride on it: they never need a timer of their own.
 
 ## Limits
 
 Requests are rate limited per network on the sign-in routes, per account everywhere else, and per network overall
-(`429 rate_limited` with `Retry-After`). Bodies are capped at 256 KB, except image uploads and the two bulk routes
+(`429 rate_limited` with `Retry-After`). Follow, unfollow, remove follower and reaction writes have their own
+per-account limiter (30 a minute). Bodies are capped at 256 KB, except image uploads and the two bulk routes
 (`/v1/library/import` and `POST /v1/playlists/:id/items`), which accept 1.5 MB.
 
 ## Shapes
@@ -691,7 +790,10 @@ Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badg
     "leaderboard": true,
     "show_views": true,
     "show_discord": false,
-    "share_taste": false
+    "share_taste": false,
+    "follow_policy": "everyone",
+    "show_follow_counts": true,
+    "song_reactions": "friends"
   }
 }
 ```
@@ -707,7 +809,7 @@ Discord without a verified email.
 {
   "user": { },
   "counts": { "friends": 1, "friend_requests": 0, "playlists": 0, "unread_notifications": 3,
-              "media_bytes": 66, "media_allowance_bytes": 67108864, "views_today": 0 },
+              "media_bytes": 66, "media_allowance_bytes": 67108864, "views_today": 0, "followers": 3, "following": 7 },
   "handle_changes_left": 2
 }
 ```
@@ -727,16 +829,19 @@ Discord without a verified email.
   "request_id": null,
   "now_playing": { "track": { "key": "isrc:TEST00000002", "title": "Another track", "duration_ms": 180000 },
                    "playing": true, "position_ms": 42000, "context": null, "updated_at": 1795769010448 },
-  "jam": { "code": "K7RM2X" }
+  "jam": { "code": "K7RM2X" },
+  "followers": 3,
+  "following": 7,
+  "follow": { "following": true, "follows_you": false, "can_follow": true }
 }
 ```
 
 `relation` is `self`, `friend`, `request_sent`, `request_received` or `none`. `request_id` is set for the two
 request relations. `views` is null when hidden, `discord` is null unless `show_discord` is on, `taste` is null unless
-the viewer is the person or a friend of someone who shares it. The public view has
-no `email`, `language`, `privacy`, `has_password` or `needs_handle_review`. `note` (it sits with `status` in the
-common part), `now_playing` and `jam` are null unless `relation` is `friend` (`note` is also shown when it is
-`self`); see "The live profile".
+the viewer is the person or a friend of someone who shares it. `followers` and `following` are null when the person hides
+them (see Followers). The public view has no `email`, `language`, `privacy`, `has_password` or `needs_handle_review`. `note` (it sits with
+`status` in the common part), `now_playing` and `jam` are null unless `relation` is `friend` (`note` is also shown when
+it is `self`); see "The live profile".
 
 `friend` (in `friends`): a compact user plus `since`, `status` and `note`
 
@@ -803,7 +908,9 @@ Friend request (in `incoming` and `outgoing`; `user` is the other person)
   "context": { "kind": "playlist", "id": "d49e2ae7-05d2-49c0-80c1-7bbbeee0b7e2", "name": "Morning" },
   "updated_at": 1795769010448,
   "status": { "emoji": "🎧", "text": "headphones on", "expires_at": null },
-  "note": null
+  "note": null,
+  "my_reaction": "fire",
+  "can_react": true
 }
 ```
 

@@ -232,6 +232,7 @@ struct PaginaProfilo<Azioni: View>: View {
         // per il confronto di gusti con questa persona servono i miei, letti ogni tanto
         .task(id: profilo.id) { if profilo.gusti != nil, profilo.amicizia != .io { await app.gusti.aggiorna(app, amici: false) } }
         .environment(\.effettiSpenti, fermo || ridotti)
+        .elenchiRete(profilo: profilo)
         .sheet(item: $badgeAperto, onDismiss: {
             // «Customize your badges»: il foglio del profilo si apre solo quando questa finestra è chiusa del tutto
             guard poiPersonalizza else { return }
@@ -408,6 +409,7 @@ struct SchedaProfilo<Azioni: View>: View {
                     NomeProfilo(testo: profilo.nome, effetto: profilo.effettoNome, carattere: profilo.carattereNome, tinta: tinta)
                         .frame(maxWidth: larghezza - 40)
                     chiSono
+                    RigaSeguaci(profilo: profilo).padding(.top, 4)
                 }
                 StatoSullaScheda(profilo: profilo, larghezza: larghezza - 40)
                 if !profilo.badge.isEmpty {

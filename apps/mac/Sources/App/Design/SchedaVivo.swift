@@ -288,6 +288,11 @@ private struct CartaAscolto: View {
                 Text(io ? (suona ? "Listening now" : "Paused") : (ascolto?.etichetta(adesso) ?? "Listening now"))
                     .carattere(12, .semi).foregroundStyle(Tema.inchiostro2)
                 Spacer(minLength: 0)
+                // reagire a quello che suona (Design/Reazioni.swift), solo sul profilo di un amico
+                if !io {
+                    PulsanteReazione(amico: Persona(id: profilo.id, handle: profilo.handle, nome: profilo.nome, foto: profilo.foto),
+                                     brano: brano, lato: 26, riservaPosto: false)
+                }
             }
             HStack(alignment: .top, spacing: 12) {
                 // angoli concentrici: la scheda ha raggio 18 e la copertina sta a 10 dal bordo, quindi 8

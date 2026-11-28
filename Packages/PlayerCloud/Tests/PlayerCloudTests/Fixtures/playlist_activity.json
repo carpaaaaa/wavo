@@ -1,0 +1,81 @@
+{
+  "items": [
+    {
+      "id": 3,
+      "kind": "remove",
+      "user": {
+        "id": "76f7a648-2b79-48d1-b38f-55ae7f8be434",
+        "handle": "ada",
+        "display_name": "Ada",
+        "avatar": null,
+        "accent": null
+      },
+      "target": null,
+      "count": 1,
+      "tracks": [
+        {
+          "key": "isrc:TEST00000001",
+          "title": "Brano 1",
+          "artist": "Artista di prova"
+        }
+      ],
+      "created_at": 1795875001600,
+      "updated_at": 1795875001600
+    },
+    {
+      "id": 2,
+      "kind": "add",
+      "user": {
+        "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+        "handle": "ben",
+        "display_name": "Ben",
+        "avatar": null,
+        "accent": null
+      },
+      "target": null,
+      "count": 3,
+      "tracks": [
+        {
+          "key": "isrc:TEST00000001",
+          "title": "Brano 1",
+          "artist": "Artista di prova"
+        },
+        {
+          "key": "isrc:TEST00000002",
+          "title": "Brano 2",
+          "artist": "Artista di prova"
+        },
+        {
+          "key": "isrc:TEST00000003",
+          "title": "Brano 3",
+          "artist": "Artista di prova"
+        }
+      ],
+      "created_at": 1795875001593,
+      "updated_at": 1795875001596
+    },
+    {
+      "id": 1,
+      "kind": "join",
+      "user": {
+        "id": "76f7a648-2b79-48d1-b38f-55ae7f8be434",
+        "handle": "ada",
+        "display_name": "Ada",
+        "avatar": null,
+        "accent": null
+      },
+      "target": {
+        "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+        "handle": "ben",
+        "display_name": "Ben",
+        "avatar": null,
+        "accent": null
+      },
+      "count": 1,
+      "tracks": [],
+      "created_at": 1795875001591,
+      "updated_at": 1795875001591
+    }
+  ],
+  "next_cursor": null
+}

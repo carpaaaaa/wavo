@@ -455,4 +455,6 @@ struct Servizi {
     var jam: any ServizioJam
     var impostazioni: any ServizioImpostazioni
     var gusti: any ServizioGusti = ProvaGusti()
+    /// Chi segue chi, le reazioni ai brani, le novità e il registro delle playlist (`ServiziRete.swift`).
+    var rete: any ServizioRete = ProvaRete()
 }

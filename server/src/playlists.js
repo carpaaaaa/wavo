@@ -11,6 +11,7 @@ import { compactFrom, mediaJson, mediaKey, U_COLUMNS, blockedSql, areFriends } f
 import { storeImage, removeImage, MAX_COVER_BYTES } from './media.js';
 import { notify } from './notifications.js';
 import { award, CURATOR_BADGES } from './badges.js';
+import { logActivity } from './playlist-activity.js';
 
 export const MAX_PLAYLISTS = 2000;
 export const MAX_ITEMS = 10_000;
@@ -54,13 +55,14 @@ const checkDescription = (raw) => (raw == null ? '' : checkText(raw, 'descriptio
 
 // La playlist come la può vedere chi chiede, con il suo ruolo, oppure 404. Privata: solo proprietario e
 // collaboratori. Col link o pubblica: chiunque abbia l'id, tranne chi è bloccato (in un verso o nell'altro).
-async function load(c, rawId) {
+export async function load(c, rawId) {
   const id = String(rawId || '').toLowerCase();
   const row = await c.db
     .prepare(
       `SELECT ${PLAYLIST_COLUMNS},
          (SELECT 1 FROM playlist_collaborators pc WHERE pc.playlist_id = p.id AND pc.user_id = ?2) AS is_collaborator,
          (SELECT 1 FROM playlist_follows pf WHERE pf.playlist_id = p.id AND pf.user_id = ?2) AS is_following,
+         (SELECT count(*) FROM playlist_collaborators pc2 WHERE pc2.playlist_id = p.id) AS collab_count,
          ${blockedSql('?2', 'p.owner_id')} AS blocked
        FROM playlists p JOIN users u ON u.id = p.owner_id WHERE p.id = ?1`,
     )
@@ -209,6 +211,7 @@ export async function deletePlaylist(c, rawId) {
   await c.db.batch([
     c.db.prepare('DELETE FROM playlist_items WHERE playlist_id = ?1').bind(row.id),
     c.db.prepare('DELETE FROM playlist_collaborators WHERE playlist_id = ?1').bind(row.id),
+    c.db.prepare('DELETE FROM playlist_activity WHERE playlist_id = ?1').bind(row.id),
     c.db.prepare('DELETE FROM playlist_follows WHERE playlist_id = ?1').bind(row.id),
     c.db.prepare(`DELETE FROM notifications WHERE ref = ?1 AND kind = 'playlist_invite'`).bind(row.id),
     c.db.prepare('DELETE FROM media WHERE key = ?1').bind(cover ?? ''),
@@ -309,6 +312,7 @@ export async function addItems(c, rawId) {
     ),
     recount(c.db, row.id, now),
   ]);
+  await logActivity(c, row, { kind: 'add', count: tracks.length, tracks });
   return json({ items: items.map((item) => ({ id: item.id, track: JSON.parse(item.t), added_by: c.me.id, added_at: now })) }, 201);
 }
 
@@ -319,10 +323,15 @@ export async function removeItems(c, rawId) {
   if (!Array.isArray(ids) || ids.length === 0 || ids.some((id) => typeof id !== 'string')) invalid('item_ids', 'item_ids must be a list of item ids.');
   if (ids.length > MAX_ITEMS_PER_REQUEST) fail(400, 'too_many', `At most ${MAX_ITEMS_PER_REQUEST} items per request.`);
   const now = Date.now();
-  await c.db.batch([
+  // Per il registro dei collaboratori: i primi brani che stanno per andare via (solo se la playlist ne ha).
+  const leaving = row.collab_count
+    ? (await c.db.prepare('SELECT track FROM playlist_items WHERE playlist_id = ?1 AND id IN (SELECT value FROM json_each(?2)) LIMIT 3').bind(row.id, JSON.stringify(ids)).all()).results
+    : [];
+  const [removed] = await c.db.batch([
     c.db.prepare('DELETE FROM playlist_items WHERE playlist_id = ?1 AND id IN (SELECT value FROM json_each(?2))').bind(row.id, JSON.stringify(ids)),
     recount(c.db, row.id, now),
   ]);
+  if (removed.meta.changes > 0) await logActivity(c, row, { kind: 'remove', count: removed.meta.changes, tracks: leaving.map((r) => r.track) });
   return noContent();
 }
 
@@ -333,7 +342,7 @@ export async function moveItem(c, rawId) {
   if (typeof body.item_id !== 'string' || !body.item_id) invalid('item_id', 'item_id must be an item id.');
   const after = afterParam(body) ?? null;
   if (after === body.item_id) invalid('after_item', 'An item cannot be moved after itself.');
-  const item = await c.db.prepare('SELECT id FROM playlist_items WHERE id = ?1 AND playlist_id = ?2').bind(body.item_id, row.id).first();
+  const item = await c.db.prepare('SELECT id, track FROM playlist_items WHERE id = ?1 AND playlist_id = ?2').bind(body.item_id, row.id).first();
   if (!item) fail(404, 'item_not_found', 'This item is not in this playlist.');
   const [position] = await positionsAfter(c.db, row.id, after, 1, item.id);
   const now = Date.now();
@@ -341,6 +350,7 @@ export async function moveItem(c, rawId) {
     c.db.prepare('UPDATE playlist_items SET position = ?2 WHERE id = ?1').bind(item.id, position),
     c.db.prepare('UPDATE playlists SET updated_at = ?2 WHERE id = ?1').bind(row.id, now),
   ]);
+  await logActivity(c, row, { kind: 'move', tracks: [item.track] });
   return noContent();
 }
 
@@ -365,6 +375,7 @@ export async function putCollaborator(c, rawId, rawUser) {
     recountFollowers(c.db, row.id),
     notify(c.db, userId, 'playlist_invite', c.me.id, row.id, { playlist_id: row.id, name: row.name }, now),
   ]);
+  await logActivity(c, row, { kind: 'join', subject: userId });
   return noContent();
 }
 
@@ -373,10 +384,11 @@ export async function deleteCollaborator(c, rawId, rawUser) {
   const row = await load(c, rawId);
   const userId = checkUuid(rawUser, 'user_id');
   if (row.role !== 'owner' && !(row.role === 'collaborator' && userId === c.me.id)) forbidden('Only the owner of the playlist can do this.');
-  await c.db.batch([
+  const [removed] = await c.db.batch([
     c.db.prepare('DELETE FROM playlist_collaborators WHERE playlist_id = ?1 AND user_id = ?2').bind(row.id, userId),
     c.db.prepare(`DELETE FROM notifications WHERE ref = ?1 AND kind = 'playlist_invite' AND user_id = ?2`).bind(row.id, userId),
   ]);
+  if (removed.meta.changes > 0) await logActivity(c, row, { kind: 'leave', subject: userId });
   return noContent();
 }
 

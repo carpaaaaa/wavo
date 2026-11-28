@@ -28,7 +28,7 @@ test('pulse: notifiche, amici in ascolto e tempi in una richiesta sola', async (
   await w.call('PUT', '/v1/me/presence', { track: track(1), playing: true }, bruno.token);
   const res = await w.call('GET', '/v1/me/pulse?limit=20', null, anna.token);
   assert.equal(res.status, 200, res.text);
-  assert.deepEqual(Object.keys(res.body).sort(), ['activity', 'notifications', 'presence_seconds', 'pulse_seconds']);
+  assert.deepEqual(Object.keys(res.body).sort(), ['activity', 'notifications', 'presence_seconds', 'pulse_seconds', 'reactions']);
   assert.equal(res.body.pulse_seconds, 120);
   assert.equal(res.body.presence_seconds, 300);
   assert.ok(Array.isArray(res.body.notifications.items));

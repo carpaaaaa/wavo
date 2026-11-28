@@ -1,0 +1,23 @@
+{
+  "items": [
+    {
+      "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+      "handle": "ben",
+      "display_name": "Ben",
+      "avatar": null,
+      "accent": null,
+      "since": 1795769020000,
+      "following": false
+    },
+    {
+      "id": "b878af72-618b-4823-8d0e-5d8806abd557",
+      "handle": "cara",
+      "display_name": "Cara",
+      "avatar": null,
+      "accent": null,
+      "since": 1795769010000,
+      "following": true
+    }
+  ],
+  "next_cursor": null
+}

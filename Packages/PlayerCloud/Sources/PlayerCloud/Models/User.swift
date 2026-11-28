@@ -227,13 +227,20 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
     public var showDiscord: Bool
     /// Vero se la sintesi dei gusti si vede agli amici (spenta di base).
     public var shareTaste: Bool
+    /// Chi può cominciare a seguirmi: `everyone` o `nobody`.
+    public var followPolicy: FollowPolicy
+    /// Falso: i numeri e le liste di chi mi segue e di chi seguo li vedo solo io.
+    public var showFollowCounts: Bool
+    /// Chi può reagire a quello che ascolto: amici, anche chi mi segue, o nessuno.
+    public var songReactions: ReactionPolicy
 
     public init(shareListening: ShareListening = .friends, privateUntil: ServerTime? = nil, friendRequests: FriendRequestPolicy = .everyone,
                 discoverable: Bool = true, showPlaylists: Bool = true, leaderboard: Bool = true, showViews: Bool = true, showDiscord: Bool = false,
-                shareTaste: Bool = false) {
+                shareTaste: Bool = false, followPolicy: FollowPolicy = .everyone, showFollowCounts: Bool = true, songReactions: ReactionPolicy = .friends) {
         self.shareListening = shareListening; self.privateUntil = privateUntil; self.friendRequests = friendRequests
         self.discoverable = discoverable; self.showPlaylists = showPlaylists; self.leaderboard = leaderboard
         self.showViews = showViews; self.showDiscord = showDiscord; self.shareTaste = shareTaste
+        self.followPolicy = followPolicy; self.showFollowCounts = showFollowCounts; self.songReactions = songReactions
     }
 
     enum CodingKeys: String, CodingKey {
@@ -245,6 +252,9 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
         case showViews = "show_views"
         case showDiscord = "show_discord"
         case shareTaste = "share_taste"
+        case followPolicy = "follow_policy"
+        case showFollowCounts = "show_follow_counts"
+        case songReactions = "song_reactions"
     }
 
     public init(from decoder: Decoder) throws {
@@ -259,6 +269,9 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
         showViews = try c.decodeIfPresent(Bool.self, forKey: .showViews) ?? true
         showDiscord = try c.decodeIfPresent(Bool.self, forKey: .showDiscord) ?? false
         shareTaste = try c.decodeIfPresent(Bool.self, forKey: .shareTaste) ?? false
+        followPolicy = try c.decodeIfPresent(FollowPolicy.self, forKey: .followPolicy) ?? .everyone
+        showFollowCounts = try c.decodeIfPresent(Bool.self, forKey: .showFollowCounts) ?? true
+        songReactions = try c.decodeIfPresent(ReactionPolicy.self, forKey: .songReactions) ?? .friends
     }
 }
 
@@ -419,13 +432,19 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
     public var nowPlaying: NowPlaying?
     /// La stanza che ospita adesso, solo per un amico che condivide.
     public var jam: JamHint?
+    /// Quante persone la seguono; nullo quando nasconde i numeri (e per i server di prima).
+    public var followers: Int?
+    /// Quante persone segue; nullo come sopra.
+    public var following: Int?
+    /// Cosa siamo l'uno per l'altro nel seguire; nullo per i server di prima, che non sanno cosa sia seguire.
+    public var follow: FollowState?
 
     public var id: String { profile.id }
 
     public subscript<T>(dynamicMember keyPath: KeyPath<UserProfile, T>) -> T { profile[keyPath: keyPath] }
 
     enum CodingKeys: String, CodingKey {
-        case views, discord, relation, jam
+        case views, discord, relation, jam, followers, following, follow
         case requestID = "request_id"
         case nowPlaying = "now_playing"
     }
@@ -439,6 +458,9 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         requestID = try c.decodeIfPresent(String.self, forKey: .requestID)
         nowPlaying = try c.decodeIfPresent(NowPlaying.self, forKey: .nowPlaying)
         jam = try c.decodeIfPresent(JamHint.self, forKey: .jam)
+        followers = try c.decodeIfPresent(Int.self, forKey: .followers)
+        following = try c.decodeIfPresent(Int.self, forKey: .following)
+        follow = try c.decodeIfPresent(FollowState.self, forKey: .follow)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -450,6 +472,9 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         try c.encode(requestID, forKey: .requestID)
         try c.encodeIfPresent(nowPlaying, forKey: .nowPlaying)
         try c.encodeIfPresent(jam, forKey: .jam)
+        try c.encode(followers, forKey: .followers)
+        try c.encode(following, forKey: .following)
+        try c.encodeIfPresent(follow, forKey: .follow)
     }
 }
 
@@ -463,9 +488,12 @@ public struct MeCounts: Codable, Hashable, Sendable {
     public var mediaBytes: Int
     public var mediaAllowanceBytes: Int
     public var viewsToday: Int
+    /// Quante persone mi seguono e quante ne seguo.
+    public var followers: Int
+    public var following: Int
 
     enum CodingKeys: String, CodingKey {
-        case friends, playlists
+        case friends, playlists, followers, following
         case friendRequests = "friend_requests"
         case unreadNotifications = "unread_notifications"
         case mediaBytes = "media_bytes"
@@ -482,6 +510,8 @@ public struct MeCounts: Codable, Hashable, Sendable {
         mediaBytes = try c.decodeIfPresent(Int.self, forKey: .mediaBytes) ?? 0
         mediaAllowanceBytes = try c.decodeIfPresent(Int.self, forKey: .mediaAllowanceBytes) ?? 0
         viewsToday = try c.decodeIfPresent(Int.self, forKey: .viewsToday) ?? 0
+        followers = try c.decodeIfPresent(Int.self, forKey: .followers) ?? 0
+        following = try c.decodeIfPresent(Int.self, forKey: .following) ?? 0
     }
 }
 

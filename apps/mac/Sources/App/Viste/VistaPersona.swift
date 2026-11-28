@@ -19,6 +19,7 @@ struct VistaPersona: View {
                         VStack(spacing: 8) {
                             HStack(spacing: 8) {
                                 amicizia(profilo)
+                                PulsanteSegui(profilo: profilo) { avviso = $0 }
                                 if app.servizi.jam.stato != nil {
                                     PillolaScheda(titolo: invitato ? "Invited" : "Invite to jam") { invita(profilo) }
                                         .disabled(invitato)

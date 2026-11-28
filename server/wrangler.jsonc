@@ -47,7 +47,9 @@
     { "name": "RL_USER", "namespace_id": "6002", "simple": { "limit": 600, "period": 60 } },
     { "name": "RL_IP", "namespace_id": "6003", "simple": { "limit": 1200, "period": 60 } },
     // Le ricerche (persone e playlist) leggono molte righe: 30 al minuto per account.
-    { "name": "RL_SEARCH", "namespace_id": "6004", "simple": { "limit": 30, "period": 60 } }
+    { "name": "RL_SEARCH", "namespace_id": "6004", "simple": { "limit": 30, "period": 60 } },
+    // Seguire, smettere di seguire e reagire ai brani (src/follows.js, src/reactions.js): 30 al minuto per account.
+    { "name": "RL_SOCIAL", "namespace_id": "6005", "simple": { "limit": 30, "period": 60 } }
   ],
   // Email dei codici (verifica dell'indirizzo, password nuova), da src/mail.js. Due strade:
   // - Cloudflare Email Service: togliere il commento alla riga qui sotto (serve il dominio attivato per l'invio);
