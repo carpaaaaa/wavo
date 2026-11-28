@@ -108,13 +108,15 @@ public struct ProfileCard: Codable, Hashable, Sendable {
     }
 }
 
-/// L'anello attorno alla foto.
+/// L'anello attorno alla foto, e la decorazione scelta (si disegna nello stesso colore, con o senza la linea dello
+/// stile). Un anello salvato prima delle decorazioni non ne ha.
 public struct AvatarRing: Codable, Hashable, Sendable {
     public var color: String
     public var style: RingStyle
+    public var decoration: AvatarDecoration?
 
-    public init(color: String, style: RingStyle) {
-        self.color = color; self.style = style
+    public init(color: String, style: RingStyle, decoration: AvatarDecoration? = nil) {
+        self.color = color; self.style = style; self.decoration = decoration
     }
 }
 
