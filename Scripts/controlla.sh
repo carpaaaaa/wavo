@@ -42,8 +42,8 @@ echo "Client Windows"
 dotnet_bin="${DOTNET:-$HOME/.dotnet/dotnet}"
 if [[ -x "$dotnet_bin" && -f apps/windows/Player.slnx ]]; then
   # Sul Mac si compila anche la parte Windows (senza eseguirla) e girano tutte le prove che non chiedono Windows.
-  uscita=$(cd apps/windows && "$dotnet_bin" test Player.slnx 2>&1 | tail -40)
-  ! echo "$uscita" | grep -q -E "error|Failed!|Fallito"; esito $? "client Windows: $(echo "$uscita" | grep -c -E '^Passed!|Superato!') gruppi di prove verdi"
+  uscita=$(cd apps/windows && "$dotnet_bin" test Player.slnx 2>&1)
+  ! echo "$uscita" | grep -q -E " error |Failed!|Fallito"; esito $? "client Windows: $(echo "$uscita" | grep -c -E 'Passed!|Superato!') gruppi di prove verdi"
 else
   echo "  --   client Windows: .NET non trovato (DOTNET o ~/.dotnet/dotnet)"
 fi

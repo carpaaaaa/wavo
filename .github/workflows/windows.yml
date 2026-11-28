@@ -124,7 +124,7 @@ jobs:
             if ($p.MainWindowHandle -ne 0) { break }
             Start-Sleep -Milliseconds 500
           }
-          Start-Sleep -Seconds 8
+          Start-Sleep -Seconds 15
           $p.Refresh()
           if ($p.HasExited) { throw "the app exited with code $($p.ExitCode)" }
           if ($p.MainWindowHandle -eq 0) { throw 'the app is running but has no window' }

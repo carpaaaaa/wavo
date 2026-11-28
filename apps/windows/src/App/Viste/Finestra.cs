@@ -27,6 +27,8 @@ public sealed class Finestra : Window
         Title = global::App.Marchio.Nome;
         Width = 1280; Height = 800;
         MinWidth = 1080; MinHeight = 680;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Opened += (_, _) => StaNelloSchermo();
         ExtendClientAreaToDecorationsHint = true;
         FontFamily = Tema.Jakarta;
         this.Colore(BackgroundProperty, "Fondo");
@@ -44,6 +46,32 @@ public sealed class Finestra : Window
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Left) modello.Lettore.Indietro();
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.L && modello.Lettore.HaBrano) modello.TestoAperto = !modello.TestoAperto;
         };
+    }
+
+    /// <summary>
+    /// Su uno schermo piccolo (1024x768, o un portatile al 125-150%) la finestra deve stare tutta dentro, barra del
+    /// lettore e pulsanti di sistema compresi: si stringe all'area libera, minimo compreso, e si rimette al centro.
+    /// Trovato con la prova dell'app vera sui server Windows di GitHub, dove la finestra usciva dallo schermo.
+    /// </summary>
+    void StaNelloSchermo()
+    {
+        Avalonia.Platform.Screen? schermo;
+        try { schermo = Screens.ScreenFromWindow(this) ?? Screens.Primary; }
+        catch (Exception) { return; }
+        if (schermo is null || schermo.Scaling <= 0) return;
+        const double margine = 16;
+        var area = schermo.WorkingArea;
+        var larga = area.Width / schermo.Scaling - margine;
+        var alta = area.Height / schermo.Scaling - margine;
+        if (larga <= 0 || alta <= 0) return;
+        MinWidth = Math.Min(MinWidth, larga);
+        MinHeight = Math.Min(MinHeight, alta);
+        if (Width <= larga && Height <= alta) return;
+        Width = Math.Min(Width, larga);
+        Height = Math.Min(Height, alta);
+        Position = new PixelPoint(
+            area.X + (int)Math.Round((area.Width - Width * schermo.Scaling) / 2),
+            area.Y + (int)Math.Round((area.Height - Height * schermo.Scaling) / 2));
     }
 }
 
