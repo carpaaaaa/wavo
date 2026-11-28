@@ -6,27 +6,35 @@ import PlayerModels
 public struct Friend: Codable, Hashable, Sendable, Identifiable {
     public var user: CompactUser
     public var since: ServerTime
+    /// Lo stato scritto dell'amico e la sua nota veloce (`GET /v1/friends`); nulli se non ci sono o sono scaduti.
+    public var status: ProfileStatus?
+    public var note: ProfileNote?
 
     public var id: String { user.id }
 
     public subscript<T>(dynamicMember keyPath: KeyPath<CompactUser, T>) -> T { user[keyPath: keyPath] }
 
-    enum CodingKeys: String, CodingKey { case since }
+    enum CodingKeys: String, CodingKey { case since, status, note }
 
-    public init(user: CompactUser, since: ServerTime) {
-        self.user = user; self.since = since
+    public init(user: CompactUser, since: ServerTime, status: ProfileStatus? = nil, note: ProfileNote? = nil) {
+        self.user = user; self.since = since; self.status = status; self.note = note
     }
 
     public init(from decoder: Decoder) throws {
-        // L'utente e `since` stanno nello stesso oggetto.
+        // L'utente, `since`, lo stato e la nota stanno nello stesso oggetto.
         user = try CompactUser(from: decoder)
-        since = try decoder.container(keyedBy: CodingKeys.self).decode(ServerTime.self, forKey: .since)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        since = try c.decode(ServerTime.self, forKey: .since)
+        status = try c.decodeIfPresent(ProfileStatus.self, forKey: .status)
+        note = try c.decodeIfPresent(ProfileNote.self, forKey: .note)
     }
 
     public func encode(to encoder: Encoder) throws {
         try user.encode(to: encoder)
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(since, forKey: .since)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encodeIfPresent(note, forKey: .note)
     }
 }
 
@@ -123,11 +131,14 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
     public var positionMs: Int
     public var context: PresenceContext?
     public var updatedAt: ServerTime
+    /// Lo stato scritto e la nota veloce di chi ascolta; nulli se non ci sono o sono scaduti.
+    public var status: ProfileStatus?
+    public var note: ProfileNote?
 
     public var id: String { user.id }
 
     enum CodingKeys: String, CodingKey {
-        case user, track, playing, context
+        case user, track, playing, context, status, note
         case positionMs = "position_ms"
         case updatedAt = "updated_at"
     }
@@ -140,14 +151,18 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
         positionMs = try c.decodeIfPresent(Int.self, forKey: .positionMs) ?? 0
         context = try? c.decodeIfPresent(PresenceContext.self, forKey: .context)
         updatedAt = try c.decode(ServerTime.self, forKey: .updatedAt)
+        status = try c.decodeIfPresent(ProfileStatus.self, forKey: .status)
+        note = try c.decodeIfPresent(ProfileNote.self, forKey: .note)
     }
 
     /// Dove dovrebbe essere arrivato adesso, se sta suonando: la posizione mandata più il tempo passato da allora.
     public func estimatedPositionMs(at now: Date = Date()) -> Int {
-        guard playing else { return positionMs }
-        let elapsed = max(0, Int((now.timeIntervalSince(updatedAt.date) * 1000).rounded()))
-        let position = positionMs + elapsed
-        return track.durationMs.map { min(position, $0) } ?? position
+        PlaybackEstimate.positionMs(positionMs: positionMs, playing: playing, updatedAt: updatedAt, durationMs: track.durationMs, now: now)
+    }
+
+    /// Lo stesso ascolto nella forma del profilo (senza l'utente).
+    public var nowPlaying: NowPlaying {
+        NowPlaying(track: track, playing: playing, positionMs: positionMs, context: context, updatedAt: updatedAt)
     }
 }
 
