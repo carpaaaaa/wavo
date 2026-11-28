@@ -14,7 +14,9 @@ import PlayerModels
 ///   rilegge con `refresh`.
 public struct DeezerCatalog: CatalogProvider {
     public static let host = "https://api.deezer.com"
-    public static let rateLimit = RateLimit.perSecond(8)
+    // Deezer accetta 50 richieste ogni 5 secondi per rete: 45 lascia margine e permette una piccola raffica all'inizio
+    // (un import cerca un brano dopo l'altro e va al passo di questo limite)
+    public static let rateLimit = RateLimit(requests: 45, per: 5)
 
     public let id = "deezer"
     public let idPrefix = "dz"

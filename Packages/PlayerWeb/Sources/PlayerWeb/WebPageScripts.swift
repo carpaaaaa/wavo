@@ -41,8 +41,23 @@ enum WebPageScripts {
     return JSON.stringify(out);
     """
 
-    /// Un brano col lettore del sito: `cue` vero lo mette solo in attesa, senza caricare l'audio.
-    static let load = """
+    /// L'ultima volta che qualcuno ha usato il computer, scritta dove il sito tiene la sua (`_lact`, vedi `WebPresence`).
+    /// `idle` sono i millisecondi da allora; -1 non tocca niente. Mai all'indietro, e solo dopo che il sito l'ha
+    /// preparata (prima, la pagina non metterebbe i suoi ascoltatori di tastiera e mouse).
+    static let presence = """
+    if (idle >= 0 && typeof window._lact === 'number') { var seen = Date.now() - idle; if (seen > window._lact) window._lact = seen; }
+    """
+
+    /// La presenza da sola, mentre il brano suona.
+    static let notePresence = presence + """
+
+    return JSON.stringify({ ok: true });
+    """
+
+    /// Un brano col lettore del sito: `cue` vero lo mette solo in attesa, senza caricare l'audio. La presenza va
+    /// prima, nello stesso giro: il sito la legge quando chiede il brano.
+    static let load = presence + """
+
     var p = document.getElementById('movie_player');
     if (!p || typeof p.loadVideoById !== 'function') return JSON.stringify({ ok: false, why: 'no-player' });
     try {
@@ -52,7 +67,8 @@ enum WebPageScripts {
     } catch (e) { return JSON.stringify({ ok: false, why: String(e) }); }
     """
 
-    static let play = """
+    static let play = presence + """
+
     var p = document.getElementById('movie_player');
     if (!p || typeof p.playVideo !== 'function') return JSON.stringify({ ok: false });
     p.playVideo();

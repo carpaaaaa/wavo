@@ -104,7 +104,8 @@ final class Server {
         let identita = ClientIdentity(name: Marchio.nome, version: Marchio.versione, deviceName: nome)
         // negli scatti la sessione resta in memoria: il Portachiavi di chi lavora non si tocca
         let deposito: any SessionStore = Self.fuoriSchermo ? InMemorySessionStore() : Portachiavi()
-        let nuovo = APIClient(baseURL: Self.indirizzo, identity: identita, store: deposito)
+        // troppe richieste in poco tempo (un import grande): si aspetta e si riprova da soli, senza errori a metà
+        let nuovo = APIClient(baseURL: Self.indirizzo, identity: identita, store: deposito, retry: .standard)
         _client = nuovo
         // la presenza si ripete ogni 5 minuti mentre suona (i cambi partono subito); il server può chiedere altro
         _reporter = PresenceReporter(client: nuovo, configuration: .init(heartbeat: 300))

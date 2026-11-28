@@ -147,7 +147,9 @@ extension Importazione {
             let motore = Importazione(identita: identitaApp, archivio: nil)
             var fatti: [String: Any] = ["file": percorsi.map(\.path)]
             do {
+                var orologio = Date()
                 let primo = try await motore.importa(file: percorsi, link: nil, in: modello) { _, _ in }
+                fatti["secondiPrimoGiro"] = Date().timeIntervalSince(orologio)
                 fatti["primoGiro"] = descrivi(primo)
                 fatti["libreriaDopoIlPrimo"] = try await conta(modello)
                 if let resoconto = motore.resoconto(), let dati = try? JSONEncoder().encode(resoconto) {
@@ -158,7 +160,9 @@ extension Importazione {
                     fatti["incertoChiuso"] = ["cercato": incerto.cercato, "scelto": "\(scelto.title), \(scelto.artistLine)", "fatto": chiuso]
                     fatti["libreriaDopoLaScelta"] = try await conta(modello)
                 }
+                orologio = Date()
                 let secondo = try await motore.importa(file: percorsi, link: nil, in: modello) { _, _ in }
+                fatti["secondiSecondoGiro"] = Date().timeIntervalSince(orologio)
                 fatti["secondoGiro"] = descrivi(secondo)
                 fatti["libreriaDopoIlSecondo"] = try await conta(modello)
 

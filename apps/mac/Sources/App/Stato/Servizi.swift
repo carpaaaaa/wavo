@@ -302,6 +302,8 @@ struct Avviso: LocalizedError, Hashable {
     /// Le playlist pubbliche più seguite degli altri, con almeno un brano (la fila sulla Home).
     func playlistPopolari() async throws -> [Raccolta]
     func crea(nome: String) async throws -> Raccolta
+    /// Con la descrizione già dentro: una richiesta sola (l'import).
+    func crea(nome: String, descrizione: String?) async throws -> Raccolta
     /// Nome, descrizione, visibilità, collaborativa: quello che cambia nella raccolta passata.
     func salva(_ raccolta: Raccolta) async throws
     func impostaCopertina(_ id: String, file: URL?) async throws -> URL?
@@ -311,12 +313,47 @@ struct Avviso: LocalizedError, Hashable {
     func sposta(voce: String, dopo: String?, in id: String) async throws
     func preferiti() async throws -> [Track]
     func imposta(preferito: Bool, _ brano: Track) async throws
+    /// Tanti cuori insieme (un import): l'ultimo dell'elenco diventa il più recente.
+    func importa(preferiti brani: [Track]) async throws
+    /// Tanti album salvati e artisti seguiti insieme (un import): l'ultimo di ogni elenco diventa il più recente.
+    func importa(album: [Album], artisti: [Artist]) async throws
     func albumSalvati() async throws -> [Album]
     func artistiSeguiti() async throws -> [Artist]
     func imposta(salvato: Bool, _ album: Album) async throws
     func imposta(seguito: Bool, _ artista: Artist) async throws
     /// Gli amici che possono cambiare i brani di una mia playlist a più mani: entrano quelli nuovi, escono gli altri.
     func imposta(collaboratori: [Persona], in id: String) async throws
+}
+
+extension ServizioLibreria {
+    /// Di base uno alla volta, nell'ordine dell'elenco.
+    func importa(preferiti brani: [Track]) async throws {
+        for brano in brani {
+            try Task.checkCancellation()
+            try await imposta(preferito: true, brano)
+        }
+    }
+
+    func importa(album: [Album], artisti: [Artist]) async throws {
+        for disco in album {
+            try Task.checkCancellation()
+            try await imposta(salvato: true, disco)
+        }
+        for artista in artisti {
+            try Task.checkCancellation()
+            try await imposta(seguito: true, artista)
+        }
+    }
+
+    /// Di base crea e poi salva la descrizione.
+    func crea(nome: String, descrizione: String?) async throws -> Raccolta {
+        var nuova = try await crea(nome: nome)
+        if let descrizione, !descrizione.isEmpty {
+            nuova.descrizione = descrizione
+            try? await salva(nuova)
+        }
+        return nuova
+    }
 }
 
 @MainActor protocol ServizioSociale {

@@ -178,6 +178,16 @@ in `docs/ARCHITECTURE.md`.
   error while playing: "Can't play this song", the source memory for the track is forgotten, and after 1.5 s the player
   moves on as if the track had ended (not in a jam). A prepared web track that the site refuses is removed from the
   queue and the following one is prepared.
+- **Presence on the web player** (`Packages/PlayerWeb/Sources/PlayerWeb/WebPresence.swift`, `WebPageScripts.presence`):
+  the hidden page never sees a key or the mouse, and the site sends its own idle time (`window._lact`, the time of the
+  last input in milliseconds since 1970) with every track it asks for. Measured on 28 November 2026: under 35 minutes
+  nothing happens; from 35 to 40 minutes the site schedules a "Video paused. Continue watching?" pause in the middle of
+  the track, when 40 minutes are reached; from 40 minutes it pauses the track right after it starts (measured on tracks
+  loaded and started on a deck; prepared and crossfaded transitions were not measured). So the client
+  writes the person's real idle time into the page (`_lact = now - idle`) in the same script as every load and play,
+  and every 10 s while a deck plays; never backwards, never before the page has set `_lact` itself, and not at all
+  when the idle time is unknown. On macOS the idle time is the session's time since the last input event. A person
+  really away for 40 minutes still gets the site's pause, which the player shows as paused.
 
 ## 7. Preview fallback and "Find full version"
 

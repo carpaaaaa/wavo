@@ -139,6 +139,9 @@ final class Lettore {
     private var motoreFile: AudioEngine?
     /// Chi chiede alle sorgenti, in ordine, e ricorda chi ha risposto.
     @ObservationIgnored private var risolutore: SourceResolver?
+    /// Le scelte delle impostazioni (sorgenti spente, ordine) messe nel risolutore appena nato: chi chiede un brano le
+    /// aspetta, se no il primo brano dopo l'avvio passava da tutte le sorgenti, anteprime comprese.
+    @ObservationIgnored private var sorgentiPronte: Task<Void, Never>?
     @ObservationIgnored private var sorgenteWeb: YouTubeMusicSource?
     @ObservationIgnored private var richiesta: Task<Void, Never>?
     @ObservationIgnored private var ordineOriginale: [Track]?
@@ -589,12 +592,13 @@ final class Lettore {
         richiesta = Task { [weak self] in
             guard let self else { return }
             let risolutore = self.accendi()
+            await self.sorgentiPronte?.value
             let risposta = await risolutore.resolve(brano)
             guard !Task.isCancelled, self.corrente?.key == brano.key else { return }
             guard let trovato = risposta.playable else {
                 self.inCaricamento = false
                 if self.automatici.contains(brano.key), self.stanza == nil { self.scartaAutomatico(brano); return }
-                self.avviso = "Can't find this song"
+                self.avviso = Self.nonTrovato
                 self.raccontaOra()
                 return
             }
@@ -686,11 +690,17 @@ final class Lettore {
         #endif
         // il lettore web la prima volta deve aprire il sito: ha più tempo delle altre prima che si passi oltre
         let creato = SourceResolver(sources: sorgenti, cacheDirectory: cartella, timeouts: [YouTubeMusicSource.sourceID: 15])
-        // l'ordine e le sorgenti spente scelti nelle impostazioni
-        if let dati = UserDefaults.standard.data(forKey: Self.chiaveSorgenti),
-           let scelte = try? JSONDecoder().decode(SourceResolver.Settings.self, from: dati) {
-            Task { await creato.apply(scelte) }
+        // l'ordine e le sorgenti spente scelti nelle impostazioni. Le anteprime di trenta secondi sono spente di serie
+        // (carpa, 28 nov): chi le vuole le riaccende. Chi aveva già delle scelte salvate le trova spente una volta sola.
+        var scelte = UserDefaults.standard.data(forKey: Self.chiaveSorgenti)
+            .flatMap { try? JSONDecoder().decode(SourceResolver.Settings.self, from: $0) } ?? SourceResolver.Settings()
+        if !UserDefaults.standard.bool(forKey: Self.chiaveAnteprimeSpente) {
+            scelte.disabled.insert("preview")  // l'id di PreviewSource
+            UserDefaults.standard.set(true, forKey: Self.chiaveAnteprimeSpente)
+            if let dati = try? JSONEncoder().encode(scelte) { UserDefaults.standard.set(dati, forKey: Self.chiaveSorgenti) }
         }
+        let applicate = scelte
+        sorgentiPronte = Task { await creato.apply(applicate) }
         motore = nuovo
         risolutore = creato
         // il sito si apre subito, così il primo brano non aspetta
@@ -744,7 +754,9 @@ final class Lettore {
 
     /// Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione sul sito (non in una
     /// jam: lì suona quello che decide la stanza).
-    var puoCercareVersioni: Bool { soloAnteprima && corrente != nil && stanza == nil }
+    /// Suona solo l'anteprima, o (con le anteprime spente) il brano non si trova: si può cercare un'altra versione.
+    var puoCercareVersioni: Bool { (soloAnteprima || avviso == Self.nonTrovato) && corrente != nil && stanza == nil }
+    static let nonTrovato = "Can't find this song"
 
     /// Le altre versioni del brano in corso che ha il sito, anche caricate da altri; nullo se il sito non risponde.
     func cercaVersioni() async -> [WebVersion]? {
@@ -792,20 +804,26 @@ final class Lettore {
     // MARK: Sorgenti, per le impostazioni
 
     private static let chiaveSorgenti = "sorgenti"
+    private static let chiaveAnteprimeSpente = "anteprimeSpenteDiSerie"
 
     /// Le sorgenti nell'ordine in cui si chiedono, con quelle spente.
     func elencoSorgenti() async -> [SourceResolver.SourceInfo] {
-        await accendi().list()
+        let risolutore = accendi()
+        await sorgentiPronte?.value
+        return await risolutore.list()
     }
 
+    // prima le scelte salvate, poi il cambio: se no si salverebbe sopra di loro l'elenco di serie
     func accendi(sorgente id: String, _ accesa: Bool) async {
         let risolutore = accendi()
+        await sorgentiPronte?.value
         await risolutore.setEnabled(accesa, id: id)
         await ricordaSorgenti(risolutore)
     }
 
     func ordina(sorgenti ids: [String]) async {
         let risolutore = accendi()
+        await sorgentiPronte?.value
         await risolutore.setOrder(ids)
         await ricordaSorgenti(risolutore)
     }
@@ -893,7 +911,9 @@ final class Lettore {
             motoreFile?.prepareNext(nil)
             return
         }
+        let pronte = sorgentiPronte
         Task { [weak self] in
+            await pronte?.value
             let risposta = await risolutore.resolve(prossimo)
             guard let self, self.successivo(daSolo: true) == prossimo else { return }
             let trovato = risposta.playable

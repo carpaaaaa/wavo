@@ -25,7 +25,9 @@ enum Testi {
         switch api {
         case .networkDown: return "Can't reach the server. Check your connection."
         case .notSignedIn, .unauthorized: return "You were signed out. Sign in again."
+        case .invalidResponse(let stato, _) where stato >= 500: return "The server is busy right now. Try again in a moment."
         case .invalidResponse: return "The server sent something unexpected. Try again."
+        case .rateLimited(_, let f) where f.code == "rate_limited": return "Too many requests at once. Wait a few seconds and try again."
         case .rateLimited(let attesa, let f):
             if f.code == "too_many_attempts" { return "Too many tries. Wait 15 minutes and try again." }
             if f.code == "handle_change_limit" { return "You can change your @name twice every 14 days." }
@@ -371,6 +373,7 @@ final class ServerAccount: ServizioAccount {
         case "google_unavailable", "discord_unavailable": return "\(nome) isn't answering. Try again in a moment."
         case "google_conflict": return "An account with this email is connected to a different Google account. Sign in with your password."
         case "discord_conflict": return "An account with this email is connected to a different Discord account. Sign in with your password."
+        case "google_taken", "discord_taken": return "This \(nome) account is already connected to another Wavo account."
         default: return "Something went wrong with the sign-in. Try again."
         }
     }

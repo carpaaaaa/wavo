@@ -109,7 +109,8 @@ struct VistaCerca: View {
             }
             VStack(spacing: 2) {
                 ForEach(tuttiIBrani ? brani : Array(brani.prefix(6))) { brano in
-                    RigaBrano(brano: brano, coda: brani)
+                    // senza coda: dopo il brano scelto parte la sua radio (canzoni simili), non il resto dei risultati
+                    RigaBrano(brano: brano)
                 }
             }
             .padding(.horizontal, -RigaBrano.sporgenza)

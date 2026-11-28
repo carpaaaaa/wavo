@@ -151,7 +151,8 @@ struct Binario: View {
                                 .overlay {
                                     // un filo attorno a quella aperta
                                     if app.pagina == .playlist(lista.id), !app.testoAperto {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        // concentrico alla copertina: 10 + 3 di distanza
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
                                             .strokeBorder(Tema.inchiostro, lineWidth: 1.5).padding(-3)
                                     }
                                 }
@@ -161,6 +162,9 @@ struct Binario: View {
                         .accessibilityLabel(lista.nome)
                     }
                 }
+                // il filo sta 3 punti fuori dalla copertina: senza questo margine lo scorrimento lo tagliava ai lati e
+                // in cima sulla prima playlist
+                .padding(4)
             }
             Spacer(minLength: 0)
             VoceBinario(icona: "gearshape", etichetta: "Settings", attiva: app.pagina == .impostazioni && !app.testoAperto) {

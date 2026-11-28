@@ -25,19 +25,23 @@ public actor APIClient {
     public nonisolated let identity: ClientIdentity
     nonisolated let transport: any HTTPTransport
     nonisolated let store: any SessionStore
+    nonisolated let retry: RetryPolicy
 
     private var token: String?
     private var tokenLoaded = false
     private var user: PrivateUser?
     private weak var delegate: (any APIClientDelegate)?
     private var observers: [UUID: AsyncStream<SessionEvent>.Continuation] = [:]
+    /// Quando sono partite (o partiranno) le ultime richieste, per il passo di `retry.budget`.
+    private var sent: [TimeInterval] = []
 
     /// - Parameters:
     ///   - baseURL: l'indirizzo del server senza `/v1` (per esempio `https://api.example.com`).
     ///   - store: dove resta il token fra un avvio e l'altro; di base solo in memoria.
+    ///   - retry: quando riprovare da solo una richiesta respinta per un motivo che passa; di base mai.
     public init(baseURL: URL, identity: ClientIdentity, transport: any HTTPTransport = URLSessionTransport(),
-                store: any SessionStore = InMemorySessionStore()) {
-        self.baseURL = baseURL; self.identity = identity; self.transport = transport; self.store = store
+                store: any SessionStore = InMemorySessionStore(), retry: RetryPolicy = .none) {
+        self.baseURL = baseURL; self.identity = identity; self.transport = transport; self.store = store; self.retry = retry
     }
 
     // MARK: - Sessione
@@ -115,6 +119,33 @@ public actor APIClient {
     /// `authenticated`: serve il token (se manca non parte niente). `expiresSession`: un 401 toglie la sessione.
     func perform(_ method: String, _ segments: [String], query: [URLQueryItem] = [], body: Body = .none,
                  authenticated: Bool = true, expiresSession: Bool = true) async throws -> (Data, HTTPURLResponse) {
+        var tentativo = 0
+        while true {
+            try await waitForTurn()
+            do {
+                return try await performOnce(method, segments, query: query, body: body, authenticated: authenticated, expiresSession: expiresSession)
+            } catch let error as APIError {
+                guard let attesa = retry.wait(after: error, method: method, attempt: tentativo) else { throw error }
+                tentativo += 1
+                try await Task.sleep(nanoseconds: UInt64(attesa * 1_000_000_000))
+            }
+        }
+    }
+
+    /// Il posto si prenota subito, prima di dormire: chi arriva insieme si mette in fila invece di partire tutto insieme
+    /// alla fine dell'attesa.
+    private func waitForTurn() async throws {
+        guard retry.budget > 0, retry.budgetWindow > 0 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        sent.removeAll { $0 <= now - retry.budgetWindow }
+        var slot = now
+        if sent.count >= retry.budget { slot = max(now, sent[sent.count - retry.budget] + retry.budgetWindow) }
+        sent.append(slot)
+        if slot > now { try await Task.sleep(nanoseconds: UInt64((slot - now) * 1_000_000_000)) }
+    }
+
+    private func performOnce(_ method: String, _ segments: [String], query: [URLQueryItem], body: Body,
+                             authenticated: Bool, expiresSession: Bool) async throws -> (Data, HTTPURLResponse) {
         var used: String?
         if authenticated {
             guard let current = sessionToken() else { throw APIError.notSignedIn }

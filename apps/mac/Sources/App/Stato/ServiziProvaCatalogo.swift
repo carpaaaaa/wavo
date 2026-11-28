@@ -202,6 +202,10 @@ enum PersoneProva {
 
     func crea(nome: String) async throws -> Raccolta {
         await pronta()
+        #if DEBUG
+        // per provare un import in cui una playlist non si salva: `PROVA_IMPORTA_ROTTA=<nome>`
+        if let rotta = Prova.valore("PROVA_IMPORTA_ROTTA"), rotta == nome { throw Avviso("The server is busy right now. Try again in a moment.") }
+        #endif
         contatore += 1
         let nuova = Raccolta(id: "nuova-\(contatore)", tipo: .playlist, titolo: nome, sottotitolo: PersoneProva.io.nome, mia: true)
         raccolte.insert(nuova, at: 0)

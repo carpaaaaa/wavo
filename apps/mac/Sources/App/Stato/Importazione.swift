@@ -25,6 +25,8 @@ final class Importazione {
     /// Dove resta quale playlist ha creato ogni importazione; `nil` per tenerlo solo in memoria (le prove).
     private let archivio: URL?
     private var registro: [String: String] = [:]
+    /// Le corrispondenze sicure delle importazioni passate, accanto al registro (senza registro, solo in memoria).
+    private let memoria: MemoriaCorrispondenze
     private var sessione: Sessione?
     private var contatore = 0
 
@@ -32,6 +34,7 @@ final class Importazione {
         lettore = LinkImporter(identity: identita)
         self.identita = identita
         self.archivio = archivio
+        memoria = MemoriaCorrispondenze(file: archivio?.deletingLastPathComponent().appending(path: "Corrispondenze.json"))
         if let archivio, let dati = try? Data(contentsOf: archivio),
            let letto = try? JSONDecoder().decode([String: String].self, from: dati) {
             registro = letto
@@ -207,21 +210,52 @@ final class Importazione {
         let quotaPrima = (daSpotify.isEmpty && daYouTube.isEmpty ? 0 : 0.08) + (senzaTitolo == 0 ? 0 : 0.3)
         let lettureAccount = daSpotify.count + daYouTube.count
         if let spotify, let panoramica = lettura.spotify, !daSpotify.isEmpty {
-            for (posto, scelta) in daSpotify.enumerated() {
+            let leggiUna: @Sendable (String) async throws -> ImportBundle = { scelta in
+                switch scelta {
+                case "s:liked": return try await spotify.likedSongs()
+                case "s:albums": return try await spotify.savedAlbums()
+                case "s:artists": return try await spotify.followedArtists()
+                default:
+                    let id = String(scelta.dropFirst("s:p:".count))
+                    guard let lista = panoramica.playlists.first(where: { $0.id == id }), panoramica.canReadTracks(of: lista) else { return ImportBundle() }
+                    return try await spotify.playlist(lista)
+                }
+            }
+            var lette = [Result<ImportBundle, Error>?](repeating: nil, count: daSpotify.count)
+            var finite = 0
+            func segna(_ posto: Int, _ esito: Result<ImportBundle, Error>) {
+                lette[posto] = esito
+                finite += 1
+                avanzamento(0.08 * Double(finite) / Double(lettureAccount), "Reading your Spotify library")
+            }
+            // Da sole le prime di ogni tipo (la pagina del lettore impara lì la richiesta da rifare), poi le altre
+            // playlist tre alla volta. L'ordine delle raccolte resta quello scelto.
+            let primaPlaylist = daSpotify.firstIndex { $0.hasPrefix("s:p:") }
+            let insieme = daSpotify.indices.filter { daSpotify[$0].hasPrefix("s:p:") && $0 != primaPlaylist }
+            for posto in daSpotify.indices where !insieme.contains(posto) {
                 try Task.checkCancellation()
-                avanzamento(0.08 * Double(posto) / Double(lettureAccount), "Reading your Spotify library")
-                do {
-                    switch scelta {
-                    case "s:liked": letto.append(try await spotify.likedSongs())
-                    case "s:albums": letto.append(try await spotify.savedAlbums())
-                    case "s:artists": letto.append(try await spotify.followedArtists())
-                    default:
-                        let id = String(scelta.dropFirst("s:p:".count))
-                        if let lista = panoramica.playlists.first(where: { $0.id == id }), panoramica.canReadTracks(of: lista) {
-                            letto.append(try await spotify.playlist(lista))
-                        }
+                do { segna(posto, .success(try await leggiUna(daSpotify[posto]))) } catch { segna(posto, .failure(error)) }
+            }
+            await withTaskGroup(of: (Int, Result<ImportBundle, Error>).self) { gruppo in
+                var coda = insieme[...]
+                func aggiungi() {
+                    guard let posto = coda.popFirst() else { return }
+                    let scelta = daSpotify[posto]
+                    gruppo.addTask {
+                        do { return (posto, .success(try await leggiUna(scelta))) } catch { return (posto, .failure(error)) }
                     }
-                } catch {
+                }
+                for _ in 0..<3 { aggiungi() }
+                while let (posto, esito) = await gruppo.next() {
+                    segna(posto, esito)
+                    aggiungi()
+                }
+            }
+            for esito in lette.compactMap({ $0 }) {
+                switch esito {
+                case .success(let raccolte):
+                    letto.append(raccolte)
+                case .failure(let error):
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
                     if (error as? ImportError) == .unauthorized { throw Avviso("Your Spotify access expired. Connect your account again.") }
                     avvisi.append("Part of your Spotify library couldn't be read. \(Self.spiega(error))")
@@ -301,7 +335,11 @@ final class Importazione {
         let quotaBrani = 0.88 * Double(brani) / Double(max(1, brani + altri))
         let artisti = Dictionary(raccolte.flatMap(\.items).map { ($0.title, $0.artist) }, uniquingKeysWith: { primo, _ in primo })
 
-        let corsa = ImportMatcher(catalog: catalogo).start(ImportBundle(collections: raccolte))
+        // le corrispondenze già trovate in passato non si cercano più; sei brani in lavorazione insieme (il ritmo vero
+        // lo dà il limite del catalogo, che resta sotto quello di Deezer)
+        var opzioni = ImportMatcher.Options()
+        opzioni.concurrency = 6
+        let corsa = ImportMatcher(catalog: catalogo, options: opzioni, memory: memoria).start(ImportBundle(collections: raccolte))
         let ascolto = Task { @MainActor in
             for await passo in corsa.progress {
                 let artista = artisti[passo.currentTitle] ?? ""
@@ -314,27 +352,51 @@ final class Importazione {
             confrontate = try await withTaskCancellationHandler { try await corsa.result() } onCancel: { corsa.cancel() }
         } catch {
             ascolto.cancel()
+            await memoria.salva()
             throw error
         }
         await ascolto.value
+        await memoria.salva()
 
         // 3. Album salvati e artisti seguiti, uno alla volta: il catalogo ha il suo ritmo
-        var album: [[Album?]] = confrontate.map { _ in [] }
-        var seguiti: [[Artist?]] = confrontate.map { _ in [] }
+        var album: [[Album?]] = confrontate.map { [Album?](repeating: nil, count: $0.albums.count) }
+        var seguiti: [[Artist?]] = confrontate.map { [Artist?](repeating: nil, count: $0.artists.count) }
         var fatti = 0
         let baseAltri = 0.02 + quotaBrani, quotaAltri = 0.88 - quotaBrani
-        for (posto, raccolta) in confrontate.enumerated() {
-            for voce in raccolta.albums {
-                try Task.checkCancellation()
-                avanzamento(baseAltri + quotaAltri * Double(fatti) / Double(max(1, altri)), "\(voce.title), \(voce.artist)")
-                album[posto].append(try? await catalogo.album(voce))
-                fatti += 1
+        // quattro alla volta, come i brani: uno per uno aspettavano ognuno la sua risposta
+        enum Voce: Sendable { case album(ImportedAlbum), artista(ImportedArtist) }
+        enum Trovato: Sendable { case album(Album?), artista(Artist?) }
+        let lavori: [(raccolta: Int, posto: Int, voce: Voce)] = confrontate.enumerated().flatMap { r, raccolta in
+            raccolta.albums.enumerated().map { (r, $0.offset, Voce.album($0.element)) }
+                + raccolta.artists.enumerated().map { (r, $0.offset, Voce.artista($0.element)) }
+        }
+        await withTaskGroup(of: (Int, Trovato).self) { gruppo in
+            var prossimo = 0
+            func aggiungi() {
+                guard prossimo < lavori.count else { return }
+                let indice = prossimo, voce = lavori[prossimo].voce
+                prossimo += 1
+                gruppo.addTask {
+                    switch voce {
+                    case .album(let cercato): return (indice, .album(try? await catalogo.album(cercato)))
+                    case .artista(let cercato): return (indice, .artista(try? await catalogo.artista(cercato)))
+                    }
+                }
             }
-            for voce in raccolta.artists {
-                try Task.checkCancellation()
-                avanzamento(baseAltri + quotaAltri * Double(fatti) / Double(max(1, altri)), voce.name)
-                seguiti[posto].append(try? await catalogo.artista(voce))
+            for _ in 0..<4 { aggiungi() }
+            while let (indice, trovato) = await gruppo.next() {
+                let lavoro = lavori[indice]
+                switch trovato {
+                case .album(let disco): album[lavoro.raccolta][lavoro.posto] = disco
+                case .artista(let artista): seguiti[lavoro.raccolta][lavoro.posto] = artista
+                }
                 fatti += 1
+                let nome: String = switch lavoro.voce {
+                case .album(let cercato): "\(cercato.title), \(cercato.artist)"
+                case .artista(let cercato): cercato.name
+                }
+                avanzamento(baseAltri + quotaAltri * Double(fatti) / Double(max(1, altri)), nome)
+                aggiungi()
             }
         }
         try Task.checkCancellation()
@@ -358,72 +420,91 @@ final class Importazione {
             avanzamento(inizio, "Saving to your library")
             var fatta = ListaFatta(nome: nome, tipo: raccolta.kind, raccolta: raccolta)
 
-            switch raccolta.kind {
-            case .playlist:
-                // i brani non trovati restano fuori dalla playlist: compaiono fra i mancanti
-                let prima = raccolta.report
-                if prima.matched + prima.uncertain == 0 {
-                    avvisi.append("\(nome): none of the songs are in the catalog, so the playlist wasn't made.")
-                } else {
-                    let (id, riusata) = try await playlist(per: raccolta, nome: nome, esistenti: esistenti, create: &create,
-                                                           libreria: libreria, ambito: ambito)
-                    fatta.playlist = id
-                    var presenti = Impronte(try await libreria.playlist(id).voci.map(\.brano))
-                    Self.giaScelti(in: &fatta, fra: presenti)
+            // Una raccolta che non si riesce a salvare non ferma le altre: diventa un avviso. Importando di nuovo si
+            // riprende da lì (la playlist creata si riusa, i brani già dentro non si ripetono).
+            do {
+                switch raccolta.kind {
+                case .playlist:
+                    // i brani non trovati restano fuori dalla playlist: compaiono fra i mancanti
+                    let prima = raccolta.report
+                    if prima.matched + prima.uncertain == 0 {
+                        avvisi.append("\(nome): none of the songs are in the catalog, so the playlist wasn't made.")
+                    } else {
+                        let (id, riusata) = try await playlist(per: raccolta, nome: nome, esistenti: esistenti, create: &create,
+                                                               libreria: libreria, ambito: ambito)
+                        fatta.playlist = id
+                        // appena creata è vuota: si legge solo quella riusata (una richiesta in meno a playlist)
+                        var presenti = Impronte(riusata ? try await libreria.playlist(id).voci.map(\.brano) : [])
+                        Self.giaScelti(in: &fatta, fra: presenti)
+                        var nuovi: [Track] = []
+                        for voce in raccolta.items where voce.isMatched {
+                            fatta.posti[voce.id] = voce.track
+                            if presenti.aggiungi(voce.track) { nuovi.append(voce.track) }
+                        }
+                        if !nuovi.isEmpty {
+                            try await libreria.aggiungi(nuovi, a: id)
+                            haScritto = true
+                        }
+                        if riusata {
+                            avvisi.append(nuovi.isEmpty ? "\(nome) was imported before. Nothing new to add."
+                                          : "\(nome) was imported before, so only the \(Self.quanti(nuovi.count, "new song")) were added.")
+                        }
+                    }
+                    let conto = fatta.raccolta.report
+                    liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: conto.matched, incerti: conto.uncertain, mancanti: conto.missing))
+
+                case .liked:
+                    if amati == nil { amati = Impronte(try await libreria.preferiti()) }
+                    Self.giaScelti(in: &fatta, fra: amati!)
                     var nuovi: [Track] = []
                     for voce in raccolta.items where voce.isMatched {
                         fatta.posti[voce.id] = voce.track
-                        if presenti.aggiungi(voce.track) { nuovi.append(voce.track) }
+                        if amati!.aggiungi(voce.track) { nuovi.append(voce.track) }
                     }
-                    if !nuovi.isEmpty {
-                        try await libreria.aggiungi(nuovi, a: id)
+                    try await accendi(nuovi, libreria: libreria) { quota in
+                        avanzamento(inizio + 0.1 / Double(confrontate.count) * quota, "Saving to your library")
+                    }
+                    let conto = fatta.raccolta.report
+                    liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: conto.matched, incerti: conto.uncertain, mancanti: conto.missing))
+
+                case .albums:
+                    if salvati == nil { salvati = Set(try await libreria.albumSalvati().map(\.id)) }
+                    var nuovi: [Album] = []
+                    for (voce, trovato) in zip(raccolta.albums, album[posto]) {
+                        fatta.album.append((voce, trovato))
+                        guard let trovato, salvati!.insert(trovato.id).inserted else { continue }
+                        nuovi.append(trovato)
+                    }
+                    // tutti insieme, a pezzi da 500: l'ultimo diventa il più recente, come i cuori
+                    for pezzo in stride(from: 0, to: nuovi.count, by: 500) {
+                        try Task.checkCancellation()
+                        try await libreria.importa(album: Array(nuovi[pezzo..<min(pezzo + 500, nuovi.count)].reversed()), artisti: [])
                         haScritto = true
                     }
-                    if riusata {
-                        avvisi.append(nuovi.isEmpty ? "\(nome) was imported before. Nothing new to add."
-                                      : "\(nome) was imported before, so only the \(Self.quanti(nuovi.count, "new song")) were added.")
+                    let presi = album[posto].compactMap { $0 }.count
+                    liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: presi, incerti: 0, mancanti: raccolta.albums.count - presi, diBrani: false))
+
+                case .artists:
+                    if seguitiPrima == nil { seguitiPrima = Set(try await libreria.artistiSeguiti().map(\.id)) }
+                    var nuovi: [Artist] = []
+                    for (voce, trovato) in zip(raccolta.artists, seguiti[posto]) {
+                        fatta.artisti.append((voce, trovato))
+                        guard let trovato, seguitiPrima!.insert(trovato.id).inserted else { continue }
+                        nuovi.append(trovato)
                     }
+                    for pezzo in stride(from: 0, to: nuovi.count, by: 500) {
+                        try Task.checkCancellation()
+                        try await libreria.importa(album: [], artisti: Array(nuovi[pezzo..<min(pezzo + 500, nuovi.count)].reversed()))
+                        haScritto = true
+                    }
+                    let presi = seguiti[posto].compactMap { $0 }.count
+                    liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: presi, incerti: 0, mancanti: raccolta.artists.count - presi, diBrani: false))
                 }
-                let conto = fatta.raccolta.report
-                liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: conto.matched, incerti: conto.uncertain, mancanti: conto.missing))
-
-            case .liked:
-                if amati == nil { amati = Impronte(try await libreria.preferiti()) }
-                Self.giaScelti(in: &fatta, fra: amati!)
-                var nuovi: [Track] = []
-                for voce in raccolta.items where voce.isMatched {
-                    fatta.posti[voce.id] = voce.track
-                    if amati!.aggiungi(voce.track) { nuovi.append(voce.track) }
-                }
-                try await accendi(nuovi, libreria: libreria) { quota in
-                    avanzamento(inizio + 0.1 / Double(confrontate.count) * quota, "Saving to your library")
-                }
-                let conto = fatta.raccolta.report
-                liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: conto.matched, incerti: conto.uncertain, mancanti: conto.missing))
-
-            case .albums:
-                if salvati == nil { salvati = Set(try await libreria.albumSalvati().map(\.id)) }
-                for (voce, trovato) in zip(raccolta.albums, album[posto]) {
-                    fatta.album.append((voce, trovato))
-                    guard let trovato, salvati!.insert(trovato.id).inserted else { continue }
-                    try Task.checkCancellation()
-                    try await libreria.imposta(salvato: true, trovato)
-                    haScritto = true
-                }
-                let presi = album[posto].compactMap { $0 }.count
-                liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: presi, incerti: 0, mancanti: raccolta.albums.count - presi, diBrani: false))
-
-            case .artists:
-                if seguitiPrima == nil { seguitiPrima = Set(try await libreria.artistiSeguiti().map(\.id)) }
-                for (voce, trovato) in zip(raccolta.artists, seguiti[posto]) {
-                    fatta.artisti.append((voce, trovato))
-                    guard let trovato, seguitiPrima!.insert(trovato.id).inserted else { continue }
-                    try Task.checkCancellation()
-                    try await libreria.imposta(seguito: true, trovato)
-                    haScritto = true
-                }
-                let presi = seguiti[posto].compactMap { $0 }.count
-                liste.append(.init(id: "\(numero).\(posto)", nome: nome, trovati: presi, incerti: 0, mancanti: raccolta.artists.count - presi, diBrani: false))
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                let motivo = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                avvisi.append("\(nome) couldn't be saved. \(motivo) Import again to finish it.")
+                continue
             }
 
             incerti += fatta.raccolta.uncertainItems.map { voce in
@@ -511,14 +592,18 @@ final class Importazione {
         guard !brani.isEmpty else { return }
         cuori?(brani.map(\.key), true)
         let fila = Array(brani.reversed())
+        // a pezzi da 500 alla volta (una richiesta per pezzo, non una a brano): mille cuori uno per uno passavano il
+        // limite di richieste del server e l'import si fermava a metà
+        let pezzo = 500
         var scritti = 0
         do {
-            for brano in fila {
+            while scritti < fila.count {
                 try Task.checkCancellation()
-                try await libreria.imposta(preferito: true, brano)
-                scritti += 1
+                let fine = min(scritti + pezzo, fila.count)
+                try await libreria.importa(preferiti: Array(fila[scritti..<fine]))
+                scritti = fine
                 haScritto = true
-                if scritti % 20 == 0 { passo(Double(scritti) / Double(fila.count)) }
+                passo(Double(scritti) / Double(fila.count))
             }
         } catch {
             cuori?(fila.dropFirst(scritti).map(\.key), false)
@@ -545,15 +630,13 @@ final class Importazione {
         if let id = registro[chiave], let vecchia = esistenti.first(where: { $0.id == id }), vecchia.mia, vecchia.titolo == nome {
             return (id, true)
         }
-        var nuova = try await libreria.crea(nome: nome)
+        // la descrizione nasce con la playlist: una richiesta sola invece di tre
+        let descrizione = raccolta.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nuova = try await libreria.crea(nome: nome, descrizione: descrizione?.isEmpty == false ? descrizione : nil)
         haScritto = true
         create[chiave] = nuova.id
         registro[chiave] = nuova.id
         salvaRegistro()
-        if let descrizione = raccolta.description?.trimmingCharacters(in: .whitespacesAndNewlines), !descrizione.isEmpty {
-            nuova.descrizione = descrizione
-            try? await libreria.salva(nuova)
-        }
         return (nuova.id, false)
     }
 

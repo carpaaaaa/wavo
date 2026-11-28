@@ -43,13 +43,15 @@ public actor ImportMatcher {
 
     private let catalog: any ImportCatalog
     private let options: Options
+    private let memory: (any MatchMemory)?
     // le chiamate in corso o già finite, per chiave: chi arriva dopo aspetta la stessa
     private var isrcLookups: [String: Task<Track?, Error>] = [:]
     private var searches: [String: Task<[Track], Error>] = [:]
     private var enrichments: [String: Task<ImportedTrack?, Error>] = [:]
 
-    public init(catalog: any ImportCatalog, options: Options = Options()) {
-        self.catalog = catalog; self.options = options
+    /// - Parameter memory: le corrispondenze sicure delle importazioni passate; quelle nuove ci finiscono dentro.
+    public init(catalog: any ImportCatalog, options: Options = Options(), memory: (any MatchMemory)? = nil) {
+        self.catalog = catalog; self.options = options; self.memory = memory
     }
 
     // MARK: Avviare
@@ -77,37 +79,38 @@ public actor ImportMatcher {
             return (kept, removed)
         }
         let total = prepared.reduce(0) { $0 + $1.tracks.count }
+        // una finestra sola per tutte le raccolte: finita una playlist non si aspetta che si svuoti prima di
+        // cominciare la dopo (con tante playlist piccole la finestra restava mezza vuota a ogni passaggio)
+        let work: [(collection: Int, index: Int, track: ImportedTrack)] = prepared.enumerated().flatMap { c, entry in
+            entry.tracks.enumerated().map { (c, $0.offset, $0.element) }
+        }
+        var outcomes: [[(ImportedTrack, MatchOutcome)?]] = prepared.map { [(ImportedTrack, MatchOutcome)?](repeating: nil, count: $0.tracks.count) }
         var done = 0
-        var result: [MatchedCollection] = []
-
-        for (collection, entry) in zip(collections, prepared) {
-            let tracks = entry.tracks
-            var outcomes = [(ImportedTrack, MatchOutcome)?](repeating: nil, count: tracks.count)
-            try await withThrowingTaskGroup(of: (Int, ImportedTrack, MatchOutcome).self) { group in
-                var next = 0
-                // una finestra che scorre: mai più di `concurrency` brani in lavorazione
-                while next < min(max(1, options.concurrency), tracks.count) {
-                    let index = next, track = tracks[index]
-                    group.addTask { let (enriched, outcome) = try await self.outcome(for: track); return (index, enriched, outcome) }
+        try await withThrowingTaskGroup(of: (Int, ImportedTrack, MatchOutcome).self) { group in
+            var next = 0
+            func add(_ position: Int) {
+                let track = work[position].track
+                group.addTask { let (enriched, outcome) = try await self.outcome(for: track); return (position, enriched, outcome) }
+            }
+            // una finestra che scorre: mai più di `concurrency` brani in lavorazione
+            while next < min(max(1, options.concurrency), work.count) { add(next); next += 1 }
+            if let first = work.first { progress?.yield(ImportProgress(done: done, total: total, currentTitle: first.track.title)) }
+            while let (position, enriched, outcome) = try await group.next() {
+                let item = work[position]
+                outcomes[item.collection][item.index] = (enriched, outcome)
+                done += 1
+                var current = item.track.title
+                if next < work.count {
+                    add(next)
+                    current = work[next].track.title
                     next += 1
                 }
-                if let first = tracks.first { progress?.yield(ImportProgress(done: done, total: total, currentTitle: first.title)) }
-                while let (index, enriched, outcome) = try await group.next() {
-                    outcomes[index] = (enriched, outcome)
-                    done += 1
-                    var current = tracks[index].title
-                    if next < tracks.count {
-                        let following = next, track = tracks[following]
-                        group.addTask { let (enriched, outcome) = try await self.outcome(for: track); return (following, enriched, outcome) }
-                        current = track.title
-                        next += 1
-                    }
-                    progress?.yield(ImportProgress(done: done, total: total, currentTitle: current))
-                }
+                progress?.yield(ImportProgress(done: done, total: total, currentTitle: current))
             }
-            result.append(assemble(collection, outcomes: outcomes.compactMap { $0 }, removedBefore: entry.removed))
         }
-        return result
+        return zip(collections, prepared).enumerated().map { c, pair in
+            assemble(pair.0, outcomes: outcomes[c].compactMap { $0 }, removedBefore: pair.1.removed)
+        }
     }
 
     /// Riprova i brani ancora senza corrispondente (non quelli su cui la persona ha già deciso), per esempio
@@ -129,6 +132,18 @@ public actor ImportMatcher {
         try Task.checkCancellation()
         var track = original
         guard !track.title.trimmed.isEmpty else { return (track, .missing(reason: .noTitle)) }
+        // già confrontato in un'importazione passata: nessuna chiamata al catalogo
+        let key = original.memoryKey
+        if let memory, let key, let known = await memory.recall(key) { return (track, .matched(known.track, score: known.score)) }
+        let (enriched, outcome) = try await lookUp(track)
+        if let memory, let key, case .matched(let found, let score) = outcome {
+            await memory.remember(key, RememberedMatch(track: found, score: score))
+        }
+        return (enriched, outcome)
+    }
+
+    private func lookUp(_ original: ImportedTrack) async throws -> (ImportedTrack, MatchOutcome) {
+        var track = original
 
         // 1. il codice ISRC: se il catalogo lo conosce, è lui senza discussioni
         if ImportText.isrc(track.isrc) == nil, options.enrich, let service = track.sourceService, let id = track.sourceID {

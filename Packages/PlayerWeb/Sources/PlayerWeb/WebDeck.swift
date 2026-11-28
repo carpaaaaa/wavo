@@ -110,6 +110,8 @@ public final class WebDeck: NSObject {
     private var lastReady = 0
     private var crashTimes: [TimeInterval] = []
     private var watchTask: Task<Void, Never>?
+    /// Quando la pagina ha ricevuto per l'ultima volta la presenza della persona (`WebPresence`).
+    private var presenceAt: TimeInterval = 0
     #if os(macOS)
     private var host: WebHost?
     #endif
@@ -259,7 +261,7 @@ public final class WebDeck: NSObject {
                        ["token": token, "playing": autoplay, "loading": !cued])
         pushSound()
         guard token == generation else { return state }
-        let answer = await page(WebPageScripts.load, ["id": videoID, "start": start, "cue": cued])
+        let answer = await page(WebPageScripts.load, ["id": videoID, "start": start, "cue": cued, "idle": WebPresence.idleMilliseconds])
         guard token == generation else { return state }
         guard answer?["ok"] as? Bool == true else {
             siteReady = false
@@ -287,7 +289,7 @@ public final class WebDeck: NSObject {
         Task {
             // nel frattempo può essere arrivato un altro comando: vale l'ultimo
             guard token == generation, wanted?.playing == true else { return }
-            _ = await page(WebPageScripts.play)
+            _ = await page(WebPageScripts.play, ["idle": WebPresence.idleMilliseconds])
         }
     }
 
@@ -670,6 +672,12 @@ public final class WebDeck: NSObject {
         let why = m["why"] as? String ?? ""
         lastReady = ready
         let moving = !paused && ready >= 3 && why != "seeking" && w.playing
+        // la domanda del sito può essere fissata a metà brano e controllata allora: mentre suona, ogni dieci secondi la
+        // pagina riceve la presenza vera (chi torna al computer prima di quel momento non viene fermato)
+        if moving, WebClock.now() - presenceAt > 10 {
+            presenceAt = WebClock.now()
+            Task { _ = await page(WebPageScripts.notePresence, ["idle": WebPresence.idleMilliseconds]) }
+        }
         update(WebPosition(position: t, duration: d, rate: moving ? (m["rate"] as? Double ?? 1) : 0,
                            hostTime: WebPosition.stamp(sentAtEpochMs: m["at"] as? Double), bufferedAhead: m["ahead"] as? Double ?? 0))
         // col grafo, a ogni aggiornamento si chiedono anche i livelli: qualche volta al secondo, come la posizione

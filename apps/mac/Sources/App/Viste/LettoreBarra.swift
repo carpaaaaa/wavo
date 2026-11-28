@@ -51,14 +51,14 @@ struct LettoreBarra: View {
 
             if let brano = lettore.corrente {
                 Group {
-                    if lettore.puoCercareVersioni, lettore.avviso == nil || lettore.avviso == "Preview only" {
-                        // suona solo l'anteprima: accanto all'avviso, il modo di cercare un'altra versione
+                    if lettore.puoCercareVersioni, lettore.avviso == nil || lettore.avviso == "Preview only" || lettore.avviso == Lettore.nonTrovato {
+                        // suona solo l'anteprima, o non si trova: accanto all'avviso, il modo di cercare un'altra versione
                         VStack(alignment: .leading, spacing: 1) {
                             Text(brano.title).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
                             HStack(spacing: 6) {
-                                Text("Preview only").carattere(12, .medio).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+                                Text(lettore.soloAnteprima ? "Preview only" : "Not found").carattere(12, .medio).foregroundStyle(Tema.inchiostro2).lineLimit(1)
                                 Button { app.pannello = app.pannello == .versioni ? nil : .versioni } label: {
-                                    Text("Find full version").carattere(12, .semi).foregroundStyle(aspetto.accentoTesto(schema)).lineLimit(1)
+                                    Text(lettore.soloAnteprima ? "Find full version" : "Find a version").carattere(12, .semi).foregroundStyle(aspetto.accentoTesto(schema)).lineLimit(1)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Find the full version of this song")

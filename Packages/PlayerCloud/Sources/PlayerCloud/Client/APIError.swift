@@ -105,14 +105,19 @@ extension APIError {
     /// Dal corpo e dallo stato di una risposta rifiutata all'errore col suo caso.
     static func from(data: Data, response: HTTPURLResponse) -> APIError {
         let status = response.statusCode
+        let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap { TimeInterval($0.trimmingCharacters(in: .whitespaces)) }
         guard let body = try? Coding.decoder().decode([String: JSONValue].self, from: data), let code = body["error"]?.stringValue else {
+            // Il limite davanti al Worker (la regola della zona) risponde 429 con una pagina sua, non col JSON del
+            // server: è sempre «troppe richieste», e va trattato così (si aspetta e si riprova).
+            if status == 429 {
+                return .rateLimited(retryAfter: retryAfter, APIFailure(code: "rate_limited", status: 429, message: "", retryAfter: retryAfter))
+            }
             let text = String(decoding: data.prefix(200), as: UTF8.self)
             return .invalidResponse(status: status, reason: text.isEmpty ? "empty body" : text)
         }
         var details = body
         details["error"] = nil
         details["message"] = nil
-        let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap { TimeInterval($0.trimmingCharacters(in: .whitespaces)) }
         let failure = APIFailure(code: code, status: status, message: body["message"]?.stringValue ?? "", retryAfter: retryAfter, details: details)
 
         switch code {

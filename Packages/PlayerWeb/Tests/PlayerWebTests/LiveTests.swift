@@ -277,6 +277,47 @@ struct LiveTests {
         #expect(engine.current == nil)
     }
 
+    // MARK: Presenza
+
+    @Test func laPaginaSaQuandoQualcunoHaUsatoIlComputer() async throws {
+        let engine = Live.engine()
+        engine.stop()
+        let deck = engine.decks[0]
+        #expect(await deck.warmUp())
+        let before = WebPresence.secondsSinceInput
+        defer { WebPresence.secondsSinceInput = before }
+        func idleSeconds() async -> Double {
+            let ms = try? await deck.webView.callAsyncJavaScript("return Date.now() - window._lact", arguments: [:], in: nil, contentWorld: .page)
+            return ((ms as? Double) ?? (ms as? Int).map(Double.init) ?? -1) / 1000
+        }
+        func pretendPageIdle(_ seconds: Double) async {
+            _ = try? await deck.webView.callAsyncJavaScript("window._lact = Date.now() - \(seconds * 1000); return 0;", arguments: [:], in: nil, contentWorld: .page)
+        }
+
+        // la pagina non vede nessuno da un'ora (oltre i 40 minuti il sito fermerebbe il brano); la persona ha usato il
+        // computer due secondi fa: col brano il sito deve ricevere i due secondi
+        await pretendPageIdle(3600)
+        WebPresence.secondsSinceInput = { 2 }
+        #expect(await deck.load(videoID: Live.pressure.videoID, autoplay: true) == .playing)
+        let present = await idleSeconds()
+        Live.say("presenza: la pagina crede che nessuno la usi da \(String(format: "%.1f", present)) s (prima un'ora)")
+        #expect(present >= 0 && present < 10)
+
+        // senza un dato vero la pagina resta com'è, e una persona lontana non la porta mai indietro
+        await pretendPageIdle(3600)
+        WebPresence.secondsSinceInput = { nil }
+        deck.play()
+        await Live.pause(0.5)
+        #expect(await idleSeconds() > 3590)
+        await pretendPageIdle(60)
+        WebPresence.secondsSinceInput = { 7200 }
+        deck.play()
+        await Live.pause(0.5)
+        let away = await idleSeconds()
+        #expect(away > 59 && away < 70)
+        deck.stop()
+    }
+
     // MARK: Pubblicità e rifiuti
 
     @Test func nessunaPubblicitàEVideoInesistente() async throws {

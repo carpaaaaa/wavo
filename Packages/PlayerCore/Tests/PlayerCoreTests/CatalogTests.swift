@@ -173,14 +173,14 @@ import PlayerModels
         #expect(stubborn.requests.count == 2)
     }
 
-    @Test func itKeepsToEightRequestsASecond() async throws {
+    @Test func itKeepsToFortyFiveRequestsInFiveSeconds() async throws {
         let http = MockHTTP()
         try http.on("/artist/27", fixture: "deezer_artist.json")
         let clock = FakeClock()
         let deezer = catalog(http, clock: clock)
-        for _ in 0..<17 { _ = try await deezer.artist(id: "27") }
-        // otto subito, otto dopo un secondo, la diciassettesima dopo due
-        #expect(abs(clock.slept.reduce(0, +) - 2) < 1e-9)
+        for _ in 0..<91 { _ = try await deezer.artist(id: "27") }
+        // 45 subito, 45 dopo cinque secondi, la novantunesima dopo dieci: sotto le 50 ogni 5 secondi di Deezer
+        #expect(abs(clock.slept.reduce(0, +) - 10) < 1e-9)
     }
 
     @Test func recordTypesUseTheSharedNames() throws {

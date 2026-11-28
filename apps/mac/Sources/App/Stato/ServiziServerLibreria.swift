@@ -36,10 +36,19 @@ final class ServerLibreria: ServizioLibreria {
         let client = self.client
         let elenco = try await alServer { try await Pagination.collect { try await client.playlists(cursor: $0) } }
         let daLeggere = elenco.filter { lette[$0.id]?.aggiornata != $0.updatedAt }.map(\.id)
+        // al massimo 4 insieme: con tante playlist (dopo un import) tutte in una volta passavano il limite di richieste
+        // davanti al server, e la barra restava a metà
         let pagine = await withTaskGroup(of: PlaylistPage?.self) { gruppo in
-            for id in daLeggere { gruppo.addTask { try? await client.fullPlaylist(id: id) } }
+            var coda = daLeggere[...]
+            for _ in 0..<min(4, coda.count) {
+                let id = coda.removeFirst()
+                gruppo.addTask { try? await client.fullPlaylist(id: id) }
+            }
             var tutte: [PlaylistPage] = []
-            for await pagina in gruppo { if let pagina { tutte.append(pagina) } }
+            for await pagina in gruppo {
+                if let pagina { tutte.append(pagina) }
+                if let id = coda.popFirst() { gruppo.addTask { try? await client.fullPlaylist(id: id) } }
+            }
             return tutte
         }
         for pagina in pagine { lette[pagina.playlist.id] = (pagina.playlist.updatedAt, pagina) }
@@ -122,10 +131,23 @@ final class ServerLibreria: ServizioLibreria {
     }
 
     func crea(nome: String) async throws -> Raccolta {
+        try await crea(nome: nome, descrizione: nil)
+    }
+
+    func crea(nome: String, descrizione: String?) async throws -> Raccolta {
         let client = self.client
         let pulito = nome.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...100).contains(pulito.count) else { throw Avviso("The name must be 1 to 100 characters.") }
-        let nuova = try await alServer { try await client.createPlaylist(name: pulito) }
+        // il server tiene descrizioni fino a 300 caratteri: una più lunga o che non gli va non deve far perdere la playlist
+        let testo = descrizione.map { String($0.prefix(280)) }
+        let nuova: Playlist
+        do {
+            nuova = try await client.createPlaylist(name: pulito, description: testo)
+        } catch let errore as APIError where testo != nil && errore.status == 400 {
+            nuova = try await alServer { try await client.createPlaylist(name: pulito) }
+        } catch {
+            throw Testi.avviso(error)
+        }
         let pagina = PlaylistPage(playlist: nuova, items: [], nextCursor: nil)
         lette[nuova.id] = (nuova.updatedAt, pagina)
         return raccolta(pagina, [])
@@ -257,6 +279,24 @@ final class ServerLibreria: ServizioLibreria {
         } else {
             try await alServer { try await client.removeFromLibrary(kind: .track, key: brano.key) }
             cuoriServer?.remove(brano.key)
+        }
+    }
+
+    /// A pezzi da 500 con l'import della libreria: una richiesta ogni 500 cuori, non una a brano.
+    func importa(preferiti brani: [Track]) async throws {
+        guard !brani.isEmpty else { return }
+        let client = self.client
+        _ = try await alServer { try await client.importLibrary(allTracks: brani) }
+        cuoriServer?.formUnion(brani.map(\.key))
+    }
+
+    /// In blocco con l'import della libreria: una richiesta ogni 500, non una per album o artista.
+    func importa(album: [Album], artisti: [Artist]) async throws {
+        guard !album.isEmpty || !artisti.isEmpty else { return }
+        let client = self.client
+        _ = try await alServer {
+            try await client.importLibrary(albums: album.map { AlbumSnapshot($0, key: $0.id) },
+                                           artists: artisti.map { ArtistSnapshot($0, key: $0.id) })
         }
     }
 
