@@ -34,6 +34,8 @@ final class AppModel {
         case playlist(String), album(String), artista(String)
         /// Il profilo di un'altra persona, per handle.
         case persona(String)
+        /// Il riassunto «Year in music», fatto sul Mac.
+        case annoInMusica
         /// Un genere musicale: i brani, i dischi e gli artisti del momento.
         case genere(Genre)
     }
@@ -65,6 +67,10 @@ final class AppModel {
     /// Cosa si è ascoltato su questo Mac, per i consigli e per non rimettere le stesse canzoni. Negli scatti fuori
     /// schermo sta solo in memoria.
     let cronologia = Cronologia(cartella: Server.fuoriSchermo ? nil : Nucleo.cartella())
+    /// I giorni di ascolto di questo Mac, per «Year in music». Negli scatti fuori schermo sta solo in memoria.
+    let diario = DiarioAscolti(cartella: Server.fuoriSchermo ? nil : Nucleo.cartella())
+    /// I gusti per la compatibilità, e la sintesi condivisa se la si vuole.
+    let gusti = GustiCondivisi()
     /// Le sezioni della Home.
     let scoperta = Scoperta()
     var playlist: [PlaylistBreve] = []
@@ -106,6 +112,8 @@ final class AppModel {
             // di chi è la cronologia lo decide l'account di adesso, non l'ultima volta che si è aperta la Home
             self.cronologia.usa(account: self.servizi.account.account?.id)
             self.cronologia.registra(brano)
+            self.diario.usa(account: self.servizi.account.account?.id)
+            self.diario.registra(brano)
         }
         lettore.giaAscoltate = { [weak self] in self?.cronologia.recenti() ?? [] }
         lettore.trovaAltri = { [weak self, nucleo] dopo, evitando, recenti, quanti in

@@ -35,6 +35,11 @@ struct VistaAmici: View {
         }
         .scrollIndicators(.never)
         .task { await carica() }
+        .task {
+            // i gusti degli amici e i miei, per le percentuali; e, se la condivisione è accesa, la sintesi del giorno
+            await app.gusti.aggiorna(app)
+            await app.gusti.sincronizza(app)
+        }
     }
 
     // MARK: Colonna grande
@@ -62,7 +67,7 @@ struct VistaAmici: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(amici) { amico in
-                        TesseraAmico(persona: amico) { app.vai(.persona(amico.handle)) }
+                        TesseraAmico(persona: amico, compatibilita: app.gusti.percento(amico: amico.id)) { app.vai(.persona(amico.handle)) }
                             .contextMenu {
                                 Button("Remove friend", role: .destructive) { fai { try await app.servizi.sociale.rimuoviAmico(amico.id) } }
                             }
@@ -250,6 +255,8 @@ struct RigaAmicoInAscolto: View {
 /// Un amico nella griglia: foto, nome e @nome. Angoli concentrici: 15 fuori, la foto tonda a 5 dal bordo.
 struct TesseraAmico: View {
     let persona: Persona
+    /// Quanto i gusti combaciano con i miei, se si può dire.
+    var compatibilita: Int? = nil
     let azione: () -> Void
     @State private var sopra = false
 
@@ -259,6 +266,7 @@ struct TesseraAmico: View {
                 Avatar(url: persona.foto, nome: persona.nome, lato: 40, colore: Color(hex: persona.colore))
                 DueRighe(sopra: persona.nome, sotto: "@" + persona.handle)
                 Spacer(minLength: 4)
+                if let compatibilita { PercentualeGusti(percento: compatibilita) }
             }
             .padding(8)
             .background(Tema.piano.opacity(sopra ? 1 : 0.86), in: .rect(cornerRadius: 15, style: .continuous))

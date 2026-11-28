@@ -477,6 +477,7 @@ struct FoglioModificaProfilo: View {
             RigaInterruttore(titolo: "Appear on the leaderboard", sotto: "Without it you still listen, but your name isn't there", valore: $riservatezza.inClassifica)
             RigaInterruttore(titolo: "Show profile views", sotto: "Everyone sees the number next to the eye", valore: $riservatezza.mostraVisite)
             RigaInterruttore(titolo: "Appear in search", sotto: "Without it, only people who know your @name can add you", valore: $riservatezza.trovabile)
+            RigaInterruttore(titolo: "Share my taste", sotto: "Your friends see how much your music matches theirs: top artists and genres, nothing else", valore: $riservatezza.condividiGusti)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Who can send you friend requests").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
                 SegmentiPiano(voci: [(Riservatezza.Richieste.tutti, "Everyone"), (.amiciDiAmici, "Friends of friends"), (.nessuno, "No one")],
@@ -568,6 +569,7 @@ struct FoglioModificaProfilo: View {
             do {
                 // prima la riservatezza: il profilo che torna dal salvataggio la segue già (le visite nascoste, per esempio)
                 try await app.servizi.sociale.salva(scelte)
+                await app.gusti.impostato(scelte.condividiGusti, app)
                 let salvato = try await app.servizi.sociale.salva(modifica)
                 app.profilo = salvato
                 app.foglio = nil

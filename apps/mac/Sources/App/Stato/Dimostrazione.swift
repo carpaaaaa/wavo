@@ -28,6 +28,10 @@ enum Dimostrazione {
                 }
             }
             app.cronologia.riempi(con: recenti, generi: generi, ripetuti: Array(recenti.filter { $0.album != nil }.prefix(7)))
+            // i giorni di ascolto per «Year in music» e i gusti degli amici, in parte uguali ai miei
+            app.diario.riempi(con: DiarioDiProva.libro(brani: recenti))
+            ProvaGusti.artistiComuni = Taste.topArtists(plays: app.cronologia.ascolti, limit: 20).map(\.artist.name)
+            ProvaGusti.braniComuni = app.cronologia.piuAscoltate(8)
         }
         app.playlist = zip(["notti in tangenziale", "buonumore", "da corsa", "rap ita", "chitarre", "piano piano", "compiti", "estate 26"], album.dropFirst(2))
             .map { PlaylistBreve(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }

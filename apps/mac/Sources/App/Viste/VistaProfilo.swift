@@ -146,6 +146,8 @@ struct Profilo: Hashable {
     var suona = false
     var playlist: [Lista] = []
     var inComune: [Persona] = []
+    /// I gusti che la persona condivide (con gli amici); nulli se non li condivide.
+    var gusti: TasteSummary? = nil
 
     var tinta: UInt32 { tinteScheda[0] }
 }
@@ -217,6 +219,7 @@ struct PaginaProfilo<Azioni: View>: View {
                     // il cartellino dei badge può sporgere: la scheda sta sopra alla colonna accanto
                     .zIndex(1)
                 VStack(alignment: .leading, spacing: 24) {
+                    if profilo.amicizia != .io { SezioneCompatibilita(profilo: profilo) }
                     stagione
                     if !profilo.vetrina.isEmpty { vetrina }
                     if !profilo.playlist.isEmpty { playlist }
@@ -228,6 +231,8 @@ struct PaginaProfilo<Azioni: View>: View {
             .padding(.bottom, Tema.sottoLettore)
         }
         .scrollIndicators(.never)
+        // per il confronto di gusti con questa persona servono i miei, letti ogni tanto
+        .task(id: profilo.id) { if profilo.gusti != nil, profilo.amicizia != .io { await app.gusti.aggiorna(app, amici: false) } }
         .environment(\.effettiSpenti, fermo || ridotti)
         .sheet(item: $badgeAperto, onDismiss: {
             // «Customize your badges»: il foglio del profilo si apre solo quando questa finestra è chiusa del tutto
@@ -255,8 +260,11 @@ struct PaginaProfilo<Azioni: View>: View {
                 numero("\(profilo.giorniDiFila)", profilo.giorniDiFila == 1 ? "day in a row" : "days in a row")
             }
             Spacer(minLength: 12)
-            Pillola(titolo: "Leaderboard", quieta: true) { app.vai(.classifica) }
-                .padding(.trailing, 16)
+            HStack(spacing: 8) {
+                if profilo.amicizia == .io { Pillola(titolo: "Year in music", quieta: true) { app.vai(.annoInMusica) } }
+                Pillola(titolo: "Leaderboard", quieta: true) { app.vai(.classifica) }
+            }
+            .padding(.trailing, 16)
         }
         .padding(.vertical, 14)
         .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))

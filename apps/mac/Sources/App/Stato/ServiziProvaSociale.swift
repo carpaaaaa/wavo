@@ -434,7 +434,9 @@ final class MondoProva {
 
     func profilo(handle: String?) async throws -> Profilo {
         guard let handle, handle != mondo.io.handle else { return await mondo.mioProfilo() }
-        return try await mondo.profilo(di: handle)
+        var altro = try await mondo.profilo(di: handle)
+        ProvaGusti.arricchisci(&altro)
+        return altro
     }
 
     func salva(_ modifica: ModificaProfilo) async throws -> Profilo {

@@ -166,6 +166,7 @@ final class ServerSociale: ServizioSociale {
         profilo.visite = utente.views
         profilo.discord = utente.discord?.username
         profilo.giorniNoti = false
+        profilo.gusti = utente.taste
         if let numeri = await numeri { profilo.postoStagione = numeri.season.rank }
         // le ore del mese non sono nei numeri pubblici: si leggono dalla classifica, se ci sta
         if let voce = await tavola?.entries.first(where: { $0.user.id == utente.id }) { profilo.oreStagione = voce.seconds / 3600 }
@@ -300,6 +301,7 @@ final class ServerSociale: ServizioSociale {
         r.inClassifica = p.leaderboard
         r.mostraVisite = p.showViews
         r.trovabile = p.discoverable
+        r.condividiGusti = p.shareTaste
         r.richieste = switch p.friendRequests {
         case .nobody: .nessuno
         case .friendsOfFriends: .amiciDiAmici
@@ -323,6 +325,7 @@ final class ServerSociale: ServizioSociale {
         if ora.inClassifica != riservatezza.inClassifica { patch.leaderboard = riservatezza.inClassifica }
         if ora.mostraVisite != riservatezza.mostraVisite { patch.showViews = riservatezza.mostraVisite }
         if ora.trovabile != riservatezza.trovabile { patch.discoverable = riservatezza.trovabile }
+        if ora.condividiGusti != riservatezza.condividiGusti { patch.shareTaste = riservatezza.condividiGusti }
         if ora.richieste != riservatezza.richieste {
             patch.friendRequests = switch riservatezza.richieste {
             case .tutti: .everyone
