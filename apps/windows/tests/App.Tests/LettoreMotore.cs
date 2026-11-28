@@ -55,6 +55,8 @@ public class LettoreMotore : IDisposable
         PerFinta = false,
         InSilenzio = true,
         SorgentiAperte = sorgenti,
+        // i toni di prova sono file: le sorgenti finte sono «file scelti qui»
+        SorgentiDiFile = new HashSet<string> { "finta", "anteprima" },
         Continua = true,
         RegolazioniFile = () => new PlayerAudio.AudioSettings(crossfadeSeconds: 0),
     };
@@ -98,6 +100,21 @@ public class LettoreMotore : IDisposable
     }
 
     [AvaloniaFact]
+    public void IlRitardoDelMotoreSiTogliUnaVolta()
+    {
+        // L'uscita del motore dei file ha un buffer di 250 ms: la sua posizione dal vivo lo toglie già. Il testo toglie
+        // in più solo il ritardo scelto per l'uscita (qui 100 ms), non di nuovo quello del motore.
+        var lettore = Vero(new Finta("finta", new Dictionary<string, Uri> { ["a"] = Tono("a") }));
+        lettore.UscitaFile = () => new PlayerAudio.NullAudioOutput(44_100, realTime: true) { Latency = 0.25 };
+        lettore.RitardoUscita = () => 0.1;
+        lettore.Suona(Brano("a"));
+        Assert.True(Aspetta(() => lettore.Suonando && !lettore.InCaricamento && lettore.PosizioneOra() > 0.3), "il brano non parte");
+        var ora = lettore.PosizioneOra();
+        var testo = lettore.PosizioneTesto();
+        Assert.InRange(testo - ora, -0.1 - 0.03, -0.1 + 0.03);
+    }
+
+    [AvaloniaFact]
     public void UnBranoCheNessunoHa()
     {
         var lettore = Vero(new Finta("finta", new Dictionary<string, Uri>()));
@@ -105,6 +122,21 @@ public class LettoreMotore : IDisposable
         Assert.True(Aspetta(() => lettore.AvvisoBrano is not null));
         Assert.Equal("Can't find this song", lettore.AvvisoBrano);
         Assert.False(lettore.InCaricamento);
+    }
+
+    [AvaloniaFact]
+    public void UnFileDaUnaSorgenteDiReteNonSiApre()
+    {
+        // Un brano arrivato da fuori che porta un file (qui uno vero, sul disco): il motore non lo apre. Su Windows un
+        // file:// con un nome di macchina sarebbe una cartella condivisa di rete.
+        var lettore = Vero(new Finta("rete", new Dictionary<string, Uri> { ["a"] = Tono("a"), ["b"] = new Uri("file://attacker.example/s/b.wav") }));
+        lettore.Suona(Brano("a"));
+        Assert.True(Aspetta(() => lettore.AvvisoBrano is not null));
+        Assert.Equal("Can't find this song", lettore.AvvisoBrano);
+        Assert.False(lettore.Suonando);
+        lettore.Suona(Brano("b"));
+        Assert.True(Aspetta(() => lettore.AvvisoBrano is not null && lettore.Corrente?.Key == "b"));
+        Assert.False(lettore.Suonando);
     }
 
     [AvaloniaFact]

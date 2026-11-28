@@ -153,6 +153,7 @@ public sealed class LoudnessAnalyzer
                 task = Task.Run(async () =>
                 {
                     TrackAnalysis analysis;
+                    if (url.IsUnc) throw new InvalidOperationException("network paths are not measured");
                     if (url.IsFile)
                     {
                         analysis = Measure(url.LocalPath);

@@ -784,7 +784,7 @@ public sealed class SceltaImmagine : StackPanel
         }.Fondo("FondoVelato");
         riquadro.Children.Add(fondo);
         riquadro.Children.Add(sopra);
-        var b = Premi(riquadro, () => _ = Scegli(cambia), url is null ? $"Choose: {titolo}" : $"Change: {titolo}");
+        var b = Premi(riquadro, () => _ = Scegli(rete, cambia), url is null ? $"Choose: {titolo}" : $"Change: {titolo}");
         ToolTip.SetTip(b, null);
         b.HorizontalAlignment = tonda ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         if (url is not null)
@@ -803,7 +803,7 @@ public sealed class SceltaImmagine : StackPanel
         Children.Add(sotto);
     }
 
-    async Task Scegli(Action<Uri?> cambia)
+    async Task Scegli(Rete rete, Action<Uri?> cambia)
     {
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } archivio) return;
         var scelti = await archivio.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -811,6 +811,6 @@ public sealed class SceltaImmagine : StackPanel
             Title = "Choose", AllowMultiple = false,
             FileTypeFilter = [new FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"] }],
         });
-        if (scelti.Count > 0) cambia(scelti[0].Path);
+        if (scelti.Count > 0) cambia(rete.FileScelto(scelti[0].Path));
     }
 }

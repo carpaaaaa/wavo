@@ -1162,7 +1162,8 @@ public sealed class AudioEngine : IDisposable, INotifyPropertyChanged
 
     /// <summary>
     /// Chiude subito una dissolvenza in corso (salto, nuovo brano): resta solo il brano entrante. Con
-    /// <paramref name="rampIn"/> l'entrante sale in 150 ms invece di saltare al pieno e l'uscente scende negli stessi 150 ms.
+    /// <paramref name="rampIn"/> l'entrante sale in 150 ms seguendo la sua curva e l'uscente scende negli stessi 150 ms;
+    /// senza, l'uscente scende in 12 ms e l'entrante resta al livello di adesso, pronto a sfumare da lì.
     /// </summary>
     private void EndOverlapNow(bool rampIn = false)
     {
@@ -1187,9 +1188,28 @@ public sealed class AudioEngine : IDisposable, INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// Toglie l'entrata a un deck senza gradino: il livello a cui era arrivata passa nella rampa (vedi
+    /// <see cref="ReplaceFade"/>). Chi subito dopo lo fa scendere (un brano nuovo, un salto) parte da quello che si sente.
+    /// </summary>
     private void ClearFadeIn(Deck deck)
     {
-        lock (renderer.Sync) deck.Chain.Fade = new FadeEnvelope(FadeSegment.None, deck.Chain.Fade.FadeOut);
+        lock (renderer.Sync) ReplaceFade(deck, new FadeEnvelope(FadeSegment.None, deck.Chain.Fade.FadeOut));
+    }
+
+    /// <summary>
+    /// Cambia le dissolvenze di un deck tenendo il livello che si sente in questo campione: se il nuovo inviluppo qui
+    /// suona più forte, la differenza va nella rampa, che da lì risale al pieno in <see cref="FadeInRelease"/>. Una rampa
+    /// d'uscita già in corso (pausa, salto, uscita di scena) continua da quel livello più basso. Sotto il lucchetto della resa.
+    /// </summary>
+    private void ReplaceFade(Deck deck, FadeEnvelope next)
+    {
+        var heard = deck.Chain.Fade.Gain(deck.Position);
+        var coming = next.Gain(deck.Position);
+        deck.Chain.Fade = next;
+        if (!deck.Running || coming <= 0 || heard >= coming) return;
+        deck.Ramp *= heard / coming;
+        if (deck.RampAction == RampAction.None) renderer.SetRamp(deck, 1, FadeInRelease, RampAction.None);
     }
 
     /// <summary>Chiude l'entrata in corso in <see cref="FadeInRelease"/>, partendo dal livello a cui si trova.</summary>
@@ -1349,6 +1369,9 @@ public sealed class AudioEngine : IDisposable, INotifyPropertyChanged
         var extension = Path.GetExtension(item.Url.AbsolutePath).ToLowerInvariant();
         // Le liste HLS non passano dalla catena: meglio dirlo subito che suonare senza.
         if (extension is ".m3u8" or ".m3u") throw EngineException.Unsupported("HLS playlists cannot be processed");
+        // Un file su un'altra macchina (file://host/...) è una cartella condivisa di rete: aprirla manda fuori l'impronta
+        // della password. Quali file aprire lo decide chi chiama (solo quelli scelti qui); questo non si apre mai.
+        if (item.Url.IsUnc) throw EngineException.Unsupported("network paths cannot be played");
         if (item.Url.IsFile)
         {
             var path = item.Url.LocalPath;

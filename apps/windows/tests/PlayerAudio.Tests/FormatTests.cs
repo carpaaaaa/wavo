@@ -106,15 +106,19 @@ public class FormatTests
     }
 
     [Fact]
-    public void SeiCanaliDiventanoIPrimiDue()
+    public void SeiCanaliSiMescolanoInDue()
     {
+        // FL FR FC LFE BL BR = 0,1 ... 0,6: a sinistra FL + 0,707 FC + 0,707 BL, a destra FR + 0,707 FC + 0,707 BR, il
+        // canale dei bassi fuori, tutto diviso per la somma di un lato (1 + 2 × 0,707).
         using var scratch = new Scratch();
         var channels = Enumerable.Range(0, 6).Select(c => Enumerable.Repeat((c + 1) / 10f, 1000).ToArray()).ToArray();
         var path = scratch.WriteWav("six.wav", channels, 44_100);
         var decoded = AudioFileDecoder.Decode(path);
         Assert.Equal(2, decoded.Channels.Length);
-        Assert.All(decoded.Channels[0], v => Assert.Equal(0.1f, v));
-        Assert.All(decoded.Channels[1], v => Assert.Equal(0.2f, v));
+        var half = Math.Sqrt(0.5);
+        var scale = 1 + 2 * half;
+        Assert.All(decoded.Channels[0], v => Assert.Equal((0.1 + half * 0.3 + half * 0.5) / scale, v, 5));
+        Assert.All(decoded.Channels[1], v => Assert.Equal((0.2 + half * 0.3 + half * 0.6) / scale, v, 5));
     }
 
     [Fact]
@@ -222,5 +226,48 @@ public class FormatTests
         await Task.CompletedTask;
         Assert.Skip($"{format} decodes through Media Foundation, only on the Windows target");
 #endif
+    }
+    [Fact]
+    public void UnFileASeiCanaliSiMescolaInStereo()
+    {
+        // 5.1 nell'ordine di WAVE_FORMAT_EXTENSIBLE (FL FR FC LFE BL BR): davanti muti, il centro a 1 kHz, i bassi a
+        // 50 Hz, dietro a sinistra 3 kHz. Prima si tenevano i primi due canali e usciva silenzio.
+        using var scratch = new Scratch();
+        const int rate = 48_000;
+        var frames = rate;
+        var silent = new float[frames];
+        var centre = Aiuti.Sine(1000, 0.5, rate, frames);
+        var lfe = Aiuti.Sine(50, 0.5, rate, frames);
+        var backLeft = Aiuti.Sine(3000, 0.25, rate, frames);
+        var path = scratch.WriteWav("surround.wav", [silent, silent, centre, lfe, backLeft, silent], rate);
+        var decoded = AudioFileDecoder.Decode(path);
+        Assert.Equal(2, decoded.Channels.Length);
+        float[] left = decoded.Channels[0], right = decoded.Channels[1];
+        // la somma di un lato (1 + 0,707 + 0,707) si riporta a uno
+        var scale = 1 / (1 + 2 * Math.Sqrt(0.5));
+        var centreLevel = 0.5 * Math.Sqrt(0.5) * scale;
+        Assert.Equal(centreLevel, Aiuti.Amplitude(left, 1000, rate), 3);
+        Assert.Equal(centreLevel, Aiuti.Amplitude(right, 1000, rate), 3);
+        Assert.Equal(0.25 * Math.Sqrt(0.5) * scale, Aiuti.Amplitude(left, 3000, rate), 3);
+        Assert.True(Aiuti.Amplitude(right, 3000, rate) < 1e-4);
+        // il canale dei bassi resta fuori
+        Assert.True(Aiuti.Amplitude(left, 50, rate) < 1e-4);
+        Assert.True(Aiuti.Amplitude(right, 50, rate) < 1e-4);
+    }
+
+    [Fact]
+    public void LaMatriceNonTagliaMai()
+    {
+        // Per ogni disposizione la somma di un lato sta sotto uno; Vorbis ha il centro al secondo posto.
+        for (var channels = 3; channels <= 10; channels++)
+            foreach (var vorbis in new[] { false, true })
+            {
+                var matrix = Downmix.Matrix(channels, vorbis);
+                Assert.Equal(channels, matrix.Length);
+                Assert.True(matrix.Sum(m => m.Left) <= 1.0001f && matrix.Sum(m => m.Right) <= 1.0001f);
+            }
+        Assert.Equal(Downmix.Matrix(6)[2], Downmix.Matrix(6, vorbisOrder: true)[1]);
+        Assert.Equal((0f, 0f), Downmix.Matrix(6)[3]);
+        Assert.Equal((0f, 0f), Downmix.Matrix(6, vorbisOrder: true)[5]);
     }
 }

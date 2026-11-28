@@ -138,18 +138,21 @@ public sealed class PreviewSource(ICatalogProvider? catalog = null, string displ
 
     public override async Task<Playable?> ResolveAsync(Track track, CancellationToken cancellationToken = default)
     {
-        if (track.Preview is { } url && !IsExpired(url, now())) return Make(url);
+        // Il brano può arrivare da un amico o dal server: un'anteprima che non è https non si apre (RemoteAddress).
+        if (track.Preview is { } url && Usable(url)) return Make(url);
         if (catalog is null) return null;
         try
         {
-            if (await catalog.RefreshAsync(track, cancellationToken).ConfigureAwait(false) is { Preview: { } fresh } && !IsExpired(fresh, now()))
+            if (await catalog.RefreshAsync(track, cancellationToken).ConfigureAwait(false) is { Preview: { } fresh } && Usable(fresh))
                 return Make(fresh);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
         var hits = (await catalog.SearchTracksAsync(SourceMatch.Query(track), 8, cancellationToken).ConfigureAwait(false))
-            .Where(t => t.Preview is not null).ToList();
+            .Where(t => RemoteAddress.IsAllowed(t.Preview)).ToList();
         return SourceMatch.Pick(track, hits, TrackMatcher.Candidate.From) is { Preview: { } found } ? Make(found) : null;
     }
+
+    bool Usable(Uri url) => RemoteAddress.IsAllowed(url) && !IsExpired(url, now());
 
     Playable Make(Uri url) => new()
     {

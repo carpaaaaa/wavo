@@ -399,7 +399,7 @@ public sealed class Immagine : Border
         {
             if (gif && anima && Movimenti.Accesi)
             {
-                var dati = await Dati(rete, url);
+                var dati = await rete.Dati(url);
                 var letta = dati is null ? null : await Task.Run(() => GifViva.Leggi(dati, pixel));
                 if (letta is not null)
                 {
@@ -412,12 +412,6 @@ public sealed class Immagine : Border
         });
         DetachedFromVisualTree += (_, _) => viva?.Ferma();
         AttachedToVisualTree += (_, _) => viva?.Avvia(figura, this);
-    }
-
-    static async Task<byte[]?> Dati(Rete rete, Uri url)
-    {
-        try { return url.IsFile ? await File.ReadAllBytesAsync(url.LocalPath) : await rete.Http.GetByteArrayAsync(url); }
-        catch { return null; }
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)

@@ -49,7 +49,7 @@ public static class AudioFileDecoder
 
     /// <summary>
     /// Fa scorrere tutto il file e consegna a <paramref name="body"/> pezzi intrecciati in virgola mobile, alla frequenza
-    /// del file. Più di due canali vengono ridotti a due (i primi due). Rende il formato consegnato.
+    /// del file. Più di due canali si mescolano in due (<see cref="Downmix"/>). Rende il formato consegnato.
     /// </summary>
     public static Format Read(string path, string? mimeType, ChunkHandler body)
     {
@@ -301,6 +301,7 @@ internal sealed class OpenedAudio : IDisposable
     public double Duration { get; }
     public WaveStream Stream { get; }
     private readonly ISampleProvider samples;
+    private readonly (float Left, float Right)[]? downmix;
     private float[] scratch = [];
 
     public OpenedAudio(string backend, WaveStream stream, ISampleProvider samples)
@@ -310,6 +311,8 @@ internal sealed class OpenedAudio : IDisposable
         this.samples = samples;
         SampleRate = samples.WaveFormat.SampleRate;
         Channels = samples.WaveFormat.Channels;
+        // Vorbis e Opus mettono il centro al secondo posto; gli altri seguono l'ordine di WAVE_FORMAT_EXTENSIBLE.
+        if (Channels > 2) downmix = Downmix.Matrix(Channels, vorbisOrder: backend is "vorbis" or "opus");
         double seconds;
         try { seconds = stream.TotalTime.TotalSeconds; } catch { seconds = 0; }
         Duration = double.IsFinite(seconds) && seconds > 0 ? seconds : 0;
@@ -319,15 +322,22 @@ internal sealed class OpenedAudio : IDisposable
     public int Read(Span<float> destination, int frames)
     {
         if (frames <= 0) return 0;
-        if (Channels <= 2) return ReadFully(destination[..(frames * Channels)]) / Channels;
-        // Più di due canali: si tengono i primi due (la disposizione degli altri dipende dal formato).
+        if (Channels <= 2 || downmix is not { } matrix) return ReadFully(destination[..(frames * Channels)]) / Channels;
+        // Più di due canali: si mescolano in due con la matrice (centro e dietro a -3 dB, il canale dei bassi fuori).
         var needed = frames * Channels;
         if (scratch.Length < needed) scratch = new float[needed];
         var got = ReadFully(scratch.AsSpan(0, needed)) / Channels;
         for (var i = 0; i < got; i++)
         {
-            destination[2 * i] = scratch[i * Channels];
-            destination[2 * i + 1] = scratch[i * Channels + 1];
+            float left = 0, right = 0;
+            var frame = scratch.AsSpan(i * Channels, Channels);
+            for (var c = 0; c < frame.Length; c++)
+            {
+                left += frame[c] * matrix[c].Left;
+                right += frame[c] * matrix[c].Right;
+            }
+            destination[2 * i] = left;
+            destination[2 * i + 1] = right;
         }
         return got;
     }
@@ -356,4 +366,60 @@ internal sealed class OpenedAudio : IDisposable
     }
 
     public void Dispose() => Stream.Dispose();
+}
+
+/// <summary>
+/// Come si portano a stereo i file con più di due canali: la matrice solita (ITU) con centro e canali dietro e di lato
+/// a -3 dB nel loro lato, il centro dietro a -6 dB nei due, il canale dei bassi (LFE) fuori, poi tutto scalato perché la
+/// somma di un lato non superi uno (un segnale uguale su tutti i canali esce allo stesso livello, senza tagli).
+/// </summary>
+internal static class Downmix
+{
+    private enum Speaker { FrontLeft, FrontRight, FrontCenter, LowFrequency, BackLeft, BackRight, SideLeft, SideRight, BackCenter, Other }
+
+    private const float Half = 0.70710677f;
+
+    /// <summary>La disposizione di serie per quel numero di canali (le maschere di serie di WAVE_FORMAT_EXTENSIBLE, o quelle di Vorbis).</summary>
+    private static Speaker[] Layout(int channels, bool vorbisOrder)
+    {
+        Speaker[] known = vorbisOrder
+            ? channels switch
+            {
+                3 => [Speaker.FrontLeft, Speaker.FrontCenter, Speaker.FrontRight],
+                4 => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.BackLeft, Speaker.BackRight],
+                5 => [Speaker.FrontLeft, Speaker.FrontCenter, Speaker.FrontRight, Speaker.BackLeft, Speaker.BackRight],
+                6 => [Speaker.FrontLeft, Speaker.FrontCenter, Speaker.FrontRight, Speaker.BackLeft, Speaker.BackRight, Speaker.LowFrequency],
+                7 => [Speaker.FrontLeft, Speaker.FrontCenter, Speaker.FrontRight, Speaker.SideLeft, Speaker.SideRight, Speaker.BackCenter, Speaker.LowFrequency],
+                _ => [Speaker.FrontLeft, Speaker.FrontCenter, Speaker.FrontRight, Speaker.SideLeft, Speaker.SideRight, Speaker.BackLeft, Speaker.BackRight, Speaker.LowFrequency],
+            }
+            : channels switch
+            {
+                3 => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.FrontCenter],
+                4 => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.BackLeft, Speaker.BackRight],
+                5 => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.FrontCenter, Speaker.BackLeft, Speaker.BackRight],
+                6 => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.FrontCenter, Speaker.LowFrequency, Speaker.BackLeft, Speaker.BackRight],
+                7 => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.FrontCenter, Speaker.LowFrequency, Speaker.BackCenter, Speaker.SideLeft, Speaker.SideRight],
+                _ => [Speaker.FrontLeft, Speaker.FrontRight, Speaker.FrontCenter, Speaker.LowFrequency, Speaker.BackLeft, Speaker.BackRight, Speaker.SideLeft, Speaker.SideRight],
+            };
+        // Oltre gli otto canali la posizione non si sa: vanno nel mezzo, come il centro.
+        return [.. known.Take(channels), .. Enumerable.Repeat(Speaker.Other, Math.Max(channels - known.Length, 0))];
+    }
+
+    /// <summary>Per ogni canale del file, quanto va a sinistra e quanto a destra.</summary>
+    public static (float Left, float Right)[] Matrix(int channels, bool vorbisOrder = false)
+    {
+        var matrix = Layout(channels, vorbisOrder).Select(speaker => speaker switch
+        {
+            Speaker.FrontLeft => (1f, 0f),
+            Speaker.FrontRight => (0f, 1f),
+            Speaker.FrontCenter or Speaker.Other => (Half, Half),
+            Speaker.BackLeft or Speaker.SideLeft => (Half, 0f),
+            Speaker.BackRight or Speaker.SideRight => (0f, Half),
+            Speaker.BackCenter => (0.5f, 0.5f),
+            _ => (0f, 0f),
+        }).ToArray();
+        var widest = Math.Max(matrix.Sum(m => m.Item1), matrix.Sum(m => m.Item2));
+        if (widest > 1) matrix = matrix.Select(m => (m.Item1 / widest, m.Item2 / widest)).ToArray();
+        return matrix;
+    }
 }

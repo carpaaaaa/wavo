@@ -153,11 +153,12 @@ public sealed class AppModel : Osservabile
         var nucleo = Nucleo = new Nucleo(cartella: cartella);
 
         Lettore.CaricaTesto = (brano, durata) => nucleo.Righe(brano, durata);
-        // il tempo del testo: la correzione fatta a mano per ogni brano e il ritardo dell'uscita audio
+        // il tempo del testo: la correzione fatta a mano per ogni brano e il ritardo in più scelto per l'uscita audio. Il
+        // ritardo del buffer del motore dei file non va qui: lo toglie già il motore dalla sua posizione (LivePosition).
         Lettore.LeggiScarto = brano => nucleo.Scarti.UserOffsetMs(brano.Key);
         Lettore.SalvaScarto = (brano, ms) => nucleo.Scarti.SetUserOffsetMs(ms, brano.Key);
         var latenze = new LatenzeUscita(cartella);
-        Lettore.RitardoUscita = () => Lettore.RitardoMotore + latenze.Secondi();
+        Lettore.RitardoUscita = latenze.Secondi;
         // il catalogo è quello vero; le persone si cercano dove stanno gli account
         Servizi.Catalogo = new CatalogoVero(nucleo.Catalogo) { CercaPersone = testo => Servizi.Sociale.CercaPersone(testo) };
         Servizi.Scoperta = new ScopertaVera(nucleo.Catalogo, nucleo.Consigli);

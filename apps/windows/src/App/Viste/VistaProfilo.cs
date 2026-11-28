@@ -351,7 +351,11 @@ public sealed class SchedaProfilo : UserControl
         return fila;
     }
 
-    void Apri(Uri url) => _ = TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(url);
+    /// <summary>Un legame del profilo (anche di un amico, dal server): si apre solo se è https.</summary>
+    void Apri(Uri url)
+    {
+        if (PlayerCore.RemoteAddress.IsAllowed(url)) _ = TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(url);
+    }
 
     /// <summary>Un legame sulla scheda: solo il segno, che si scurisce passandoci sopra.</summary>
     static Button Segno(string icona, string etichetta, Action azione)

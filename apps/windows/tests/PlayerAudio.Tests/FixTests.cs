@@ -110,6 +110,46 @@ public class FixTests
     }
 
     [Fact]
+    public async Task GliAvvisiDelleUsciteTornanoSubito()
+    {
+        // Dentro l'avviso di Windows (IMMNotificationClient) non si aspetta niente: il segnale gira su un altro thread,
+        // anche se chi lo riceve resta fermo, e i segnali arrivati intanto ne fanno uno solo in più.
+        using var release = new ManualResetEventSlim();
+        var runs = 0;
+        var threads = new ConcurrentQueue<int>();
+        var relay = new SignalRelay(() =>
+        {
+            threads.Enqueue(Environment.CurrentManagedThreadId);
+            release.Wait(TimeSpan.FromSeconds(5));
+            Interlocked.Increment(ref runs);
+        });
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        relay.Post();
+        Assert.True(await Rig.Eventually(() => !threads.IsEmpty));
+        for (var i = 0; i < 5; i++) relay.Post();
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), "Post ha aspettato chi riceve");
+        Assert.DoesNotContain(Environment.CurrentManagedThreadId, threads);
+        release.Set();
+        Assert.True(await Rig.Eventually(() => Volatile.Read(ref runs) == 2));
+        await Task.Delay(100);
+        Assert.Equal(2, Volatile.Read(ref runs));
+    }
+
+    [Fact]
+    public async Task UnFileSuUnAltraMacchinaNonSiApre()
+    {
+        // file://host/... su Windows è una cartella condivisa di rete: il motore lo rifiuta senza provarci.
+        using var rig = new Rig();
+        var failures = new ConcurrentQueue<(EngineItem? Item, string Message)>();
+        rig.Engine.OnFailed = (item, message) => failures.Enqueue((item, message));
+        var remote = new EngineItem("unc", new Uri("file://attacker.example/s/a.wav"));
+        await rig.Engine.Load(remote);
+        Assert.True(failures.TryPeek(out var first));
+        Assert.Equal(remote, first.Item);
+        Assert.Contains("network paths", first.Message);
+    }
+
+    [Fact]
     public async Task DopoUnSeguitoRottoIlSeguitoVieneChiestoDiNuovo()
     {
         using var rig = new Rig();
@@ -433,8 +473,9 @@ public class FixTests
     [Fact]
     public async Task UnBranoASeiCanaliSiRiduceAStereoEPassaDallaCatena()
     {
-        // Sul Mac sei canali arrivavano al tap così come sono e la catena non poteva lavorare. Qui il decodificatore tiene
-        // i primi due canali, e equalizzatore, dissolvenze e limitatore valgono come per gli altri.
+        // Sul Mac sei canali arrivavano al tap così come sono e la catena non poteva lavorare. Qui il decodificatore li
+        // mescola in due (lo stesso tono su tutti esce allo stesso livello), e equalizzatore, dissolvenze e limitatore
+        // valgono come per gli altri.
         using var rig = new Rig(new AudioSettings(new EQSettings(true, [0, 0, 0, 0, 0, 6, 0, 0, 0, 0], 0, false), NormalizationTarget.Off));
         rig.Scratch.WriteTone("six.wav", 1000, -20, 3, channels: 6);
         await rig.Engine.Load(rig.Item("six.wav"));

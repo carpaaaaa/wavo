@@ -871,11 +871,13 @@ public sealed class WebDeck
 
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        // il ponte c'è in ogni pagina della vista: valgono solo i messaggi del sito e della pagina del consenso
+        if (!WebSite.IsDeckPage(e.Source)) return;
         string? text;
         try { text = e.TryGetWebMessageAsString(); }
         catch (ArgumentException) { return; }
         if (text is null || ParseObject(text) is not { } m || Str(m, "type") is not { } type) return;
-        if (_replies.Handle(m)) return;
+        if (_replies.Handle(m, WebSite.HttpsHost(e.Source))) return;
         Receive(type, m);
     }
 

@@ -95,6 +95,7 @@ public sealed class WasapiAudioOutput : IAudioOutput
 
     private async Task Build(int mine)
     {
+        WasapiPlayer? made = null;
         try
         {
             var builder = new WasapiPlayerBuilder().WithSharedMode().WithEventSync().WithLatency(latencyMilliseconds);
@@ -106,7 +107,6 @@ public sealed class WasapiAudioOutput : IAudioOutput
                 provider = source;
             }
             if (provider is null) return;
-            WasapiPlayer made;
             if (uid is null)
             {
                 made = await builder.WithDefaultDeviceStreamRouting().BuildAsync().ConfigureAwait(false);
@@ -135,6 +135,13 @@ public sealed class WasapiAudioOutput : IAudioOutput
         }
         catch (Exception e)
         {
+            // Init o Play falliti: il lettore fatto non resta aperto (se era già quello in uso, si toglie).
+            if (made is not null)
+            {
+                lock (gate) if (ReferenceEquals(player, made)) player = null;
+                made.PlaybackStopped -= OnStopped;
+                DisposeLater(made);
+            }
             lock (gate) if (mine == version) building = null;
             Stopped?.Invoke(this, e);
         }
@@ -143,13 +150,24 @@ public sealed class WasapiAudioOutput : IAudioOutput
     private void OnStopped(object? sender, StoppedEventArgs e)
     {
         if (e.Exception is null) return;
+        WasapiPlayer stopped;
         lock (gate)
         {
-            if (!ReferenceEquals(sender, player)) return;
+            if (sender is not WasapiPlayer current || !ReferenceEquals(current, player)) return;
+            stopped = current;
             player = null;
         }
+        stopped.PlaybackStopped -= OnStopped;
+        // L'avviso può arrivare dal thread del lettore stesso: lo si chiude da un altro, per non aspettare sé stessi.
+        DisposeLater(stopped);
         Stopped?.Invoke(this, e.Exception);
     }
+
+    private static void DisposeLater(WasapiPlayer done) => _ = Task.Run(() =>
+    {
+        try { done.Dispose(); }
+        catch (Exception) { }
+    });
 
     public void Dispose()
     {

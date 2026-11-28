@@ -95,8 +95,9 @@ public sealed class MediaControls : IDisposable
             stream.Seek(0);
             updater.Thumbnail = RandomAccessStreamReference.CreateFromStream(stream);
         }
-        else if (item.ArtworkUrl is { } url)
+        else if (item.ArtworkUrl is { Scheme: "https", IsUnc: false } url)
         {
+            // Windows scarica da sé: solo https, come vuole RemoteAddress dell'app (un file:// aprirebbe una cartella di rete)
             updater.Thumbnail = RandomAccessStreamReference.CreateFromUri(url);
         }
         else

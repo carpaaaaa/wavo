@@ -46,8 +46,11 @@ public sealed class WebPageWindow
 
     /// <summary>Una navigazione della cornice principale è finita bene: l'indirizzo dove si trova adesso.</summary>
     public event Action<Uri>? Navigated;
-    /// <summary>Un messaggio della pagina (<c>window.chrome.webview.postMessage</c>), come testo.</summary>
-    public event Action<string>? MessageReceived;
+    /// <summary>
+    /// Un messaggio della pagina (<c>window.chrome.webview.postMessage</c>), come testo, con l'indirizzo del documento
+    /// che l'ha mandato: chi ascolta guarda quello, non la pagina di adesso.
+    /// </summary>
+    public event Action<string, Uri?>? MessageReceived;
     /// <summary>La finestra è stata chiusa, dalla persona o dal codice.</summary>
     public event Action? Closed;
 
@@ -113,8 +116,8 @@ public sealed class WebPageWindow
             try { text = e.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; }
             if (text is null) return;
-            if (WebDeck.ParseObject(text) is { } m && _replies.Handle(m)) return;
-            MessageReceived?.Invoke(text);
+            if (WebDeck.ParseObject(text) is { } m && _replies.Handle(m, WebSite.HttpsHost(e.Source))) return;
+            MessageReceived?.Invoke(text, Uri.TryCreate(e.Source, UriKind.Absolute, out var source) ? source : null);
         };
         Environment.Options.ConfigureView?.Invoke(View);
         if (Settings.DocumentStartScript is { } script)

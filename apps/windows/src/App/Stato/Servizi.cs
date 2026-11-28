@@ -321,11 +321,13 @@ public interface IServizioAccount
     Task Verifica(string email, string codice);
     Task RimandaCodice(string email);
     Task Entra(string login, string password);
-    Task EntraConDiscord();
-    Task EntraConGoogle();
+    /// <summary>Entra con Discord nel browser; annullare chiude l'attesa e dimentica il tentativo.</summary>
+    Task EntraConDiscord(CancellationToken annulla = default);
+    /// <summary>Entra con Google nel browser; annullare chiude l'attesa e dimentica il tentativo.</summary>
+    Task EntraConGoogle(CancellationToken annulla = default);
     /// <summary>Il primo @nome di chi è entrato con Google o Discord.</summary>
     Task ScegliHandle(string handle);
-    Task Collega(AccountEsterno esterno);
+    Task Collega(AccountEsterno esterno, CancellationToken annulla = default);
     Task Scollega(AccountEsterno esterno);
     Task Esci();
     Task Elimina();

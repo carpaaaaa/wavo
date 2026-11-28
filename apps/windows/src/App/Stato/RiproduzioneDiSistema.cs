@@ -94,11 +94,13 @@ public sealed class RiproduzioneDiSistema : IDisposable
         }
         if (brano.Key != chiave)
         {
-            // la copertina la scarica Windows da sé, dall'indirizzo
+            // la copertina la scarica Windows da sé, dall'indirizzo: solo se è https (un file:// di un amico sarebbe una
+            // cartella condivisa di rete)
             chiave = brano.Key;
             _ = Prova(controlli.SetNowPlayingAsync(new NowPlaying
             {
-                Title = brano.Title, Artist = brano.ArtistLine, Album = brano.Album?.Title, ArtworkUrl = brano.Artwork, Duration = tutta,
+                Title = brano.Title, Artist = brano.ArtistLine, Album = brano.Album?.Title,
+                ArtworkUrl = PlayerCore.RemoteAddress.Allowed(brano.Artwork), Duration = tutta,
             }));
         }
         controlli.SetAvailable(canPrevious: true, canNext: true);

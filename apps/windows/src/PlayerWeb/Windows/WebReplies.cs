@@ -12,7 +12,7 @@ namespace PlayerWeb;
 [SupportedOSPlatform("windows")]
 internal sealed class WebReplies
 {
-    readonly Dictionary<long, TaskCompletionSource<string?>> _pending = new();
+    readonly Dictionary<long, (TaskCompletionSource<string?> Reply, string? Host)> _pending = new();
     long _next;
 
     /// <summary>
@@ -22,9 +22,9 @@ internal sealed class WebReplies
     public async Task<string?> RunAsync(CoreWebView2 view, string body, IReadOnlyList<KeyValuePair<string, object?>>? arguments,
                                         TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        var call = ++_next;
-        var reply = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending[call] = reply;
+        // la risposta vale solo se arriva dalla pagina a cui si è chiesto (lo stesso sito, in https)
+        if (WebSite.HttpsHost(view.Source) is not { } host) return null;
+        var (call, reply) = Register(host);
         try
         {
             await view.ExecuteScriptAsync(WebScripts.CallWithReply(body, call, arguments));
@@ -40,19 +40,32 @@ internal sealed class WebReplies
         finally { _pending.Remove(call); }
     }
 
-    /// <summary>Se il messaggio è una risposta la consegna e dice vero; se no lo lascia a chi lo aspetta.</summary>
-    public bool Handle(JsonElement message)
+    /// <summary>Una chiamata in attesa, che accetta risposte solo da <paramref name="host"/> (null: da nessuno).</summary>
+    internal (long Call, TaskCompletionSource<string?> Reply) Register(string? host)
+    {
+        var call = ++_next;
+        var reply = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[call] = (reply, host);
+        return (call, reply);
+    }
+
+    /// <summary>
+    /// Se il messaggio è una risposta la consegna e dice vero; se no lo lascia a chi lo aspetta. Una risposta che arriva
+    /// da un'altra pagina (<paramref name="sourceHost"/> diverso da quello della chiamata) si butta: la si tiene per sé.
+    /// </summary>
+    public bool Handle(JsonElement message, string? sourceHost)
     {
         if (!message.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "__reply") return false;
-        if (message.TryGetProperty("call", out var c) && c.TryGetInt64(out var call) && _pending.TryGetValue(call, out var reply))
-            reply.TrySetResult(message.TryGetProperty("value", out var value) ? value.GetRawText() : null);
+        if (message.TryGetProperty("call", out var c) && c.TryGetInt64(out var call) && _pending.TryGetValue(call, out var pending) &&
+            pending.Host is not null && pending.Host == sourceHost)
+            pending.Reply.TrySetResult(message.TryGetProperty("value", out var value) ? value.GetRawText() : null);
         return true;
     }
 
     /// <summary>La pagina è cambiata o la vista se ne va: chi aspettava riceve <c>null</c>.</summary>
     public void FailAll()
     {
-        foreach (var reply in _pending.Values) reply.TrySetResult(null);
+        foreach (var pending in _pending.Values) pending.Reply.TrySetResult(null);
         _pending.Clear();
     }
 }

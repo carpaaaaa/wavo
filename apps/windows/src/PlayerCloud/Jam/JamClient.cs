@@ -369,11 +369,12 @@ public sealed class JamClient
         var everConnected = false;
         while (IsCurrent(mine) && !token.IsCancellationRequested)
         {
+            ISocketConnection? opened = null;
             try
             {
                 var ticket = await client.JamTicketAsync(room, token).ConfigureAwait(false);
                 var url = client.JamSocketUrl(room, ticket.Ticket);
-                var opened = await socket.ConnectAsync(url, client.Identity.UserAgent, token).ConfigureAwait(false);
+                opened = await socket.ConnectAsync(url, client.Identity.UserAgent, token).ConfigureAwait(false);
                 bool late;
                 lock (gate)
                 {
@@ -414,6 +415,9 @@ public sealed class JamClient
             }
             catch (Exception error)
             {
+                // Il socket di questo giro non resta aperto: se l'errore non è la sua chiusura (un messaggio, il codice di
+                // qui), il server lo vedrebbe ancora vivo mentre se ne apre un altro.
+                if (opened is not null && error is not SocketClose) CloseQuietly(opened);
                 lock (gate)
                 {
                     if (mine != generation) return;
@@ -444,12 +448,21 @@ public sealed class JamClient
         }
     }
 
-    /// <summary>Legge un messaggio. Vero se era uno stato accettato. Si chiama col lucchetto preso.</summary>
+    static void CloseQuietly(ISocketConnection connection) => _ = Task.Run(async () =>
+    {
+        try { await connection.CloseAsync(1000, null).ConfigureAwait(false); }
+        catch (Exception) { }
+    });
+
+    /// <summary>
+    /// Legge un messaggio. Vero se era uno stato accettato. Si chiama col lucchetto preso. Un messaggio che non si legge
+    /// (qualunque errore: anche un numero troppo grande) si butta, come il <c>try?</c> del Swift.
+    /// </summary>
     bool Receive(string text)
     {
         JamMessage message;
         try { message = JamMessage.Parse(text); }
-        catch (Exception error) when (error is JsonException or FormatException or InvalidOperationException) { return false; }
+        catch (Exception) { return false; }
         switch (message)
         {
             case JamMessage.Pong pong:

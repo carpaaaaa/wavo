@@ -33,6 +33,25 @@ public sealed record WebItem
 public static class WebSite
 {
     public const string Host = "music.youtube.com";
+
+    /// <summary>
+    /// Le pagine dove vivono gli script delle piastre (e da cui si accettano i loro messaggi): il sito, in https, e la
+    /// pagina del consenso di YouTube o Google, che <c>deck.js</c> rifiuta da sé. Non l'accesso di Google né la pagina
+    /// che chiede di dimostrare di non essere un programma.
+    /// </summary>
+    public static bool IsDeckPage(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && IsDeckHost(url.Host);
+
+    /// <inheritdoc cref="IsDeckPage"/>
+    public static bool IsDeckHost(string host) =>
+        host == Host || System.Text.RegularExpressions.Regex.IsMatch(host, ConsentHostPattern);
+
+    /// <summary>consent.youtube.com, consent.google.com e quelle di paese (consent.google.co.uk): uguale nello script.</summary>
+    internal const string ConsentHostPattern = @"^consent\.(youtube|google)\.[a-z]{2,3}(\.[a-z]{2})?$";
+
+    /// <summary>L'host di un indirizzo, o null se non è un indirizzo https.</summary>
+    public static string? HttpsHost(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps ? url.Host : null;
     public static readonly Uri Home = new("https://music.youtube.com/");
     /// <summary>Dove il sito manda chi preme «Accedi».</summary>
     public static readonly Uri SignIn = new("https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F");

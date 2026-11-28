@@ -205,4 +205,55 @@ public class TransitionTests
         rig.Engine.Play();
         Assert.True(rig.RenderUntil(() => rig.Engine.CurrentItem == b && rig.Engine.State == EngineState.Playing && rig.Engine.Position > 0.3, 3));
     }
+    /// <summary>
+    /// Una dissolvenza di 4 secondi presa a un decimo: l'uscente quasi muto, l'entrante (880 Hz per 4 secondi, poi
+    /// silenzio) sale e si sente a circa 0,16. Torna l'indice della registrazione a quel punto e il picco dei 50 ms prima.
+    /// </summary>
+    static async Task<(int At, float Before)> InMezzoAllaDissolvenza(Rig rig)
+    {
+        var full = (float)Math.Pow(10, -12.0 / 20);
+        var quiet = Sine(440, 0.001, Rate, (int)(8 * Rate));
+        var toneB = Sine(880, full, Rate, (int)(8 * Rate));
+        Array.Clear(toneB, (int)(4 * Rate), toneB.Length - (int)(4 * Rate));
+        var silence = new float[(int)(2 * Rate)];
+        rig.Scratch.WriteWav("a.wav", [quiet, quiet], Rate);
+        rig.Scratch.WriteWav("b.wav", [toneB, toneB], Rate);
+        rig.Scratch.WriteWav("c.wav", [silence, silence], Rate);
+        EngineItem a = rig.Item("a.wav"), b = rig.Item("b.wav");
+        await rig.Engine.Load(a);
+        await rig.Engine.PrepareNext(b);
+        Assert.True(rig.RenderUntil(() => rig.Engine.CurrentItem == b, 8));
+        rig.Render(0.4);
+        Assert.Equal(2, rig.Engine.DeckStates().Count(d => d.Started));
+        var at = rig.Left.Count;
+        var before = Peak(rig.LeftArray.AsSpan(at - 2205, 2205));
+        Assert.True(before > 0.1 * full && before < 0.3 * full, $"l'entrante non è a metà salita: {before / full}");
+        return (at, before);
+    }
+
+    [Fact]
+    public async Task UnBranoNuovoInMezzoAllaDissolvenzaNonAlzaIlVolume()
+    {
+        // Scegliendo un brano durante una dissolvenza i due vecchi sfumano: l'entrante dal livello a cui era arrivato,
+        // non dal pieno (prima la sua entrata si toglieva e per 150 ms suonava a tutto volume).
+        using var rig = new Rig(new AudioSettings(normalization: NormalizationTarget.Off, crossfadeSeconds: 4));
+        var (at, before) = await InMezzoAllaDissolvenza(rig);
+        await rig.Run(rig.Engine.Load(rig.Item("c.wav")));
+        rig.Render(0.3);
+        var after = Peak(rig.LeftArray.AsSpan(at, (int)(0.3 * Rate)));
+        Assert.True(after <= before * 1.1f, $"picco dopo il cambio {after}, prima {before}");
+    }
+
+    [Fact]
+    public async Task UnSaltoInMezzoAllaDissolvenzaNonAlzaIlVolume()
+    {
+        // Il salto scende in 10 ms prima di andare al punto nuovo (qui muto): la discesa parte da quello che si sente.
+        using var rig = new Rig(new AudioSettings(normalization: NormalizationTarget.Off, crossfadeSeconds: 4));
+        var (at, before) = await InMezzoAllaDissolvenza(rig);
+        rig.Engine.Seek(5);
+        rig.Render(0.3);
+        var after = Peak(rig.LeftArray.AsSpan(at, (int)(0.3 * Rate)));
+        Assert.True(after <= before * 1.1f, $"picco dopo il salto {after}, prima {before}");
+        Assert.True(rig.Engine.Position > 5);
+    }
 }

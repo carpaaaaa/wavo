@@ -275,7 +275,7 @@ public sealed class VistaImpostazioni : UserControl
         Disegna();
         Lavori.Avvia(async () =>
         {
-            try { await app.Servizi.Account.Collega(esterno).WaitAsync(annulla.Token); }
+            try { await app.Servizi.Account.Collega(esterno, annulla.Token); }
             catch (OperationCanceledException) { }
             catch (Exception e) { avvisoCollega = e.Message; }
             collegando = null;

@@ -375,6 +375,26 @@ public sealed class JamClientTests
     }
 
     [Fact]
+    public async Task UnMessaggioStortoSiScartaSenzaRiaprire()
+    {
+        // Come nel Swift (try? sul messaggio): un messaggio che non si legge, anche per un numero troppo grande, si butta.
+        // Prima un OverflowException usciva dalla lettura: il client si riconnetteva all'infinito, il socket vecchio aperto.
+        Ticket();
+        var jam = MakeJam();
+        var socket = await Joined(jam);
+        var state = StateMessage(5, ServerStart + 500, queue: [("a", 200_000)], current: ("a", 1000, ServerStart, true));
+        foreach (var huge in new[] { "2147483648", "9223372036854775808", "1e400" })
+            socket.Push(state.Replace("\"position_ms\":1000", "\"position_ms\":" + huge));
+        socket.Push("""{"t":"pong","c":1,"s":"domani"}""");
+        socket.Push(StateMessage(6, ServerStart + 600));
+        await Until("lo stato dopo arriva", () => jam.State?.Rev == 6);
+        Assert.Equal(new JamStatus.Connected(), jam.Status);
+        Assert.Single(sockets.Sockets);
+        Assert.Null(socket.ClosedWith);
+        await jam.LeaveAsync();
+    }
+
+    [Fact]
     public async Task ITentativiSiDiradano()
     {
         Ticket();

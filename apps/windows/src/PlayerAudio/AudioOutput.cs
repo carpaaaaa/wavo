@@ -41,7 +41,8 @@ public sealed class NullAudioOutput : IAudioOutput
     private Thread? clock;
 
     public int SampleRate { get; }
-    public double Latency => 0;
+    /// <summary>Zero di serie; le prove ne danno uno finto, come quello del buffer di un dispositivo vero.</summary>
+    public double Latency { get; init; }
     public bool IsRealTime { get; }
     public bool WaitsForSources { get; set; }
     public string? DeviceUid { get; private set; }

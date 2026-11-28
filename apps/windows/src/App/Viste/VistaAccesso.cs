@@ -245,8 +245,8 @@ public sealed class VistaAccesso : UserControl
         {
             try
             {
-                var accesso = google ? app.Servizi.Account.EntraConGoogle() : app.Servizi.Account.EntraConDiscord();
-                await accesso.WaitAsync(annulla.Token);
+                // il gettone arriva fino al ricevitore: «Cancel» smette di ascoltare e dimentica il tentativo
+                await (google ? app.Servizi.Account.EntraConGoogle(annulla.Token) : app.Servizi.Account.EntraConDiscord(annulla.Token));
             }
             catch (OperationCanceledException) { }
             catch (Exception e) { errore = e.Message; }

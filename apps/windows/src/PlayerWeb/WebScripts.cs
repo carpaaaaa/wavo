@@ -116,8 +116,10 @@ internal static class WebScripts
         var config = $"  window.__deckConfig = {{ sound: '{(soundPath == WebSoundPath.Graph ? "graph" : "volume")}', quiet: {Number(quiet)} }};";
         var b = new StringBuilder();
         b.AppendLine("(function () {");
-        // solo la cornice principale, come forMainFrameOnly sul Mac
-        b.AppendLine("  if (window.top !== window) return;");
+        // solo la cornice principale, come forMainFrameOnly sul Mac, e solo sul sito o sulla pagina del consenso: niente
+        // ponte né suono sull'accesso di Google o sulle pagine /sorry (WebSite.IsDeckPage)
+        b.AppendLine("  if (window.top !== window || location.protocol !== 'https:') return;");
+        b.AppendLine($"  if (location.hostname !== {Literal(WebSite.Host)} && !/{WebSite.ConsentHostPattern}/.test(location.hostname)) return;");
         b.AppendLine(Prelude);
         b.AppendLine(Resource("guard"));
         b.AppendLine(Seal);

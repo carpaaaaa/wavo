@@ -319,45 +319,57 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         await server.Entrato(user);
     }
 
-    /// <summary>Entra con Discord nel browser predefinito; torna quando l'accesso è finito (o non è andato).</summary>
-    public Task EntraConDiscord() => EntraNelBrowser(google: false);
+    /// <summary>Entra con Discord nel browser predefinito; torna quando l'accesso è finito (o non è andato, o è annullato).</summary>
+    public Task EntraConDiscord(CancellationToken annulla = default) => EntraNelBrowser(google: false, annulla);
 
-    /// <summary>Entra con Google nel browser predefinito; torna quando l'accesso è finito (o non è andato).</summary>
-    public Task EntraConGoogle() => EntraNelBrowser(google: true);
+    /// <summary>Entra con Google nel browser predefinito; torna quando l'accesso è finito (o non è andato, o è annullato).</summary>
+    public Task EntraConGoogle(CancellationToken annulla = default) => EntraNelBrowser(google: true, annulla);
 
     /// <summary>
     /// L'accesso fatto nel browser, uguale per Google e Discord. L'app ascolta su 127.0.0.1 (<see cref="LoopbackReceiver"/>)
     /// e passa la porta al server, che alla fine riporta lì il browser col biglietto: niente domande del browser, con
     /// qualunque browser. Il biglietto si scambia con la sessione come sempre (<see cref="Server.Apri"/>). Si aspetta al
-    /// massimo cinque minuti.
+    /// massimo cinque minuti; annullare (il tasto «Cancel» della pagina d'accesso) chiude tutto, come sul Mac.
     /// </summary>
-    async Task EntraNelBrowser(bool google)
+    async Task EntraNelBrowser(bool google, CancellationToken annulla)
     {
         var nome = google ? "Google" : "Discord";
         using var ricevitore = new LoopbackReceiver(Marchio.Nome);
         var porta = await ricevitore.StartAsync();
         var tentativo = google ? Client.StartGoogleSignIn(returnPort: porta) : Client.StartDiscordSignIn(returnPort: porta);
         (int Stato, string? Codice) sondato;
-        try { sondato = await Server.Sonda(tentativo.Url); }
+        try { sondato = await Server.Sonda(tentativo.Url).WaitAsync(annulla); }
+        catch (OperationCanceledException) when (annulla.IsCancellationRequested) { return; }
         catch (Exception) { throw new Avviso("Can't reach the server. Check your connection."); }
         if (sondato.Codice == "not_configured" || sondato.Stato == 404) throw new Avviso($"{nome} sign-in isn't set up yet.");
         if (sondato.Stato is < 300 or >= 400) throw new Avviso($"{nome} sign-in isn't available right now. Try again.");
+        await AspettaIlBrowser(ricevitore, tentativo, nome, annulla);
+    }
+
+    /// <summary>
+    /// Dal browser aperto al ritorno: il tentativo (col suo segreto) resta in <see cref="Server.DiscordInCorso"/> solo
+    /// finché si aspetta. Annullato, scaduto o andato male, il ricevitore smette di ascoltare e il tentativo si dimentica:
+    /// un accesso dopo non trova un segreto vecchio.
+    /// </summary>
+    internal async Task AspettaIlBrowser(LoopbackReceiver ricevitore, DiscordAttempt tentativo, string nome, CancellationToken annulla)
+    {
         server.DiscordInCorso = tentativo;
         server.AvvisoAccesso = null;
         server.ApriNelBrowser(tentativo.Url);
         LoopbackReceiver.Outcome esito;
         try
         {
-            esito = await ricevitore.WaitAsync(300);
+            esito = await ricevitore.WaitAsync(300, annulla);
         }
         catch (LoopbackReceiver.Failure errore) when (errore.Kind == LoopbackReceiver.FailureKind.TimedOut)
         {
-            server.DiscordInCorso = null;
+            Dimentica(tentativo);
             throw new Avviso($"The {nome} sign-in took too long. Try again.");
         }
         catch (LoopbackReceiver.Failure)
         {
-            server.DiscordInCorso = null;
+            ricevitore.Cancel();
+            Dimentica(tentativo);
             return;
         }
         server.PortaDavanti?.Invoke();
@@ -367,9 +379,15 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         }
         else
         {
-            server.DiscordInCorso = null;
+            Dimentica(tentativo);
             throw new Avviso(Motivo(esito.Error, nome));
         }
+    }
+
+    /// <summary>Toglie il tentativo in corso, solo se è ancora questo: uno partito dopo resta.</summary>
+    void Dimentica(DiscordAttempt tentativo)
+    {
+        if (ReferenceEquals(server.DiscordInCorso, tentativo)) server.DiscordInCorso = null;
     }
 
     static string Nome(AccountEsterno esterno) => esterno == AccountEsterno.Google ? "Google" : "Discord";
@@ -378,7 +396,7 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     /// Collega Google o Discord all'account aperto, con lo stesso giro dell'accesso: il browser predefinito, il ritorno
     /// su 127.0.0.1, poi l'app chiude il collegamento con la sua sessione e il suo segreto.
     /// </summary>
-    public async Task Collega(AccountEsterno esterno)
+    public async Task Collega(AccountEsterno esterno, CancellationToken annulla = default)
     {
         var nome = Nome(esterno);
         using var ricevitore = new LoopbackReceiver(Marchio.Nome);
@@ -402,7 +420,8 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         LoopbackReceiver.Outcome esito;
         try
         {
-            esito = await ricevitore.WaitAsync(300);
+            // annullare chiude il ricevitore: un ritorno dal browser dopo non collega più niente
+            esito = await ricevitore.WaitAsync(300, annulla);
         }
         catch (LoopbackReceiver.Failure errore) when (errore.Kind == LoopbackReceiver.FailureKind.TimedOut)
         {

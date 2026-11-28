@@ -127,6 +127,38 @@ public class PreviewSourceTests
     }
 }
 
+public class RemoteAddressTests
+{
+    [Fact]
+    public void FromOutsideOnlyHttpsOpens()
+    {
+        Assert.True(RemoteAddress.IsAllowed(new Uri("https://is1-ssl.mzstatic.com/image/thumb/a/100x100-75.jpg")));
+        // un file su un'altra macchina è una cartella condivisa di rete: aprirla manda fuori l'impronta della password
+        Assert.False(RemoteAddress.IsAllowed(new Uri("file://attacker.example/s/a.jpg")));
+        Assert.False(RemoteAddress.IsAllowed(new Uri("file:///C:/Users/me/a.jpg")));
+        Assert.False(RemoteAddress.IsAllowed(new Uri(@"\\attacker.example\s\a.jpg")));
+        Assert.False(RemoteAddress.IsAllowed(new Uri("http://cdn.example.com/a.jpg")));
+        Assert.False(RemoteAddress.IsAllowed(new Uri("ftp://cdn.example.com/a.jpg")));
+        Assert.False(RemoteAddress.IsAllowed(new Uri("/relativo.jpg", UriKind.Relative)));
+        Assert.False(RemoteAddress.IsAllowed(null));
+        Assert.Null(RemoteAddress.Allowed(new Uri("file://attacker.example/s/a.jpg")));
+    }
+
+    [Fact]
+    public async Task APreviewFromTheNetworkIsNeverAFile()
+    {
+        // L'anteprima di un brano arrivato da un amico: un indirizzo file:// o http non diventa audio da suonare.
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(1_800_000_000);
+        var source = new PreviewSource(now: () => now);
+        Assert.Null(await source.ResolveAsync(Invented.Track(preview: new Uri("file://attacker.example/s/a.m4a"))));
+        Assert.Null(await source.ResolveAsync(Invented.Track(preview: new Uri("http://audio.example.org/a.m4a"))));
+        // nemmeno quella riletta dal catalogo o trovata cercando
+        var catalog = new PreviewCatalog(refreshed: Invented.Track(preview: new Uri("file://attacker.example/s/b.m4a")),
+                                         hits: [Invented.Track(preview: new Uri("file://attacker.example/s/c.m4a"))]);
+        Assert.Null(await new PreviewSource(catalog: catalog, now: () => now).ResolveAsync(Invented.Track()));
+    }
+}
+
 public class AudiusSourceTests
 {
     static MockHTTP Network(string host = "https://api.audius.co")

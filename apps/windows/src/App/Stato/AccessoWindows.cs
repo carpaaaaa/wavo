@@ -82,8 +82,8 @@ sealed class PaginaSpotifyWindows : IPaginaSpotify
     {
         this.pagina = pagina;
         filo = pagina.Environment.Dispatcher;
-        // solo dalla pagina del lettore (WebView2 manda qui solo i messaggi della cornice principale)
-        pagina.MessageReceived += testo => { if (pagina.Source?.Host == AccessoSpotify.Host) Messaggio?.Invoke(testo); };
+        // solo dalla pagina del lettore: conta il documento che ha mandato il messaggio, non quello aperto adesso
+        pagina.MessageReceived += (testo, origine) => { if (AccessoSpotify.DalLettore(origine)) Messaggio?.Invoke(testo); };
         pagina.Closed += () => Chiusa?.Invoke();
     }
 
@@ -110,6 +110,8 @@ sealed class PaginaSpotifyWindows : IPaginaSpotify
     public Task<string?> Valuta(string corpo, IReadOnlyList<KeyValuePair<string, object?>> argomenti, CancellationToken annulla) =>
         filo.InvokeAsync(async () =>
         {
+            // il corpo porta le intestazioni del lettore di Spotify (il suo permesso): gira solo sulla sua pagina
+            if (!AccessoSpotify.DalLettore(pagina.Source)) return null;
             // lo script torna un testo JSON: il valore è una stringa che contiene il JSON
             if (await pagina.EvaluateAsync(corpo, argomenti, TimeSpan.FromSeconds(60), annulla) is not { } valore) return null;
             return valore.ValueKind == JsonValueKind.String ? valore.GetString() : valore.GetRawText();

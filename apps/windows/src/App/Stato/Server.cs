@@ -74,12 +74,21 @@ public sealed class Server : Osservabile
     public ServerLibreria Libreria { get; }
     public AppModel? App { get; private set; }
 
-    /// <summary>Apre un indirizzo nel browser di sistema. Le prove lo sostituiscono: non si apre niente.</summary>
+    /// <summary>
+    /// Apre un indirizzo nel browser di sistema: solo https, o il server scelto (che in prova può essere http). Un
+    /// indirizzo che arriva dal server non diventa mai un file o un programma da aprire. Le prove lo sostituiscono.
+    /// </summary>
     public Action<Uri> ApriNelBrowser { get; set; } = url =>
     {
+        if (!SiApreNelBrowser(url)) return;
         try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
         catch (Exception) { }
     };
+
+    /// <summary>Vero se l'indirizzo si può dare al browser: https (<see cref="PlayerCore.RemoteAddress"/>) o sul server scelto.</summary>
+    public static bool SiApreNelBrowser(Uri url) =>
+        PlayerCore.RemoteAddress.IsAllowed(url) ||
+        (url.IsAbsoluteUri && url.Scheme is "http" or "https" && Uri.Compare(url, Indirizzo, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0);
 
     /// <summary>Porta davanti la finestra dell'app dopo un ritorno dal browser (la imposta la finestra).</summary>
     public Action? PortaDavanti { get; set; }

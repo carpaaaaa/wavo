@@ -50,6 +50,9 @@ public sealed class AccessoSpotify
     public const string Deposito = "2F7C1E0A-5B3D-4C8E-9A61-7D4B2E9F0C53";
     public const string Host = "open.spotify.com";
     public static readonly Uri Sito = new("https://open.spotify.com/");
+
+    /// <summary>Vero se l'indirizzo è la pagina del lettore di Spotify, in https: solo lei manda messaggi e rifà richieste.</summary>
+    public static bool DalLettore(Uri? indirizzo) => indirizzo is { IsAbsoluteUri: true, Scheme: "https" } && indirizzo.Host == Host;
     public static readonly Uri Ingresso = new("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F");
 
     /// <summary>Una richiesta del lettore vista passare: dove va, con quali intestazioni, con quale corpo.</summary>
@@ -414,6 +417,7 @@ public sealed class AccessoSpotify
 
     /// <summary>Rifà una richiesta dalla pagina, con le intestazioni del lettore. Torna lo stato e il testo.</summary>
     public const string Rifai = """
+    if (location.protocol !== 'https:' || location.hostname !== 'open.spotify.com') return JSON.stringify({ status: 0, error: 'elsewhere' });
     try {
       var r = await fetch(url, { method: 'POST', headers: headers, body: body, credentials: 'include' });
       return JSON.stringify({ status: r.status, body: await r.text() });

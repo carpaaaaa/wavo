@@ -31,6 +31,13 @@ public partial class App : Application
             modello.Aspetto.Applica(this);
             var finestra = new Viste.Finestra(modello);
             desktop.MainWindow = finestra;
+            // un'altra copia ha provato a partire: questa viene davanti, anche se era ridotta a icona
+            Program.Istanza?.QuandoChiamata(() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (finestra.WindowState == WindowState.Minimized) finestra.WindowState = WindowState.Normal;
+                finestra.Show();
+                finestra.Activate();
+            }));
             finestra.Opened += (_, _) => Accendi(modello, finestra);
             desktop.Exit += (_, _) =>
             {

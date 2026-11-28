@@ -18,11 +18,12 @@ public static class Indirizzi
 
     /// <summary>
     /// Le copertine del catalogo esistono in più misure, scritte nell'indirizzo: a una riga basta quella piccola.
-    /// Un indirizzo fatto in altro modo torna com'è.
+    /// Un indirizzo fatto in altro modo (o che non è https: un file scelto qui, per esempio) torna com'è; se si apre lo
+    /// decide <see cref="Rete.SiApre"/>.
     /// </summary>
     public static Uri Ridotta(this Uri url, int lato)
     {
-        if (url.IsFile) return url;
+        if (!PlayerCore.RemoteAddress.IsAllowed(url)) return url;
         var testo = url.ToString();
         var m = Misura.Match(testo);
         return m.Success && Uri.TryCreate(testo.Remove(m.Index, m.Length).Insert(m.Index, $"/{lato}x{lato}-"), UriKind.Absolute, out var u) ? u : url;

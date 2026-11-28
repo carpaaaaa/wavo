@@ -136,8 +136,13 @@ public sealed class Lettore : Osservabile
     /// <summary>La correzione del testo fatta a mano per un brano, in millisecondi: leggerla e salvarla.</summary>
     public Func<Track, int>? LeggiScarto { get; set; }
     public Action<Track, int>? SalvaScarto { get; set; }
-    /// <summary>Il ritardo con cui l'audio arriva alle orecchie (cuffie senza filo), in secondi.</summary>
+    /// <summary>
+    /// Il ritardo in più con cui l'audio arriva alle orecchie (cuffie senza filo), in secondi, uguale per i due motori.
+    /// Quello del buffer del motore dei file no: la sua posizione dal vivo lo toglie già, una volta sola.
+    /// </summary>
     public Func<double>? RitardoUscita { get; set; }
+    /// <summary>L'uscita del motore dei file; senza, quella di sistema. Le prove ne danno una muta con un ritardo finto.</summary>
+    public Func<PlayerAudio.IAudioOutput>? UscitaFile { get; set; }
     /// <summary>
     /// Chi trova altri brani quando la coda sta finendo: da dove si continua, le canzoni da non rimettere
     /// (<c>SongIdentity</c>), gli artisti appena sentiti, quanti ne servono. Senza, la coda finisce com'era.
@@ -154,6 +159,12 @@ public sealed class Lettore : Osservabile
     public Action<Track?, double, double, bool>? Racconta { get; set; }
     /// <summary>Le altre sorgenti, dopo il lettore web.</summary>
     public IReadOnlyList<IPlaybackSource> SorgentiAperte { get; set; } = [];
+    /// <summary>
+    /// Le sorgenti che danno file del disco scelti da chi usa l'app (per ora nessuna; le prove dichiarano le loro). Un
+    /// file da qualunque altra sorgente, e ogni indirizzo che non è https, non si suona: un brano arrivato da un amico
+    /// non deve far aprire al motore un file o una cartella condivisa (<see cref="RemoteAddress"/>).
+    /// </summary>
+    public IReadOnlySet<string> SorgentiDiFile { get; set; } = new HashSet<string>();
     /// <summary>Chi fa nascere il lettore web (solo su Windows); senza, suonano solo le sorgenti aperte.</summary>
     public Func<RegolazioniWeb?, IMotoreWeb>? CreaMotoreWeb { get; set; }
     /// <summary>Dove tenere la memoria dei brani già trovati; nulla: solo in memoria.</summary>
@@ -230,9 +241,6 @@ public sealed class Lettore : Osservabile
     }
 
     double DurataDelMotore => attivo == Quale.Web ? motore?.Durata ?? 0 : motoreFile?.Duration ?? 0;
-
-    /// <summary>Il ritardo dell'uscita del motore dei file, quando suona lui (lo aggiunge l'app al ritardo dell'uscita).</summary>
-    public double RitardoMotore => !PerFinta && attivo == Quale.File ? motoreFile?.OutputLatency ?? 0 : 0;
 
     public double Posizione
     {
@@ -769,7 +777,7 @@ public sealed class Lettore : Osservabile
         try { risposta = await risolutore.ResolveAsync(brano); }
         catch (Exception) { risposta = new SourceResolver.Resolution(); }
         if (mia != richiesta || Corrente?.Key != brano.Key) return;
-        if (risposta.Playable is not { } trovato)
+        if (risposta.Playable is not { } trovato || !SiPuoSuonare(trovato))
         {
             InCaricamento = false;
             if (Automatici.Contains(brano.Key) && Stanza is null) { ScartaAutomatico(brano); return; }
@@ -848,6 +856,10 @@ public sealed class Lettore : Osservabile
 
     static string? Album(Track brano) => brano.Album?.Id ?? brano.Album?.Title;
 
+    /// <summary>Vero se l'audio trovato si può dare a un motore: https, o un file di una sorgente di file scelti qui.</summary>
+    bool SiPuoSuonare(Playable trovato) =>
+        trovato.Url.IsFile ? !trovato.Url.IsUnc && SorgentiDiFile.Contains(trovato.SourceId) : RemoteAddress.IsAllowed(trovato.Url);
+
     static EngineItem VoceFile(Track brano, Playable trovato) =>
         new(brano.Key, trovato.Url, trovato.Headers, trovato.DurationMs is int ms ? ms / 1000.0 : brano.Duration,
             trovato.LoudnessLufs, Album(brano), trovato.IsPreview, trovato.Mime);
@@ -925,7 +937,7 @@ public sealed class Lettore : Osservabile
     {
         if (motoreFile is not null) return motoreFile;
         contesto ??= SynchronizationContext.Current;
-        var nuovo = new AudioEngine(RegolazioniFile?.Invoke() ?? new AudioSettings(), eventContext: contesto)
+        var nuovo = new AudioEngine(RegolazioniFile?.Invoke() ?? new AudioSettings(), output: UscitaFile?.Invoke(), eventContext: contesto)
         {
             Volume = InSilenzio ? 0 : (float)Volume,
             OnNeedsNext = _ => PreparaSuccessivo(),
@@ -1021,7 +1033,7 @@ public sealed class Lettore : Osservabile
         SourceResolver.Resolution risposta;
         try { risposta = await r.ResolveAsync(prossimo); } catch (Exception) { return; }
         if (Successivo(daSolo: true) != prossimo) return;
-        var trovato = risposta.Playable;
+        var trovato = risposta.Playable is { } p && SiPuoSuonare(p) ? p : null;
         var sulWeb = trovato?.SourceId == "youtube" && motore is not null;
         if (attivo == Quale.Web) motore?.Prepara(prossimo.Key, sulWeb ? trovato : null, Album(prossimo));
         else if (motoreFile is not null) Osserva(motoreFile.PrepareNext(!sulWeb && trovato is not null ? VoceFile(prossimo, trovato) : null));

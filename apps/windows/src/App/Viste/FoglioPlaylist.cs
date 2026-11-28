@@ -201,7 +201,7 @@ public sealed class FoglioPlaylist : UserControl
             FileTypeFilter = [new FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"] }],
         });
         if (file.Count == 0) return;
-        figura = nuovoFile = file[0].Path;
+        figura = nuovoFile = app.Rete.FileScelto(file[0].Path);
         figuraTolta = false;
         Disegna();
     }

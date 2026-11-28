@@ -63,6 +63,52 @@ public interface IMotoreWeb
 }
 
 /// <summary>
+/// I comandi dati al lettore web mentre si apre ancora (le piastre nascono dopo): un caricamento rimasto in attesa vale
+/// solo se dopo non sono arrivati un altro caricamento o un Ferma, e una pausa chiesta intanto lo fa caricare fermo.
+/// Senza, un brano del web partiva da solo sopra un brano del motore dei file scelto nel frattempo.
+/// </summary>
+public sealed class ComandiInAttesa
+{
+    readonly Lock gate = new();
+    int turno;
+    bool parte = true;
+
+    /// <summary>Un caricamento: il suo turno. Quelli chiesti prima non valgono più.</summary>
+    public int Carica()
+    {
+        lock (gate)
+        {
+            parte = true;
+            return ++turno;
+        }
+    }
+
+    /// <summary>Ferma: nessun caricamento in attesa vale più.</summary>
+    public void Ferma()
+    {
+        lock (gate) turno++;
+    }
+
+    /// <summary>Pausa: il caricamento in attesa si fa, ma senza partire.</summary>
+    public void Pausa()
+    {
+        lock (gate) parte = false;
+    }
+
+    /// <summary>Suona: il caricamento in attesa parte appena fatto.</summary>
+    public void Suona()
+    {
+        lock (gate) parte = true;
+    }
+
+    /// <summary>Se il caricamento di quel turno vale ancora, e se deve partire da solo.</summary>
+    public (bool Vale, bool Parte) Esito(int mio)
+    {
+        lock (gate) return (mio == turno, parte);
+    }
+}
+
+/// <summary>
 /// Quello che l'importazione chiede al lettore web: le pagine della libreria di YouTube Music di chi ha fatto
 /// l'accesso, l'accesso stesso, e la pagina di Spotify (che vive nello stesso ambiente WebView2, su un profilo suo).
 /// </summary>
@@ -91,6 +137,7 @@ public interface ISitoImportazione
 public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
 {
     readonly Task<WebEngine> pronto;
+    readonly ComandiInAttesa comandi = new();
     WebEngine? motore;
     readonly YouTubeMusicSource sito;
     RegolazioniWeb? regolazioni;
@@ -175,18 +222,22 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
     public async Task<bool> Carica(string id, Playable trovato, string? album)
     {
         if (WebItem.From(id, trovato, album) is not { } voce) return false;
+        var mio = comandi.Carica();
         var m = await pronto;
-        await m.LoadAsync(voce, autoplay: true);
+        // mentre le piastre si aprivano può essere arrivato un altro brano, un Ferma o una pausa
+        var (vale, parte) = comandi.Esito(mio);
+        if (!vale) return true;
+        await m.LoadAsync(voce, autoplay: parte);
         return true;
     }
 
     public void Prepara(string id, Playable? trovato, string? album) =>
         motore?.PrepareNext(trovato is null ? null : WebItem.From(id, trovato, album));
 
-    public void Suona() => motore?.Play();
-    public void Pausa() => motore?.Pause();
+    public void Suona() { comandi.Suona(); motore?.Play(); }
+    public void Pausa() { comandi.Pausa(); motore?.Pause(); }
     public void Vai(double secondi) => motore?.Seek(secondi);
-    public void Ferma() => motore?.Stop();
+    public void Ferma() { comandi.Ferma(); motore?.Stop(); }
 
     public async Task Scalda()
     {

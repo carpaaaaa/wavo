@@ -418,13 +418,13 @@ public sealed class ProvaAccount : Osservabile, IServizioAccount
         Account = Carpa;
     }
 
-    public async Task EntraConDiscord() { await Task.Delay(600); Account = Carpa; }
+    public async Task EntraConDiscord(CancellationToken annulla = default) { await Task.Delay(600, annulla); Account = Carpa; }
 
-    public async Task EntraConGoogle() { await Task.Delay(600); Account = Carpa; }
+    public async Task EntraConGoogle(CancellationToken annulla = default) { await Task.Delay(600, annulla); Account = Carpa; }
 
-    public async Task Collega(AccountEsterno esterno)
+    public async Task Collega(AccountEsterno esterno, CancellationToken annulla = default)
     {
-        await Task.Delay(400);
+        await Task.Delay(400, annulla);
         if (Account is { } a) Account = esterno == AccountEsterno.Google ? a with { Google = true } : a with { Discord = "carpa" };
     }
 

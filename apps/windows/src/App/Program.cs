@@ -6,9 +6,16 @@ namespace App;
 
 public static class Program
 {
+    /// <summary>Il posto della copia unica, preso all'avvio; null nelle prove senza finestre, che non passano da Main.</summary>
+    public static IstanzaSola? Istanza { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
+        // una copia sola: se c'è già, la si porta davanti e questa esce
+        using var istanza = IstanzaSola.Prendi(Marchio.Identificativo);
+        if (istanza is null) return;
+        Istanza = istanza;
 #if WINDOWS
         // un'identità sola per la barra delle applicazioni e per i controlli multimediali, prima di ogni finestra
         if (OperatingSystem.IsWindows())
