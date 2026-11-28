@@ -223,12 +223,15 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
     public var leaderboard: Bool
     public var showViews: Bool
     public var showDiscord: Bool
+    /// Vero se la sintesi dei gusti si vede agli amici (spenta di base).
+    public var shareTaste: Bool
 
     public init(shareListening: ShareListening = .friends, privateUntil: ServerTime? = nil, friendRequests: FriendRequestPolicy = .everyone,
-                discoverable: Bool = true, showPlaylists: Bool = true, leaderboard: Bool = true, showViews: Bool = true, showDiscord: Bool = false) {
+                discoverable: Bool = true, showPlaylists: Bool = true, leaderboard: Bool = true, showViews: Bool = true, showDiscord: Bool = false,
+                shareTaste: Bool = false) {
         self.shareListening = shareListening; self.privateUntil = privateUntil; self.friendRequests = friendRequests
         self.discoverable = discoverable; self.showPlaylists = showPlaylists; self.leaderboard = leaderboard
-        self.showViews = showViews; self.showDiscord = showDiscord
+        self.showViews = showViews; self.showDiscord = showDiscord; self.shareTaste = shareTaste
     }
 
     enum CodingKeys: String, CodingKey {
@@ -239,6 +242,7 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
         case showPlaylists = "show_playlists"
         case showViews = "show_views"
         case showDiscord = "show_discord"
+        case shareTaste = "share_taste"
     }
 
     public init(from decoder: Decoder) throws {
@@ -252,6 +256,7 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
         leaderboard = try c.decodeIfPresent(Bool.self, forKey: .leaderboard) ?? true
         showViews = try c.decodeIfPresent(Bool.self, forKey: .showViews) ?? true
         showDiscord = try c.decodeIfPresent(Bool.self, forKey: .showDiscord) ?? false
+        shareTaste = try c.decodeIfPresent(Bool.self, forKey: .shareTaste) ?? false
     }
 }
 
@@ -286,10 +291,12 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     /// Nell'ordine del catalogo, poi dal più recente.
     public var badges: [Badge]
     public var featuredBadges: [FeaturedBadge]
+    /// I gusti condivisi (`Share my taste`): i propri sempre, quelli di un altro solo se è un amico che li condivide.
+    public var taste: TasteSummary?
     public var createdAt: ServerTime
 
     enum CodingKeys: String, CodingKey {
-        case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, anthems, links, badges
+        case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, anthems, links, badges, taste
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -322,6 +329,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         links = try c.decodeIfPresent([ProfileLink].self, forKey: .links) ?? []
         badges = try c.decodeIfPresent([Badge].self, forKey: .badges) ?? []
         featuredBadges = try c.decodeIfPresent([FeaturedBadge].self, forKey: .featuredBadges) ?? []
+        taste = try c.decodeIfPresent(TasteSummary.self, forKey: .taste)
         createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
     }
 

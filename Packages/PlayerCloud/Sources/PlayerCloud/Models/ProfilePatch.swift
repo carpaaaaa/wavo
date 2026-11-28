@@ -12,12 +12,15 @@ public struct PrivacyPatch: Encodable, Sendable, Equatable {
     public var leaderboard: Bool?
     public var showViews: Bool?
     public var showDiscord: Bool?
+    /// Spegnerla cancella anche la sintesi dei gusti sul server.
+    public var shareTaste: Bool?
 
     public init(shareListening: ShareListening? = nil, privateUntil: Field<Date> = .unchanged, friendRequests: FriendRequestPolicy? = nil,
-                discoverable: Bool? = nil, showPlaylists: Bool? = nil, leaderboard: Bool? = nil, showViews: Bool? = nil, showDiscord: Bool? = nil) {
+                discoverable: Bool? = nil, showPlaylists: Bool? = nil, leaderboard: Bool? = nil, showViews: Bool? = nil, showDiscord: Bool? = nil,
+                shareTaste: Bool? = nil) {
         self.shareListening = shareListening; self.privateUntil = privateUntil; self.friendRequests = friendRequests
         self.discoverable = discoverable; self.showPlaylists = showPlaylists; self.leaderboard = leaderboard
-        self.showViews = showViews; self.showDiscord = showDiscord
+        self.showViews = showViews; self.showDiscord = showDiscord; self.shareTaste = shareTaste
     }
 
     enum CodingKeys: String, CodingKey {
@@ -28,6 +31,7 @@ public struct PrivacyPatch: Encodable, Sendable, Equatable {
         case showPlaylists = "show_playlists"
         case showViews = "show_views"
         case showDiscord = "show_discord"
+        case shareTaste = "share_taste"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -44,6 +48,7 @@ public struct PrivacyPatch: Encodable, Sendable, Equatable {
         try c.encodeIfPresent(leaderboard, forKey: .leaderboard)
         try c.encodeIfPresent(showViews, forKey: .showViews)
         try c.encodeIfPresent(showDiscord, forKey: .showDiscord)
+        try c.encodeIfPresent(shareTaste, forKey: .shareTaste)
     }
 }
 
@@ -70,22 +75,25 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
     public var handle: String?
     public var language: AccountLanguage?
     public var privacy: PrivacyPatch?
+    /// La sintesi dei gusti condivisi: `.set` la pubblica (serve `privacy.shareTaste` acceso, anche nella stessa richiesta),
+    /// `.clear` la toglie. Al massimo una volta al giorno.
+    public var taste: Field<TasteSummary>
 
     public init(displayName: String? = nil, bio: String? = nil, pronouns: String? = nil, location: String? = nil,
                 accent: Field<String> = .unchanged, bannerColor: Field<String> = .unchanged, theme: Field<ProfileTheme> = .unchanged,
                 card: Field<ProfileCard> = .unchanged, nameEffect: NameEffect? = nil, avatarRing: Field<AvatarRing> = .unchanged,
                 status: Field<ProfileStatus> = .unchanged, showcase: [ShowcaseEntry]? = nil, anthem: Field<Track> = .unchanged,
                 anthems: [Track]? = nil, links: [ProfileLink]? = nil, featuredBadges: [FeaturedBadge]? = nil, handle: String? = nil,
-                language: AccountLanguage? = nil, privacy: PrivacyPatch? = nil) {
+                language: AccountLanguage? = nil, privacy: PrivacyPatch? = nil, taste: Field<TasteSummary> = .unchanged) {
         self.displayName = displayName; self.bio = bio; self.pronouns = pronouns; self.location = location
         self.accent = accent; self.bannerColor = bannerColor; self.theme = theme; self.card = card
         self.nameEffect = nameEffect; self.avatarRing = avatarRing; self.status = status; self.showcase = showcase
         self.anthem = anthem; self.anthems = anthems; self.links = links; self.featuredBadges = featuredBadges; self.handle = handle
-        self.language = language; self.privacy = privacy
+        self.language = language; self.privacy = privacy; self.taste = taste
     }
 
     enum CodingKeys: String, CodingKey {
-        case bio, pronouns, location, accent, theme, card, status, showcase, anthem, anthems, links, handle, language, privacy
+        case bio, pronouns, location, accent, theme, card, status, showcase, anthem, anthems, links, handle, language, privacy, taste
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -118,5 +126,11 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
         try c.encodeIfPresent(handle, forKey: .handle)
         try c.encodeIfPresent(language, forKey: .language)
         try c.encodeIfPresent(privacy, forKey: .privacy)
+        // il server vuole solo nome e peso: `updated_at` lo mette lui
+        switch taste {
+        case .unchanged: break
+        case .clear: try c.encodeNil(forKey: .taste)
+        case .set(let summary): try c.encode(TasteSummary(topArtists: summary.topArtists, topGenres: summary.topGenres), forKey: .taste)
+        }
     }
 }
