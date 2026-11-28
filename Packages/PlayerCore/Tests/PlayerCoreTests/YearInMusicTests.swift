@@ -167,14 +167,21 @@ private func song(_ title: String, _ artist: String, album: String? = nil, secon
         #expect(YearInMusic.summarize(period: .year, ledger: ledger(), totals: totals, now: now, calendar: utc).plays == 22)
     }
 
-    @Test func serverFiguresWinWhereTheyKnowBetter() {
-        let days = (0..<30).map { i -> YearInMusic.ServerFigures.Day in
+    /// Trenta giorni del server fino a oggi: i primi quattro (prima del 3 novembre) hanno 5000 secondi, poi sei giorni vuoti,
+    /// poi venti giorni da 900 secondi con uno da 20 000.
+    private func serverDays() -> [YearInMusic.ServerFigures.Day] {
+        (0..<30).map { i -> YearInMusic.ServerFigures.Day in
             let day = utc.date(byAdding: .day, value: i - 29, to: date(2026, 11, 28, 0))!
-            return .init(day: ListeningLedger.dayKey(day, calendar: utc), seconds: i < 10 ? 0 : (i == 25 ? 20_000 : 900))
+            return .init(day: ListeningLedger.dayKey(day, calendar: utc), seconds: i < 4 ? 5_000 : (i < 10 ? 0 : (i == 25 ? 20_000 : 900)))
         }
-        let server = YearInMusic.ServerFigures(totalSeconds: 360_000, bestStreakDays: 41, days: days)
+    }
+
+    @Test func serverFiguresWinWhereTheyKnowBetter() {
+        let server = YearInMusic.ServerFigures(totalSeconds: 360_000, bestStreakDays: 41, days: serverDays())
+        // il libro comincia il 3 novembre: gli ultimi 30 giorni del server valgono solo da lì, come dice la scheda («Since 3 Nov»)
         let month = YearInMusic.summarize(period: .last30Days, ledger: ledger(), server: server, now: now, calendar: utc)
-        #expect(month.totalSeconds == days.reduce(0) { $0 + $1.seconds })
+        #expect(month.isPartial)
+        #expect(month.totalSeconds == 19 * 900 + 20_000)
         #expect(month.longestStreak == 20)
         #expect(month.busiestDay?.seconds == 20_000)
         let all = YearInMusic.summarize(period: .allTime, ledger: ledger(), server: server, now: now, calendar: utc)
@@ -182,6 +189,34 @@ private func song(_ title: String, _ artist: String, album: String? = nil, secon
         #expect(all.longestStreak == 41)
         // per l'anno il server non sa niente di più: il tempo viene dai brani ascoltati
         #expect(YearInMusic.summarize(period: .year, ledger: ledger(), server: server, now: now, calendar: utc).totalSeconds == 22 * 400)
+    }
+
+    @Test func aFullyCoveredMonthUsesAllThirtyServerDays() {
+        var old = ledger()
+        old.record(song("Ancient", "Daft Punk"), at: date(2026, 9, 1), calendar: utc)
+        let server = YearInMusic.ServerFigures(totalSeconds: 360_000, bestStreakDays: 41, days: serverDays())
+        let month = YearInMusic.summarize(period: .last30Days, ledger: old, server: server, now: now, calendar: utc)
+        #expect(!month.isPartial)
+        #expect(month.totalSeconds == 4 * 5_000 + 19 * 900 + 20_000)
+    }
+
+    @Test func serverTotalsNeverInventTheListenerType() {
+        // un account vecchio con tanto tempo sul server e pochi giorni su questo Mac: niente «Marathoner» da una divisione fra
+        // il totale di una vita e i giorni di una settimana
+        var young = ListeningLedger()
+        for day in 20...22 { for i in 0..<12 { young.record(song("S\(day)-\(i)", "Artist \(i % 6)"), at: date(2026, 11, day, 10 + i % 8), calendar: utc) } }
+        let heavy = YearInMusic.ServerFigures(totalSeconds: 3_000 * 3600, bestStreakDays: 2, days: (0..<30).map { i in
+            let day = utc.date(byAdding: .day, value: i - 29, to: date(2026, 11, 28, 0))!
+            return .init(day: ListeningLedger.dayKey(day, calendar: utc), seconds: 6 * 3600)
+        })
+        for period in YearInMusic.Period.allCases {
+            let summary = YearInMusic.summarize(period: period, ledger: young, server: heavy, now: now, calendar: utc)
+            #expect(summary.listener.id != "marathoner", "\(period)")
+        }
+        // senza giorni con una data non c'è una media da calcolare
+        let totals = [YearInMusic.SongTotal(track: song("Veteran", "Oasis"), plays: 500)]
+        let onlyTotals = YearInMusic.summarize(period: .allTime, ledger: ListeningLedger(), totals: totals, server: heavy, now: now, calendar: utc)
+        #expect(onlyTotals.listener.id != "marathoner")
     }
 
     @Test func streaksNeedTenMinutesAndConsecutiveDays() {

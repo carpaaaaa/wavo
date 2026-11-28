@@ -195,23 +195,32 @@ public enum YearInMusic {
         var streak = 0
         let localDays = dated.map { (day: $0.key, seconds: $0.value.seconds) }
         if period == .allTime, let total = server?.totalSeconds, total > 0 { seconds = total }
-        if period == .last30Days, let server, !server.days.isEmpty {
-            // gli ultimi 30 giorni li conta il server, che sente anche gli altri dispositivi
-            seconds = server.days.reduce(0) { $0 + $1.seconds }
-            busiest = Self.busiest(server.days.map { (day: $0.day, seconds: $0.seconds) }, calendar: calendar)
-            streak = Self.streak(server.days.map { (day: $0.day, seconds: $0.seconds) })
+        // gli ultimi 30 giorni li conta il server, che sente anche gli altri dispositivi; ma solo dal giorno da cui vale il
+        // riassunto: se la storia di questo Mac comincia dopo, la scheda dice «Since ...» e le ore non vanno prima di lì
+        let giorniDelServer: [ServerFigures.Day] = {
+            guard period == .last30Days, let server else { return [] }
+            guard partial, let da = historyStartKeys.min() else { return server.days }
+            return server.days.filter { $0.day >= da }
+        }()
+        if !giorniDelServer.isEmpty {
+            seconds = giorniDelServer.reduce(0) { $0 + $1.seconds }
+            busiest = Self.busiest(giorniDelServer.map { (day: $0.day, seconds: $0.seconds) }, calendar: calendar)
+            streak = Self.streak(giorniDelServer.map { (day: $0.day, seconds: $0.seconds) })
         } else {
             busiest = Self.busiest(localDays, calendar: calendar)
             streak = Self.streak(localDays)
             if period == .allTime, let best = server?.bestStreakDays { streak = max(streak, best) }
         }
 
+        // per il tipo contano solo i giorni con una data: il totale del server o le canzoni senza giorno non dicono quante
+        // ore si ascoltano nei giorni in cui si ascolta
+        let datedSeconds = dated.values.reduce(0) { $0 + $1.seconds }
         let share = Double(topArtists.first?.plays ?? 0) / Double(max(1, plays))
         let genreShare = Double(topGenres.first?.plays ?? 0) / Double(max(1, withGenre))
         let listener = Self.listener(Facts(plays: plays, distinctArtists: all.artists.count, distinctSongs: all.songs.count,
                                            topArtist: topArtists.first.map { ($0.name, share) }, genreCount: genrePlays.count,
                                            topGenreShare: genreShare, parts: all.parts, longestStreak: streak,
-                                           activeDays: max(1, dated.values.filter { $0.plays > 0 }.count), seconds: seconds))
+                                           activeDays: dated.values.filter { $0.plays > 0 }.count, seconds: datedSeconds))
         return Summary(period: period, periodStart: periodStart, today: today, historyStart: historyStart, isPartial: partial, plays: plays,
                        totalSeconds: seconds, topArtists: topArtists, topSongs: topSongs, topGenres: topGenres,
                        distinctArtists: all.artists.count, longestStreak: streak, busiestDay: busiest, listener: listener)
@@ -232,7 +241,9 @@ public enum YearInMusic {
         /// Notte, mattina, pomeriggio, sera.
         public var parts: [Int]
         public var longestStreak: Int
+        /// I giorni con almeno un ascolto, fra quelli che hanno una data.
         public var activeDays: Int
+        /// I secondi di quegli stessi giorni (mai un totale che comprende altro).
         public var seconds: Int
 
         public init(plays: Int, distinctArtists: Int, distinctSongs: Int, topArtist: (name: String, share: Double)?, genreCount: Int,
@@ -252,7 +263,7 @@ public enum YearInMusic {
         let total = Double(max(1, f.parts.reduce(0, +)))
         let night = Double(f.parts[0]) / total, morning = Double(f.parts[1]) / total
         let perSong = Double(f.plays) / Double(max(1, f.distinctSongs))
-        let perActiveDay = f.seconds / max(1, f.activeDays)
+        let perActiveDay = f.activeDays > 0 ? f.seconds / f.activeDays : 0
         if night >= 0.3 { return make("night-owl", "Night owl", "A big part of your listening happens between midnight and 6 am.") }
         if morning >= 0.45 { return make("early-bird", "Early bird", "Your day starts with music: most plays come before noon.") }
         if f.longestStreak >= 21 { return make("daily-ritual", "Daily ritual", "Music every day: your longest run is \(f.longestStreak) days in a row.") }
