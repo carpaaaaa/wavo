@@ -1,6 +1,8 @@
 // Come un utente esce in JSON: la vista privata (solo per lui), quella pubblica (il profilo visto da un altro)
 // e quella compatta (dentro agli elenchi: amici, proprietario di una playlist, persone in una stanza).
 
+import { tasteJson, tasteFor } from './taste.js';
+
 // Dove stanno le immagini per chi le scarica: di base GET /v1/media/<chiave> su questo server; con MEDIA_PUBLIC_URL
 // (lo spazio R2 aperto su un suo indirizzo) le scarica direttamente da lì, senza passare dal Worker e senza contare
 // come richiesta. Lo fissa index.js a ogni richiesta: è uguale per tutte, viene dalla configurazione.
@@ -104,6 +106,7 @@ export function privateUser(u, now, extras = null) {
     email_verified: Boolean(u.email && u.email_verified),
     has_password: Boolean(u.password_hash),
     google: Boolean(u.google_sub),
+    taste: tasteJson(u.taste),
     needs_handle_review: Boolean(u.needs_handle_review),
     language: u.language ?? 'en',
     privacy: {
@@ -115,6 +118,7 @@ export function privateUser(u, now, extras = null) {
       leaderboard: Boolean(u.leaderboard ?? 1),
       show_views: Boolean(u.show_views ?? 1),
       show_discord: Boolean(u.show_discord ?? 0),
+      share_taste: Boolean(u.share_taste ?? 0),
     },
   };
 }
@@ -126,6 +130,7 @@ export function publicUser(u, now, relation, requestId = null, extras = null) {
     ...profileOf(u, now, extras),
     views: u.show_views ? (u.views ?? 0) : null,
     discord: u.show_discord ? discordOf(u) : null,
+    taste: tasteFor(u, relation),
     relation,
     request_id: requestId,
   };

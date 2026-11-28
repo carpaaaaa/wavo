@@ -15,6 +15,7 @@ import { playlistJson, PLAYLIST_COLUMNS } from './playlists.js';
 import { MAX_SNAPSHOT_BYTES, checkSnapshot } from './tracks.js';
 import { loadBadges, checkFeatured, profileExtras } from './badges.js';
 import { dayOf } from './clock.js';
+import { applyTaste } from './taste.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -170,7 +171,7 @@ function checkPrivacy(raw, now) {
     out.private_until = until != null && until > now ? until : null;
   }
   if ('friend_requests' in raw) out.friend_requests = checkChoice(raw.friend_requests, 'friend_requests', ['everyone', 'friends_of_friends', 'nobody']);
-  for (const name of ['discoverable', 'show_playlists', 'leaderboard', 'show_views', 'show_discord']) {
+  for (const name of ['discoverable', 'show_playlists', 'leaderboard', 'show_views', 'show_discord', 'share_taste']) {
     if (name in raw) out[name] = checkBool(raw[name], name) ? 1 : 0;
   }
   return out;
@@ -209,6 +210,8 @@ export async function patchMe(c) {
     set.featured_badges = JSON.stringify(checkFeatured(body.featured_badges ?? [], await loadBadges(c.db, c.me.id, now)));
   }
   if ('privacy' in body) Object.assign(set, checkPrivacy(body.privacy, now));
+  // i gusti condivisi (src/taste.js): la sintesi, e la cancellazione quando la condivisione si spegne
+  if ('taste' in body || set.share_taste === 0) applyTaste(body, set, c.me, now);
 
   const statements = [];
   if ('handle' in body) {

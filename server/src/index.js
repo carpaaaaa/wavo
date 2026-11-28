@@ -25,6 +25,7 @@ import * as google from './google.js';
 import * as pages from './pages.js';
 import { useMediaBase } from './users.js';
 import * as support from './support.js';
+import * as taste from './taste.js';
 
 export { JamRoom } from './room.js';
 
@@ -175,6 +176,7 @@ async function routeAuthed(c, parts, method) {
   if (a === 'friends') {
     if (n === 2) return only(method, 'GET', () => friends.listFriends(c));
     if (n === 3 && b === 'activity') return only(method, 'GET', () => presence.friendsActivity(c));
+    if (n === 3 && b === 'taste') return only(method, 'GET', () => taste.friendsTaste(c));
     if (n === 3 && b === 'requests') return only(method, 'POST', () => friends.requestFriend(c));
     if (n === 4 && b === 'requests') return only(method, 'DELETE', () => friends.withdrawRequest(c, x));
     if (n === 5 && b === 'requests' && y === 'accept') return only(method, 'POST', () => friends.acceptRequest(c, x));
