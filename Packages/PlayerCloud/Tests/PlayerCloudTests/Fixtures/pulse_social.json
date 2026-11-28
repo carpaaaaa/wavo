@@ -1,0 +1,104 @@
+{
+  "notifications": {
+    "items": [
+      {
+        "id": "b2262bd5-6343-4356-8f60-d1a5d5010803",
+        "kind": "song_reaction",
+        "from": {
+          "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+          "handle": "ben",
+          "display_name": "Ben",
+          "avatar": null,
+          "accent": null
+        },
+        "data": {
+          "track_key": "isrc:TEST00000002",
+          "title": "Brano 2",
+          "artist": "Artista di prova",
+          "count": 2,
+          "emojis": {
+            "fire": 1,
+            "love": 1
+          }
+        },
+        "created_at": 1795875001584,
+        "read": false
+      },
+      {
+        "id": "72cecd35-d72f-45d8-82c8-6ec29513190b",
+        "kind": "friend_accepted",
+        "from": {
+          "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+          "handle": "ben",
+          "display_name": "Ben",
+          "avatar": null,
+          "accent": null
+        },
+        "data": {},
+        "created_at": 1795875001554,
+        "read": false
+      },
+      {
+        "id": "0b913dc7-1c51-4f90-b34c-8ce54c6052e8",
+        "kind": "follow",
+        "from": {
+          "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+          "handle": "ben",
+          "display_name": "Ben",
+          "avatar": null,
+          "accent": null
+        },
+        "data": {
+          "count": 2,
+          "since": 1795769010000
+        },
+        "created_at": 1795769020000,
+        "read": false
+      }
+    ],
+    "next_cursor": null,
+    "unread": 3
+  },
+  "activity": {
+    "items": [
+      {
+        "user": {
+          "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+          "handle": "ben",
+          "display_name": "Ben",
+          "avatar": null,
+          "accent": null
+        },
+        "track": {
+          "key": "isrc:TEST00000001",
+          "title": "Brano 1",
+          "artists": [
+            {
+              "name": "Artista di prova"
+            }
+          ],
+          "album": {
+            "title": "Album di prova"
+          },
+          "duration_ms": 180000
+        },
+        "playing": true,
+        "position_ms": 42000,
+        "context": null,
+        "updated_at": 1795875001575,
+        "my_reaction": "fire",
+        "can_react": true
+      }
+    ]
+  },
+  "reactions": {
+    "track_key": "isrc:TEST00000002",
+    "counts": {
+      "fire": 1,
+      "love": 1
+    },
+    "total": 2
+  },
+  "pulse_seconds": 120,
+  "presence_seconds": 30
+}

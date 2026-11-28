@@ -1,0 +1,38 @@
+{
+  "user": {
+    "id": "b878af72-618b-4823-8d0e-5d8806abd557",
+    "handle": "cara",
+    "display_name": "Cara",
+    "bio": "",
+    "pronouns": "",
+    "location": "",
+    "accent": null,
+    "banner_color": null,
+    "avatar": null,
+    "banner": null,
+    "background": null,
+    "theme": null,
+    "card": null,
+    "name_effect": "none",
+    "avatar_ring": null,
+    "status": null,
+    "showcase": [],
+    "anthem": null,
+    "anthems": [],
+    "links": [],
+    "badges": [],
+    "featured_badges": [],
+    "created_at": 1795875001544,
+    "views": 1,
+    "discord": null,
+    "relation": "none",
+    "request_id": null,
+    "followers": 1,
+    "following": 1,
+    "follow": {
+      "following": true,
+      "follows_you": true,
+      "can_follow": true
+    }
+  }
+}

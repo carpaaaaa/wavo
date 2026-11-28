@@ -12,12 +12,17 @@ public struct PrivacyPatch: Encodable, Sendable, Equatable {
     public var leaderboard: Bool?
     public var showViews: Bool?
     public var showDiscord: Bool?
+    public var followPolicy: FollowPolicy?
+    public var showFollowCounts: Bool?
+    public var songReactions: ReactionPolicy?
 
     public init(shareListening: ShareListening? = nil, privateUntil: Field<Date> = .unchanged, friendRequests: FriendRequestPolicy? = nil,
-                discoverable: Bool? = nil, showPlaylists: Bool? = nil, leaderboard: Bool? = nil, showViews: Bool? = nil, showDiscord: Bool? = nil) {
+                discoverable: Bool? = nil, showPlaylists: Bool? = nil, leaderboard: Bool? = nil, showViews: Bool? = nil, showDiscord: Bool? = nil,
+                followPolicy: FollowPolicy? = nil, showFollowCounts: Bool? = nil, songReactions: ReactionPolicy? = nil) {
         self.shareListening = shareListening; self.privateUntil = privateUntil; self.friendRequests = friendRequests
         self.discoverable = discoverable; self.showPlaylists = showPlaylists; self.leaderboard = leaderboard
         self.showViews = showViews; self.showDiscord = showDiscord
+        self.followPolicy = followPolicy; self.showFollowCounts = showFollowCounts; self.songReactions = songReactions
     }
 
     enum CodingKeys: String, CodingKey {
@@ -28,6 +33,9 @@ public struct PrivacyPatch: Encodable, Sendable, Equatable {
         case showPlaylists = "show_playlists"
         case showViews = "show_views"
         case showDiscord = "show_discord"
+        case followPolicy = "follow_policy"
+        case showFollowCounts = "show_follow_counts"
+        case songReactions = "song_reactions"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -44,6 +52,9 @@ public struct PrivacyPatch: Encodable, Sendable, Equatable {
         try c.encodeIfPresent(leaderboard, forKey: .leaderboard)
         try c.encodeIfPresent(showViews, forKey: .showViews)
         try c.encodeIfPresent(showDiscord, forKey: .showDiscord)
+        try c.encodeIfPresent(followPolicy, forKey: .followPolicy)
+        try c.encodeIfPresent(showFollowCounts, forKey: .showFollowCounts)
+        try c.encodeIfPresent(songReactions, forKey: .songReactions)
     }
 }
 

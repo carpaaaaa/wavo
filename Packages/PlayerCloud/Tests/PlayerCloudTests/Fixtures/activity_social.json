@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "user": {
+        "id": "3aec751e-4da0-48b3-ae43-b5a31f16ddae",
+        "handle": "ben",
+        "display_name": "Ben",
+        "avatar": null,
+        "accent": null
+      },
+      "track": {
+        "key": "isrc:TEST00000001",
+        "title": "Brano 1",
+        "artists": [
+          {
+            "name": "Artista di prova"
+          }
+        ],
+        "album": {
+          "title": "Album di prova"
+        },
+        "duration_ms": 180000
+      },
+      "playing": true,
+      "position_ms": 42000,
+      "context": null,
+      "updated_at": 1795875001575,
+      "my_reaction": "fire",
+      "can_react": true
+    }
+  ]
+}

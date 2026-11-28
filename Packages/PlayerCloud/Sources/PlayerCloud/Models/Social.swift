@@ -123,6 +123,10 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
     public var positionMs: Int
     public var context: PresenceContext?
     public var updatedAt: ServerTime
+    /// La mia reazione a questo brano, se ne ho data una (sparisce dopo 24 ore).
+    public var myReaction: SongReaction?
+    /// Falso quando la persona ha spento le reazioni.
+    public var canReact: Bool
 
     public var id: String { user.id }
 
@@ -130,6 +134,8 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
         case user, track, playing, context
         case positionMs = "position_ms"
         case updatedAt = "updated_at"
+        case myReaction = "my_reaction"
+        case canReact = "can_react"
     }
 
     public init(from decoder: Decoder) throws {
@@ -140,6 +146,8 @@ public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
         positionMs = try c.decodeIfPresent(Int.self, forKey: .positionMs) ?? 0
         context = try? c.decodeIfPresent(PresenceContext.self, forKey: .context)
         updatedAt = try c.decode(ServerTime.self, forKey: .updatedAt)
+        myReaction = try c.decodeIfPresent(SongReaction.self, forKey: .myReaction)
+        canReact = try c.decodeIfPresent(Bool.self, forKey: .canReact) ?? true
     }
 
     /// Dove dovrebbe essere arrivato adesso, se sta suonando: la posizione mandata più il tempo passato da allora.

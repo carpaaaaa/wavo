@@ -9,6 +9,10 @@ public struct NotificationKind: OpenValue {
     public static let jamInvite = NotificationKind(rawValue: "jam_invite")
     public static let playlistInvite = NotificationKind(rawValue: "playlist_invite")
     public static let badge = NotificationKind(rawValue: "badge")
+    /// Una o più persone hanno cominciato a seguirmi (una notifica sola finché non si legge).
+    public static let follow = NotificationKind(rawValue: "follow")
+    /// Una o più persone hanno reagito al brano che ascoltavo (una per brano).
+    public static let songReaction = NotificationKind(rawValue: "song_reaction")
 }
 
 /// I dettagli di una notifica, letti col loro tipo.
@@ -18,6 +22,10 @@ public enum NotificationPayload: Sendable, Hashable {
     case jamInvite(code: String)
     case playlistInvite(playlistID: String, name: String)
     case badge(id: BadgeID, season: String?, rank: Int?, tier: Int?)
+    /// `count` persone seguono da quando è nata la notifica; l'ultima è `from`.
+    case follow(count: Int)
+    /// `count` persone hanno reagito a un brano, con questi segni; l'ultima è `from`.
+    case songReaction(trackKey: String, title: String, artist: String, count: Int, reactions: [SongReaction: Int])
     /// Un tipo che questo client non conosce, o dati che non hanno la forma attesa: restano in `data`.
     case unknown
 }
@@ -62,6 +70,16 @@ public struct AppNotification: Codable, Hashable, Sendable, Identifiable {
         case .badge:
             guard let id = data["badge_id"]?.stringValue else { return .unknown }
             return .badge(id: BadgeID(rawValue: id), season: data["season"]?.stringValue, rank: data["rank"]?.intValue, tier: data["tier"]?.intValue)
+        case .follow:
+            return .follow(count: max(1, data["count"]?.intValue ?? 1))
+        case .songReaction:
+            guard let key = data["track_key"]?.stringValue else { return .unknown }
+            var tally: [SongReaction: Int] = [:]
+            for (name, value) in data["emojis"]?.objectValue ?? [:] {
+                if let n = value.intValue, n > 0 { tally[SongReaction(rawValue: name)] = n }
+            }
+            return .songReaction(trackKey: key, title: data["title"]?.stringValue ?? "", artist: data["artist"]?.stringValue ?? "",
+                                 count: max(1, data["count"]?.intValue ?? 1), reactions: tally)
         default:
             return .unknown
         }
