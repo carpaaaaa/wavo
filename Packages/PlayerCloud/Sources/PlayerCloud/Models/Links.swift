@@ -147,13 +147,11 @@ public enum LinkInfo {
             if first.hasPrefix("@"), isName(String(first.dropFirst())) {
                 handle = first
             } else if host == "youtu.be" || first == "watch" {
-                text = "YouTube video"
+                // un video resta «YouTube»: cosa sia lo dice il titolo, nel cartellino dell'anteprima
                 preview = host == "youtu.be" ? parts.first.map(isYouTubeID) ?? false : isYouTubeID(query(url, "v"))
             } else if ["shorts", "live", "embed", "v"].contains(first) {
-                text = first == "live" ? "YouTube live" : first == "shorts" ? "YouTube short" : "YouTube video"
                 preview = parts.count > 1 && isYouTubeID(parts[1])
             } else if first == "playlist" {
-                text = "YouTube playlist"
                 preview = isYouTubeList(query(url, "list"))
             } else if ["c", "user"].contains(first), parts.count > 1, isName(parts[1]) {
                 handle = "@" + parts[1]
@@ -164,9 +162,8 @@ public enum LinkInfo {
             var rest = parts
             if let first = rest.first, first.lowercased().hasPrefix("intl-") { rest.removeFirst() }
             if rest.count >= 2 {
-                let names = ["track": "track", "album": "album", "playlist": "playlist", "artist": "artist", "episode": "episode", "show": "podcast", "user": "profile"]
-                if let name = names[rest[0]] { text = "Spotify " + name }
-                preview = host == "open.spotify.com" && names[rest[0]] != nil && rest[0] != "user" && isSpotifyID(rest[1])
+                let tipi: Set<String> = ["track", "album", "playlist", "artist", "episode", "show"]
+                preview = host == "open.spotify.com" && tipi.contains(rest[0]) && isSpotifyID(rest[1])
             }
         case .soundcloud:
             let valid = !parts.isEmpty && parts.count <= 3 && parts.allSatisfy(isName)

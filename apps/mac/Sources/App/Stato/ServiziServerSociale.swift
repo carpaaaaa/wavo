@@ -125,6 +125,12 @@ final class ServerSociale: ServizioSociale {
         return try await mio()
     }
 
+    func anteprimaLegame(handle: String, url: URL) async -> AnteprimaLegame? {
+        // un errore (non è nel profilo, troppe richieste, rete giù) vale come «nessuna anteprima»: la pillola resta com'è
+        guard let anteprima = try? await client.linkPreview(handle: handle, url: url.absoluteString) else { return nil }
+        return AnteprimaLegame(anteprima)
+    }
+
     private func mio() async throws -> Profilo {
         let client = self.client
         let me = try await alServer { try await client.me() }
@@ -197,9 +203,10 @@ final class ServerSociale: ServizioSociale {
         profilo.schedaSfocatura = u.card?.blur ?? 0
         profilo.effettoNome = Converti.effetto(u.nameEffect)
         profilo.carattereNome = u.theme?.font.flatMap(Profilo.CarattereNome.init(rawValue:)) ?? .jakarta
-        // l'anello con l'alone di prima diventa una linea semplice
-        if let anello = u.avatarRing, anello.style != .none {
-            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double)
+        // l'anello con l'alone di prima diventa una linea semplice; senza linea (stile none) può restare la decorazione
+        if let anello = u.avatarRing, anello.style != .none || anello.decoration != nil {
+            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double,
+                                            linea: anello.style != .none, decorazione: anello.decoration?.rawValue)
         }
         profilo.inni = Array(u.anthems.prefix(3))
         profilo.luogo = u.location
@@ -243,7 +250,10 @@ final class ServerSociale: ServizioSociale {
                                 font: modifica.carattereNome == .jakarta ? nil : modifica.carattereNome.rawValue))
         patch.card = .set(ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded()))))
         patch.nameEffect = Converti.effetto(modifica.effettoNome)
-        patch.avatarRing = modifica.anello.map { .set(AvatarRing(color: Converti.hex($0.colore), style: $0.doppio ? .double : .solid)) } ?? .clear
+        patch.avatarRing = modifica.anello.map {
+            .set(AvatarRing(color: Converti.hex($0.colore), style: !$0.linea ? .none : $0.doppio ? .double : .solid,
+                            decoration: $0.decorazione.map(AvatarDecoration.init(rawValue:))))
+        } ?? .clear
         // le canzoni vanno tutte insieme: l'elenco sostituisce quello di prima, vuoto le toglie
         patch.anthems = Array(modifica.inni.prefix(3))
         patch.showcase = modifica.vetrina.prefix(6).map(Converti.vetrina)

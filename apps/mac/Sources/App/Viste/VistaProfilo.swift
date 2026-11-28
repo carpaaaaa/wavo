@@ -96,12 +96,19 @@ struct Profilo: Hashable {
     enum EffettoNome: String, CaseIterable, Hashable { case nessuno, tinta, sfumato, onda, luccichio, macchina, rilievo }
     enum CarattereNome: String, CaseIterable, Hashable { case jakarta, grotesk, serif, wide }
 
-    /// L'anello attorno alla foto: una linea, oppure due. Il colore lo dà la prima tinta del profilo.
+    /// L'anello attorno alla foto: una linea, oppure due, e la decorazione scelta (si disegna nello stesso colore).
+    /// Il colore di partenza lo dà la prima tinta del profilo.
     struct Anello: Hashable {
         var colore: UInt32
         var doppio = false
+        /// Falso: niente linea, solo la decorazione.
+        var linea = true
+        /// La decorazione scelta (l'id di `AvatarDecoration`, vedi DecorazioniFoto.swift), o nulla.
+        var decorazione: String?
 
-        init(colore: UInt32, doppio: Bool = false) { self.colore = colore; self.doppio = doppio }
+        init(colore: UInt32, doppio: Bool = false, linea: Bool = true, decorazione: String? = nil) {
+            self.colore = colore; self.doppio = doppio; self.linea = linea; self.decorazione = decorazione
+        }
         /// Il nome di quando l'anello poteva avere l'alone: l'alone non c'è più, resta l'anello semplice.
         init(colore: UInt32, alone: Bool) { self.init(colore: colore) }
         var alone: Bool { false }
@@ -148,17 +155,6 @@ struct Profilo: Hashable {
     var inComune: [Persona] = []
 
     var tinta: UInt32 { tinteScheda[0] }
-}
-
-extension Profilo.Legame {
-    /// I tipi di legame: nome da mostrare e segno. Segni semplici, nessun marchio.
-    static let tipi: [(id: String, nome: String, icona: String)] = [
-        ("sito", "Website", "globe"), ("social", "Social", "at"), ("video", "Video", "play.rectangle"),
-        ("musica", "Music", "music.note"), ("codice", "Code", "chevron.left.forwardslash.chevron.right"), ("altro", "Other", "link"),
-    ]
-
-    var icona: String { Self.tipi.first { $0.id == tipo }?.icona ?? "link" }
-    var nome: String { etichetta ?? url.host() ?? url.absoluteString }
 }
 
 /// Il mio profilo: la scheda, la stagione in corso, la vetrina e le playlist pubbliche.
@@ -379,12 +375,13 @@ struct SchedaProfilo<Azioni: View>: View {
     var larghezza: CGFloat = 330
     /// Cosa fare premendo un badge; nullo nell'anteprima del foglio, dove i badge non aprono niente.
     var apriBadge: ((Badge) -> Void)? = nil
+    /// Falso nell'anteprima del foglio: i link non sono ancora salvati, quindi niente anteprime ricche.
+    var legamiVivi = true
     @ViewBuilder var azioni: Azioni
 
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var schema
     @Environment(\.effettiSpenti) private var spenti
-    @State private var nomeCopiato = false
     private let raggio: CGFloat = 22
 
     var body: some View {
@@ -394,6 +391,8 @@ struct SchedaProfilo<Azioni: View>: View {
             VStack(spacing: 12) {
                 FotoProfilo(profilo: profilo, tinta: tinta, lato: 88)
                     .padding(.top, -44)
+                    // una decorazione sporge sotto la foto: il nome scende di poco
+                    .padding(.bottom, profilo.anello?.decorazione == nil ? 0 : 8)
                 VStack(spacing: 4) {
                     NomeProfilo(testo: profilo.nome, effetto: profilo.effettoNome, carattere: profilo.carattereNome, tinta: tinta)
                         .frame(maxWidth: larghezza - 40)
@@ -409,7 +408,7 @@ struct SchedaProfilo<Azioni: View>: View {
                         .multilineTextAlignment(.center).frame(maxWidth: 250)
                 }
                 if !profilo.inni.isEmpty { canzoni }
-                if !profilo.legami.isEmpty || profilo.discord != nil { legami }
+                if !profilo.legami.isEmpty || profilo.discord != nil { LegamiScheda(profilo: profilo, larghezza: larghezza - 36, vivi: legamiVivi) }
                 azioni
                     .padding(.top, 2)
             }
@@ -516,53 +515,11 @@ struct SchedaProfilo<Azioni: View>: View {
         .frame(height: 44)
         .help("Profile song")
     }
-
-    /// I legami: segni nudi, senza cerchi.
-    private var legami: some View {
-        HStack(spacing: 4) {
-            ForEach(profilo.legami.prefix(6)) { legame in
-                SegnoLegame(icona: legame.icona, etichetta: legame.nome) { NSWorkspace.shared.open(legame.url) }
-            }
-            if let discord = profilo.discord {
-                SegnoLegame(icona: nomeCopiato ? "checkmark" : "bubble.left", etichetta: "Discord: \(discord). Click to copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(discord, forType: .string)
-                    nomeCopiato = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.6))
-                        nomeCopiato = false
-                    }
-                }
-            }
-        }
-    }
 }
 
 extension SchedaProfilo where Azioni == EmptyView {
-    init(profilo: Profilo, larghezza: CGFloat = 330) {
-        self.init(profilo: profilo, larghezza: larghezza) { EmptyView() }
-    }
-}
-
-/// Un legame sulla scheda: solo il segno, che si scurisce passandoci sopra.
-private struct SegnoLegame: View {
-    let icona: String
-    let etichetta: String
-    let azione: () -> Void
-    @State private var sopra = false
-
-    var body: some View {
-        Button(action: azione) {
-            Icona(icona, misura: 14)
-                .foregroundStyle(sopra ? Tema.inchiostro : Tema.inchiostro2)
-                .frame(width: 30, height: 26)
-                .contentShape(.rect)
-        }
-        .buttonStyle(Premuto())
-        .onHover { sopra = $0 }
-        .animation(Tema.breve, value: sopra)
-        .accessibilityLabel(etichetta)
-        .help(etichetta)
+    init(profilo: Profilo, larghezza: CGFloat = 330, legamiVivi: Bool = true) {
+        self.init(profilo: profilo, larghezza: larghezza, legamiVivi: legamiVivi) { EmptyView() }
     }
 }
 
