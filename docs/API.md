@@ -148,7 +148,14 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
   accepted for older profiles; current clients show it as `none`
 - `avatar_ring`: `{ color: "#RRGGBB", style }` with style `none`, `solid` or `double`. `glow` is still accepted for
   older profiles; current clients show it as `solid`
-- `status`: `{ emoji?, text (0 to 60), expires_at? }`. An expired status is not shown
+- `status`: `{ emoji?, text (0 to 60), expires_at? }`. `emoji` must be one emoji (a flag, a keycap or a sequence
+  count; letters and digits do not). `expires_at` is a time in the future chosen by the client (an hour, the end of
+  the day, a week, or none); one that is already past clears the status. An expired status is not shown anywhere, and
+  nothing is deleted when it expires. A status is public: anyone who can open the profile sees it.
+- `note`: `{ text }` (1 to 60 characters, one line), or `null` (or an empty text) to remove it. A quick note, like
+  the notes on Instagram. It lasts 24 hours from the moment it is written: the server stamps `expires_at` (now plus
+  24 hours) and `created_at`, and ignores any `expires_at` the client sends. Writing it again starts 24 new hours.
+  It only reaches friends (see "Quick note and status in lists"); the profile owner sees it too
 - `showcase`: up to 6 pinned things, each an object with `kind` (`track`, `album`, `artist` or `playlist`) and at
   most 2 KB
 - `anthem`: a track snapshot, the profile song
@@ -192,6 +199,26 @@ Views
 - The public profile has `views` (null when `show_views` is false). The owner always sees `views` in the user and
   `views_today` in `counts`. The server does not record who viewed whom.
 
+The live profile (friends only)
+
+`GET /v1/users/:handle` carries three extra fields, all `null` unless the viewer is a friend of the owner (they are
+`null` on the viewer's own profile too: the app already knows its own player and room):
+
+- `note`: the quick note, `{ text, expires_at, created_at }`. Friends and the owner only.
+- `now_playing`: what the person listens to, `{ track, playing, position_ms, context, updated_at }`, the same data as
+  an entry of `GET /v1/friends/activity` without the user. The position was `position_ms` at the server time
+  `updated_at`; a client computes where it is now (position plus the time since, while `playing`, never past
+  `duration_ms`) without asking again. `playing` is false when paused or when the last update is older than the
+  presence interval plus a minute ("last played"). Nothing older than 7 days.
+- `jam`: `{ code }` of the room the person hosts right now and in which someone is present, or null (a room left empty
+  closes by itself within 5 minutes and is not offered, and a room is offered only once its host has joined it).
+  Anyone with the code can join a room (see Listening together), so the code is shown to friends only, and only
+  while the person shares listening.
+
+Privacy: with `share_listening` off, or during a private session, `now_playing` and `jam` are both `null`: a person
+who hides does not leak the code of their room either. Blocked pairs get `404` as always. The three fields cost one
+database round trip for a friend's profile (the presence row and the room, read together) and none for anyone else.
+
 Other rules
 
 - `GET /v1/users/:handle` answers `404` for unknown handles, accounts not yet verified and blocked pairs.
@@ -222,6 +249,16 @@ Friendship is mutual: one asks, the other accepts.
   follows, and hides both ways: profile, search, playlists, friend requests, leaderboards and rooms answer as if
   the other did not exist. Removing the block does not bring the friendship back.
 - Limits: 1,000 friends, 200 pending requests sent, 1,000 blocks.
+
+Quick note and status in lists
+
+- Every `friend` in `GET /v1/friends` and every `activity entry` in `GET /v1/friends/activity` carries `status` and
+  `note` (null when the person has none, or when it has expired). Both are friends-only there: these lists only hold
+  friends. The status is the same one the public profile shows.
+- A status or note is hidden by the server from the moment it expires, so a list read after that never carries it.
+  A client that keeps a list in memory should also hide it by itself when `expires_at` has passed.
+- Nobody who is not a friend sees a note: not on the profile, not in search, not in playlists, rooms or
+  leaderboards, which only carry the compact user.
 
 ## Listening activity
 
@@ -531,6 +568,7 @@ Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badg
   "name_effect": "glow",
   "avatar_ring": { "color": "#FF8800", "style": "solid" },
   "status": { "emoji": "🎧", "text": "headphones on", "expires_at": null },
+  "note": { "text": "slow records only today", "expires_at": 1795855410369, "created_at": 1795769010369 },
   "showcase": [{ "kind": "album", "key": "h:album1", "title": "An album" }],
   "anthem": { "key": "isrc:TEST00000001", "title": "A track", "duration_ms": 180000 },
   "links": [{ "kind": "website", "url": "https://example.com/ada", "label": "Site" }],
@@ -582,19 +620,26 @@ Discord without a verified email.
   "views": 1,
   "discord": null,
   "relation": "friend",
-  "request_id": null
+  "request_id": null,
+  "now_playing": { "track": { "key": "isrc:TEST00000002", "title": "Another track", "duration_ms": 180000 },
+                   "playing": true, "position_ms": 42000, "context": null, "updated_at": 1795769010448 },
+  "jam": { "code": "K7RM2X" }
 }
 ```
 
 `relation` is `self`, `friend`, `request_sent`, `request_received` or `none`. `request_id` is set for the two
 request relations. `views` is null when hidden, `discord` is null unless `show_discord` is on. The public view has
-no `email`, `language`, `privacy`, `has_password` or `needs_handle_review`.
+no `email`, `language`, `privacy`, `has_password` or `needs_handle_review`. `note` (it sits with `status` in the
+common part), `now_playing` and `jam` are null unless `relation` is `friend` (`note` is also shown when it is
+`self`); see "The live profile".
 
-`friend` (in `friends`): a compact user plus `since`
+`friend` (in `friends`): a compact user plus `since`, `status` and `note`
 
 ```json
 { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null,
-  "accent": "#FF8800", "since": 1795769010425 }
+  "accent": "#FF8800", "since": 1795769010425,
+  "status": { "emoji": "🎧", "text": "headphones on", "expires_at": null },
+  "note": { "text": "slow records only today", "expires_at": 1795855410369, "created_at": 1795769010369 } }
 ```
 
 Friend request (in `incoming` and `outgoing`; `user` is the other person)
@@ -651,7 +696,9 @@ Friend request (in `incoming` and `outgoing`; `user` is the other person)
   "playing": true,
   "position_ms": 42000,
   "context": { "kind": "playlist", "id": "d49e2ae7-05d2-49c0-80c1-7bbbeee0b7e2", "name": "Morning" },
-  "updated_at": 1795769010448
+  "updated_at": 1795769010448,
+  "status": { "emoji": "🎧", "text": "headphones on", "expires_at": null },
+  "note": null
 }
 ```
 

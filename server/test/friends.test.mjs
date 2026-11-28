@@ -54,7 +54,7 @@ test('uno chiede, l’altro accetta: amici nei due versi', async () => {
   for (const [who, other] of [[anna, 'bruno'], [bruno, 'anna']]) {
     const list = await friendsOf(who);
     assert.deepEqual(list.friends.map((f) => f.handle), [other]);
-    assert.deepEqual(Object.keys(list.friends[0]).sort(), ['accent', 'avatar', 'display_name', 'handle', 'id', 'since']);
+    assert.deepEqual(Object.keys(list.friends[0]).sort(), ['accent', 'avatar', 'display_name', 'handle', 'id', 'note', 'since', 'status']);
     assert.deepEqual(list.incoming, []);
     assert.deepEqual(list.outgoing, []);
   }

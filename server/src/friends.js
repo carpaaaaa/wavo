@@ -5,18 +5,20 @@ import { fail, json, noContent, notFound, readJson, checkUuid } from './http.js'
 import { normalizeHandle, HANDLE_RE } from './handles.js';
 import { compactUser, compactFrom, U_COLUMNS, blockedBetween, areFriends } from './users.js';
 import { notify, unnotify } from './notifications.js';
+import { LIVE_COLUMNS, liveOf } from './live.js';
 
 export const MAX_FRIENDS = 1000;
 const MAX_PENDING = 200;
 const MAX_BLOCKS = 1000;
 
-const friendJson = (row) => ({ ...compactFrom(row), since: row.created_at });
+// L'elenco degli amici porta anche lo stato scritto e la nota veloce di ognuno (src/live.js).
+const friendJson = (row, now) => ({ ...compactFrom(row), since: row.created_at, ...liveOf(row, now) });
 const requestJson = (row) => ({ id: row.id, user: compactFrom(row), created_at: row.created_at });
 
 export async function listFriends(c) {
   const [friends, incoming, outgoing] = await c.db.batch([
     c.db
-      .prepare(`SELECT f.created_at, ${U_COLUMNS} FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ?1 ORDER BY u.name_key, u.handle`)
+      .prepare(`SELECT f.created_at, ${U_COLUMNS}, ${LIVE_COLUMNS} FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ?1 ORDER BY u.name_key, u.handle`)
       .bind(c.me.id),
     c.db
       .prepare(`SELECT r.id, r.created_at, ${U_COLUMNS} FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ?1 ORDER BY r.created_at DESC`)
@@ -26,7 +28,7 @@ export async function listFriends(c) {
       .bind(c.me.id),
   ]);
   return json({
-    friends: friends.results.map(friendJson),
+    friends: friends.results.map((row) => friendJson(row, c.now)),
     incoming: incoming.results.map(requestJson),
     outgoing: outgoing.results.map(requestJson),
   });

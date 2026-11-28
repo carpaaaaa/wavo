@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_ring     TEXT,                          -- JSON { color, style }
   anthem          TEXT,                          -- istantanea del brano scelto come canzone del profilo, JSON
   status          TEXT,                          -- JSON { emoji, text, expires_at }
+  note            TEXT,                          -- JSON { text, expires_at, created_at }: la nota veloce, dura 24 ore e la vedono solo gli amici
   showcase        TEXT NOT NULL DEFAULT '[]',    -- JSON, fino a 6 cose in vetrina
   links           TEXT NOT NULL DEFAULT '[]',    -- JSON, fino a 6 { kind, url, label? }
   share_listening TEXT NOT NULL DEFAULT 'friends' CHECK (share_listening IN ('friends', 'off')),
