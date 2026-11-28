@@ -229,6 +229,7 @@ struct PaginaProfilo<Azioni: View>: View {
         }
         .scrollIndicators(.never)
         .environment(\.effettiSpenti, fermo || ridotti)
+        .elenchiRete(profilo: profilo)
         .sheet(item: $badgeAperto, onDismiss: {
             // «Customize your badges»: il foglio del profilo si apre solo quando questa finestra è chiusa del tutto
             guard poiPersonalizza else { return }

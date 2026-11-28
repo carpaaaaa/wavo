@@ -18,12 +18,48 @@ extension Date {
 
 // MARK: - Sulla scheda del profilo
 
+/// Chi apre la lista di chi segue o è seguito: la pagina del profilo (`elenchiRete`), non la scheda. La scheda può avere
+/// il tema opposto a quello dell'app, e una finestra aperta da lei lo erediterebbe. Nell'anteprima del foglio del profilo
+/// non c'è nessuno e i numeri non aprono niente.
+private struct ApriElencoReteChiave: EnvironmentKey {
+    nonisolated(unsafe) static let defaultValue: (ElencoRete) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var apriElencoRete: (ElencoRete) -> Void {
+        get { self[ApriElencoReteChiave.self] }
+        set { self[ApriElencoReteChiave.self] = newValue }
+    }
+}
+
+private struct ElenchiRete: ViewModifier {
+    let profilo: Profilo
+
+    @Environment(AppModel.self) private var app
+    @State private var elenco: ElencoRete?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.apriElencoRete) { elenco = $0 }
+            .sheet(item: $elenco) { elenco in
+                FoglioSeguaci(handle: profilo.handle, nome: profilo.nome, elenco: elenco, mio: profilo.amicizia == .io)
+                    .environment(app)
+                    .environment(app.aspetto)
+            }
+    }
+}
+
+extension View {
+    /// Fa aprire le liste di chi segue e di chi è seguito alla pagina di questo profilo.
+    func elenchiRete(profilo: Profilo) -> some View { modifier(ElenchiRete(profilo: profilo)) }
+}
+
 /// «318 followers · 64 following» sotto il nome: ogni numero apre la sua lista. Niente se la persona li nasconde.
 struct RigaSeguaci: View {
     let profilo: Profilo
 
     @Environment(AppModel.self) private var app
-    @State private var elenco: ElencoRete?
+    @Environment(\.apriElencoRete) private var apri
 
     var body: some View {
         let rete = app.servizi.rete
@@ -32,16 +68,11 @@ struct RigaSeguaci: View {
                 if let seguaci = numeri.seguaci { voce(seguaci, seguaci == 1 ? "follower" : "followers", .seguaci) }
                 if let seguiti = numeri.seguiti { voce(seguiti, "following", .seguiti) }
             }
-            .sheet(item: $elenco) { elenco in
-                FoglioSeguaci(handle: profilo.handle, nome: profilo.nome, elenco: elenco, mio: profilo.amicizia == .io)
-                    .environment(app)
-                    .environment(app.aspetto)
-            }
         }
     }
 
     private func voce(_ numero: Int, _ etichetta: String, _ quale: ElencoRete) -> some View {
-        Button { elenco = quale } label: {
+        Button { apri(quale) } label: {
             HStack(spacing: 4) {
                 Text(VistaRaccolta.numero(numero) ?? "0").carattere(13, .grassetto).monospacedDigit().foregroundStyle(Tema.inchiostro)
                 Text(etichetta).carattere(12.5).foregroundStyle(Tema.inchiostro2)

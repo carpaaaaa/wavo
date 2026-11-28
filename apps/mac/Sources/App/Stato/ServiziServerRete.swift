@@ -190,6 +190,8 @@ final class ServerRete: ServizioRete {
     }
 
     func impostazioni() async throws -> ImpostazioniRete {
+        // già lette col profilo (`ricorda(me:)`) o con le scelte di riservatezza: nessuna richiesta in più
+        if let impostazioniLette { return impostazioniLette }
         let client = self.client
         let me = try await alServer { try await client.me() }
         ricorda(me: me)

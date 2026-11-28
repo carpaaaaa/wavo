@@ -81,7 +81,7 @@ final class ProvaRete: ServizioRete {
             var conAmicizia = persona
             conAmicizia.amicizia = mondo.amicizia(persona.handle)
             return PersonaRete(persona: conAmicizia, dal: Date(timeIntervalSinceNow: -Double(passo * 29 + 7) * 3600 * 2),
-                               seguo: seguiti.contains(persona.handle))
+                               seguo: elenco == .seguiti || seguiti.contains(persona.handle))
         }
         let da = Int(dopo ?? "") ?? 0
         let pagina = Array(voci.dropFirst(da).prefix(8))

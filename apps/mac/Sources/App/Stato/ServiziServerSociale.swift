@@ -293,8 +293,10 @@ final class ServerSociale: ServizioSociale {
 
     func riservatezza() async throws -> Riservatezza {
         let client = self.client
-        let user = try await alServer { try await client.me().user }
+        let me = try await alServer { try await client.me() }
+        let user = me.user
         io = user
+        server.rete.ricorda(me: me)
         return Self.riservatezza(user.privacy)
     }
 
