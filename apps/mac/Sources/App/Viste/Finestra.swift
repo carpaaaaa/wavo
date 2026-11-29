@@ -58,10 +58,38 @@ struct Finestra: View {
               .padding(.bottom, Tema.lettoreAltezza + 12)
               .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .bottomTrailing)))
           }
+          // l'importazione che va avanti a foglio chiuso: in basso a sinistra sopra la barra, fuori dalla fila delle playlist
+          if let importo = app.importo {
+              BarraImporto(importo: importo)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(.leading, Tema.binario + 16)
+                  .padding(.bottom, Tema.lettoreAltezza + 12)
+                  .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .bottomLeading)))
+          }
           LettoreBarra(spazio: spazio)
         }
         .background(Tema.fondo)
+        .animation(Tema.molla, value: app.importo?.fase)
+        .animation(Tema.molla, value: app.importo == nil)
         .animation(Tema.molla, value: app.pannello)
+        #if DEBUG
+        // per le catture: `PROVA_BARRA=corsa:0.42|finito|fallito` tiene accesa la barra dell'importazione
+        .onAppear {
+            guard let prova = Prova.valore("PROVA_BARRA"), app.importo == nil else { return }
+            let i = ImportoInCorso()
+            if prova.hasPrefix("corsa") {
+                i.quota = Double(prova.split(separator: ":").last ?? "0.42") ?? 0.42
+                i.voce = "Heroes, David Bowie"
+            } else if prova == "finito" {
+                i.esito = EsitoImportazione(liste: (0..<17).map { .init(id: "\($0)", nome: "Lista \($0)", trovati: 20, incerti: 0, mancanti: 0) },
+                                            avvisi: [], incerti: [.init(id: "x", lista: "Lista 1", cercato: "Clocks", candidati: [])])
+                i.fase = .finito
+            } else {
+                i.fase = .fallito("The server is busy right now. Try again in a moment.")
+            }
+            app.importo = i
+        }
+        #endif
         .onChange(of: app.suono.dissolvenza) { app.aggiornaSuono() }
         .onChange(of: app.suono.albumSenzaPause) { app.aggiornaSuono() }
         .onChange(of: app.suono.volume) { app.aggiornaSuono() }

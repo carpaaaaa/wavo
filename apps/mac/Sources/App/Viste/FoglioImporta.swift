@@ -17,9 +17,7 @@ struct FoglioImporta: View {
     @State private var file: [URL] = []
     @State private var link = ""
     @State private var sopraZona = false
-    @State private var avanzamento = 0.0
     @State private var voceInCorso = ""
-    @State private var esito: EsitoImportazione?
     @State private var rivedi = false
     @State private var avviso: String?
     @State private var lavoro: Task<Void, Never>?
@@ -32,6 +30,22 @@ struct FoglioImporta: View {
     @State private var collegamento: Task<Void, Never>?
     @State private var altriModi = false
 
+    /// L'importazione vera sta nell'app, non qui: chiudere il foglio non la ferma.
+    private var importo: ImportoInCorso? { app.importo }
+    private var avanzamento: Double { importo?.quota ?? 0 }
+    private var esito: EsitoImportazione? {
+        get { importo?.esito }
+        nonmutating set { importo?.esito = newValue }
+    }
+    /// Il passo che si vede: con un'importazione in corso o finita vale lei, anche a foglio appena riaperto.
+    private var passoVisto: Passo {
+        switch importo?.fase {
+        case .corsa?: .corsa
+        case .finito?: .esito
+        default: passo
+        }
+    }
+
     /// Cosa si può portare da ogni servizio.
     private let accettati: [(String, String)] = [
         ("Spotify", "Your data export, a CSV file, or a public playlist link"),
@@ -43,7 +57,7 @@ struct FoglioImporta: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            switch passo {
+            switch passoVisto {
             case .scelta: scelta
             case .lettura: lettura
             case .anteprima: if let anteprima { elenco(anteprima) }
@@ -78,8 +92,14 @@ struct FoglioImporta: View {
                 })
             }
         }
-        // chi chiude il foglio a metà ferma l'importazione
-        .onDisappear { lavoro?.cancel(); collegamento?.cancel() }
+        // chi chiude il foglio ferma la lettura e il collegamento, ma non l'importazione: va avanti, con la barra in basso.
+        // Il resoconto, una volta visto, si toglie.
+        .onDisappear {
+            lavoro?.cancel(); collegamento?.cancel()
+            if let fase = app.importo?.fase, fase != .corsa { app.importo = nil }
+        }
+        .onChange(of: app.importo?.fase) { riportaErrore() }
+        .onAppear { riportaErrore() }
     }
 
     private func titolo(_ testo: String, _ sotto: String) -> some View {
@@ -421,7 +441,7 @@ struct FoglioImporta: View {
 
     private var corsa: some View {
         VStack(alignment: .leading, spacing: 18) {
-            titolo("Importing", "You can keep listening. At the end you'll see how it went, list by list.")
+            titolo("Importing", "You can close this and keep using Wavo. The progress stays at the bottom left, and at the end you'll see how it went, list by list.")
             VStack(alignment: .leading, spacing: 10) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -433,16 +453,18 @@ struct FoglioImporta: View {
                 .accessibilityElement()
                 .accessibilityLabel("Progress")
                 .accessibilityValue("\(Int(avanzamento * 100)) percent")
-                Text(voceInCorso.isEmpty ? " " : voceInCorso).carattere(13).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+                Text(importo?.voce.isEmpty == false ? importo?.voce ?? " " : " ").carattere(13).foregroundStyle(Tema.inchiostro2).lineLimit(1)
             }
             .padding(18)
             .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
-                Pillola(titolo: "Cancel", quieta: true) {
-                    lavoro?.cancel()
+                Pillola(titolo: "Cancel import", quieta: true) {
+                    app.importo?.ferma()
+                    app.importo = nil
                     withAnimation(Tema.molla) { passo = anteprima == nil ? .scelta : .anteprima }
                 }
+                Pillola(titolo: "Hide") { app.foglio = nil }
             }
         }
     }
@@ -567,28 +589,40 @@ struct FoglioImporta: View {
 
     /// Parte l'importazione delle righe scelte. `fermaA` serve solo a provare il foglio a metà strada.
     private func avvia(fermaA: Double? = nil) {
-        guard !scelte.isEmpty else { return }
+        guard !scelte.isEmpty, app.importo == nil else { return }
         avviso = nil
-        avanzamento = 0
-        voceInCorso = ""
         let scelte = scelte
+        let nuovo = ImportoInCorso()
+        app.importo = nuovo
+        let app = app
         withAnimation(Tema.molla) { passo = .corsa }
-        lavoro = Task {
+        nuovo.lavoro = Task { @MainActor in
             do {
                 let fatto = try await app.servizi.impostazioni.importa(scelte: scelte) { quota, voce in
-                    if let fermaA, quota > fermaA { return }
-                    withAnimation(Tema.breve) { avanzamento = quota }
-                    voceInCorso = voce
+                    if let fermaA, quota > fermaA {
+                        // solo nelle prove: a metà strada, e con `PROVA_IMPORTA_BARRA=1` anche a foglio chiuso
+                        if Prova.valore("PROVA_IMPORTA_BARRA") != nil { app.foglio = nil }
+                        return
+                    }
+                    withAnimation(Tema.breve) { nuovo.quota = quota }
+                    nuovo.voce = voce
                 }
                 guard !Task.isCancelled, fermaA == nil else { return }
-                esito = fatto
-                withAnimation(Tema.molla) { passo = .esito }
+                nuovo.esito = fatto
+                withAnimation(Tema.molla) { nuovo.fase = .finito }
             } catch is CancellationError {
             } catch {
-                avviso = error.localizedDescription
-                withAnimation(Tema.molla) { passo = anteprima == nil ? .scelta : .anteprima }
+                nuovo.fase = .fallito(error.localizedDescription)
             }
         }
+    }
+
+    /// Un'importazione fermata da un errore: si torna alla scelta con il motivo scritto, e la barra sparisce.
+    private func riportaErrore() {
+        guard case .fallito(let motivo)? = app.importo?.fase else { return }
+        avviso = motivo
+        app.importo = nil
+        withAnimation(Tema.molla) { passo = anteprima == nil ? .scelta : .anteprima }
     }
 
     private func risolvi(_ incerto: EsitoImportazione.Incerto, con brano: Track?) {

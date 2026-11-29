@@ -80,6 +80,8 @@ final class AppModel {
 
     var profilo: Profilo?
     var foglio: Foglio?
+    /// L'importazione che sta andando (o è appena finita): continua anche a foglio chiuso.
+    var importo: ImportoInCorso?
     var pannello: Pannello?
 
     /// Catalogo, libreria, amici, account, jam, impostazioni: si parte da quelli di prova, `init` mette i veri.
