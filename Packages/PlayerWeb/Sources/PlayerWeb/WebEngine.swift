@@ -477,7 +477,7 @@ public final class WebEngine {
         askedForNext = false
         if state != .playing { state = .loading }
         pendingReport = (WebTransitionReport(kind: .gapless, fadeSeconds: 0), asked, old.lastEndedStamp)
-        old.stop()
+        old.suspendMedia()
         old.setGain(1)
         notifyEnded(oldItem)
         endNotified = false
@@ -508,7 +508,7 @@ public final class WebEngine {
             pendingReport = pending
             finishReport()
         }
-        out.deck.stop()
+        out.deck.suspendMedia()
         out.deck.setGain(1)
         if notify, let item = out.item { onItemEnded?(item) }
         check()

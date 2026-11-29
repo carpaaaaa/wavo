@@ -257,6 +257,7 @@ public final class WebDeck: NSObject {
         update(WebPosition(position: start, duration: 0, rate: 0, hostTime: WebClock.now()))
         state = .loading
 
+        await resumeMediaIfSuspended()
         guard await ensureSite(), token == generation else { return state }
         // prima si dice al nostro mondo che cosa si vuole (aperto o chiuso), poi si dà il comando al lettore
         _ = await ours("return window.__deck ? window.__deck.want(token, playing, loading) : false",
@@ -600,6 +601,23 @@ public final class WebDeck: NSObject {
         nowPlaying = meta
         guard siteReady else { return }
         Task { await pushNowPlaying() }
+    }
+
+    /// Ferma la piastra e ne sospende il media: una pagina ferma con ancora il suo brano dentro resta una sessione «in
+    /// riproduzione» in pausa a 0:00, e il sistema (Centro di Controllo, Charland) segue quella invece di quella che
+    /// suona. Sospesa non conta più. Si riprende da sola al prossimo caricamento (`load`).
+    func suspendMedia() {
+        stop()
+        mediaSuspended = true
+        Task { await webView.setAllMediaPlaybackSuspended(true) }
+    }
+
+    @ObservationIgnored private var mediaSuspended = false
+
+    private func resumeMediaIfSuspended() async {
+        guard mediaSuspended else { return }
+        mediaSuspended = false
+        await webView.setAllMediaPlaybackSuspended(false)
     }
 
     private func pushNowPlaying() async {
