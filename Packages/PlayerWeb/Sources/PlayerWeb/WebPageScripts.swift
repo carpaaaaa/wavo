@@ -67,6 +67,13 @@ enum WebPageScripts {
     } catch (e) { return JSON.stringify({ ok: false, why: String(e) }); }
     """
 
+    /// Titolo, artista e copertina per il sistema (`guard.js`): `meta` nullo li toglie.
+    static let setMetadata = """
+    if (typeof window.__wavoMeta !== 'function') return JSON.stringify({ ok: false });
+    window.__wavoMeta(meta);
+    return JSON.stringify({ ok: true });
+    """
+
     static let play = presence + """
 
     var p = document.getElementById('movie_player');

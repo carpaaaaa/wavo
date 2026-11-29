@@ -1,6 +1,7 @@
 import Foundation
 import PlayerAudio
 import PlayerModels
+import PlayerWeb
 
 /// Quello che il Mac sa di cosa suona: il Centro di Controllo e i tasti multimediali della tastiera.
 /// Il lettore gli racconta brano, posizione e stato; i comandi che arrivano dal sistema tornano al lettore.
@@ -11,6 +12,8 @@ final class RiproduzioneDiSistema {
     private var chiave: String?
     private var copertina: Data?
     private var scarico: Task<Void, Never>?
+    /// L'ultimo che si è scritto nelle pagine del lettore web: si riscrive solo se cambia (brano, copertina arrivata).
+    private var scrittoNelWeb: WebNowPlaying?
 
     init(lettore: Lettore) {
         self.lettore = lettore
@@ -24,21 +27,38 @@ final class RiproduzioneDiSistema {
 
     func racconta(_ brano: Track?, posizione: Double, durata: Double, suona: Bool) {
         // negli scatti e nelle prove in silenzio il Mac di chi lavora non deve vedere niente nel Centro di Controllo
-        if let lettore, lettore.perFinta || lettore.inSilenzio { return }
+        // (ma le pagine del lettore web ricevono lo stesso i dati: restano dentro l'app)
+        let muto = lettore.map { $0.perFinta || $0.inSilenzio } ?? false
         guard let brano else {
-            ponte.clear()
+            if !muto { ponte.clear() }
             chiave = nil
+            scrittoNelWeb = nil
+            lettore?.raccontaAlWeb(nil)
             return
         }
-        ponte.activate()
+        if !muto { ponte.activate() }
         if brano.key != chiave {
             chiave = brano.key
             copertina = nil
             scaricaCopertina(brano)
         }
+        // le pagine del lettore web dicono al sistema il brano di adesso: il sito lo farebbe solo per il primo
+        let perIlWeb = WebNowPlaying(title: brano.title, artist: brano.artistLine, album: brano.album?.title,
+                                     artworkDataURL: copertina.flatMap { $0.isEmpty ? nil : Self.indirizzoData($0) })
+        if perIlWeb != scrittoNelWeb {
+            scrittoNelWeb = perIlWeb
+            lettore?.raccontaAlWeb(perIlWeb)
+        }
+        guard !muto else { return }
         ponte.update(NowPlayingBridge.Info(title: brano.title, artist: brano.artistLine, album: brano.album?.title,
                                            duration: durata > 0 ? durata : brano.duration, position: posizione,
                                            isPlaying: suona, artwork: copertina))
+    }
+
+    /// La copertina come indirizzo `data:`, perché la pagina non la scarichi da un sito suo.
+    private static func indirizzoData(_ dati: Data) -> String {
+        let tipo = dati.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
+        return "data:\(tipo);base64,\(dati.base64EncodedString())"
     }
 
     /// La copertina arriva dopo: la prima volta il sistema mostra il brano senza, poi con.

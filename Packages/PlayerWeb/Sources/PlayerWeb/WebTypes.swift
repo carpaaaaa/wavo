@@ -23,6 +23,28 @@ public struct WebItem: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+/// Quello che il sistema deve leggere di cosa suona (Centro di Controllo, tasti, altre app come Charland): lo scrive
+/// l'app nella pagina a ogni brano, perché il sito lo scrive da sé solo quando il brano parte dalla sua interfaccia, e
+/// Wavo cambia brano dal programma: senza questo restano titolo e copertina del primo.
+public struct WebNowPlaying: Sendable, Equatable {
+    public var title: String
+    public var artist: String
+    public var album: String?
+    /// La copertina già scaricata come indirizzo `data:`: la pagina non va a prenderla da un sito suo.
+    public var artworkDataURL: String?
+
+    public init(title: String, artist: String, album: String? = nil, artworkDataURL: String? = nil) {
+        self.title = title; self.artist = artist; self.album = album; self.artworkDataURL = artworkDataURL
+    }
+
+    /// Nella forma che il mondo della pagina costruisce in un `MediaMetadata`.
+    var script: [String: Any] {
+        var d: [String: Any] = ["title": title, "artist": artist, "album": album ?? ""]
+        if let artworkDataURL { d["artwork"] = [["src": artworkDataURL, "sizes": "512x512"]] }
+        return d
+    }
+}
+
 /// Gli indirizzi del sito, in un posto solo.
 public enum WebSite {
     public static let host = "music.youtube.com"

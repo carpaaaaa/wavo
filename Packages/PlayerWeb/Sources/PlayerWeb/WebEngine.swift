@@ -160,6 +160,12 @@ public final class WebEngine {
         _ = await (first, second)
     }
 
+    /// Cosa il sistema legge di cosa suona, scritto in tutte e due le piastre: quella che suona e quella che si prepara
+    /// possono tutte e due avere una sessione, e ognuna deve dire il brano di adesso, non il suo.
+    public func setNowPlaying(_ meta: WebNowPlaying?) {
+        for deck in decks { deck.setNowPlaying(meta) }
+    }
+
     public func load(_ item: WebItem, autoplay: Bool) async {
         endOutgoing(notify: false)
         standby.stop()

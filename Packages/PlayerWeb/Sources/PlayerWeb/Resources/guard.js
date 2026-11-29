@@ -20,4 +20,26 @@
       });
     } catch (e) {}
   });
+
+  // Titolo, artista e copertina che il sistema legge li scrive solo l'app (`window.__wavoMeta`). Il sito li scrive
+  // quando un brano parte dalla sua interfaccia, ma noi cambiamo brano dal programma: li lascerebbe fermi al primo.
+  // Le sue scritture si ignorano; le nostre passano dal vero setter.
+  try {
+    var session = navigator.mediaSession;
+    var real = session && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(session), 'metadata');
+    if (real && real.set && real.get) {
+      var ours = null;
+      window.__wavoMeta = function (m) {
+        try {
+          ours = m && m.title ? new MediaMetadata({ title: m.title, artist: m.artist || '', album: m.album || '', artwork: m.artwork || [] }) : null;
+          real.set.call(session, ours);
+        } catch (e) {}
+      };
+      Object.defineProperty(session, 'metadata', {
+        get: function () { return ours; },
+        set: function () {},
+        enumerable: true, configurable: true
+      });
+    }
+  } catch (e) {}
 })();

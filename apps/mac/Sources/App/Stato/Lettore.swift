@@ -615,6 +615,11 @@ final class Lettore {
         }
     }
 
+    /// Cosa il sistema deve leggere di cosa suona, scritto anche nelle pagine del lettore web (`WebNowPlaying`).
+    func raccontaAlWeb(_ meta: WebNowPlaying?) {
+        motore?.setNowPlaying(meta)
+    }
+
     /// Il brano va sul lettore web: si ferma il motore dei file, se suonava.
     private func suonaSulWeb(_ brano: Track, _ trovato: Playable) async {
         guard let motore, let voce = WebItem(id: brano.key, playable: trovato, albumID: Self.album(brano)) else {

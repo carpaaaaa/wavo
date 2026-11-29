@@ -112,6 +112,8 @@ public final class WebDeck: NSObject {
     private var watchTask: Task<Void, Never>?
     /// Quando la pagina ha ricevuto per l'ultima volta la presenza della persona (`WebPresence`).
     private var presenceAt: TimeInterval = 0
+    /// Cosa il sistema deve leggere di cosa suona; si riscrive nella pagina a ogni caricamento.
+    private var nowPlaying: WebNowPlaying?
     #if os(macOS)
     private var host: WebHost?
     #endif
@@ -261,6 +263,7 @@ public final class WebDeck: NSObject {
                        ["token": token, "playing": autoplay, "loading": !cued])
         pushSound()
         guard token == generation else { return state }
+        if nowPlaying != nil { await pushNowPlaying() }
         let answer = await page(WebPageScripts.load, ["id": videoID, "start": start, "cue": cued, "idle": WebPresence.idleMilliseconds])
         guard token == generation else { return state }
         guard answer?["ok"] as? Bool == true else {
@@ -590,6 +593,17 @@ public final class WebDeck: NSObject {
     nonisolated static func literal(_ text: String) -> String {
         guard let data = try? JSONEncoder().encode(text), let quoted = String(data: data, encoding: .utf8) else { return "''" }
         return quoted
+    }
+
+    /// Titolo, artista e copertina che il sistema legge di questa pagina; `nil` li toglie.
+    public func setNowPlaying(_ meta: WebNowPlaying?) {
+        nowPlaying = meta
+        guard siteReady else { return }
+        Task { await pushNowPlaying() }
+    }
+
+    private func pushNowPlaying() async {
+        _ = await page(WebPageScripts.setMetadata, ["meta": nowPlaying?.script ?? NSNull()])
     }
 
     /// Nel nostro mondo, senza aspettare risposta.

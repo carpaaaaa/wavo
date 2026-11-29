@@ -318,6 +318,41 @@ struct LiveTests {
         deck.stop()
     }
 
+    @Test func ilSistemaLeggeIlBranoDiAdessoEIlSitoNonLoCambia() async throws {
+        let engine = Live.engine()
+        engine.stop()
+        let deck = engine.decks[0]
+        #expect(await deck.warmUp())
+        func title() async -> String {
+            let v = try? await deck.webView.callAsyncJavaScript("return navigator.mediaSession.metadata ? navigator.mediaSession.metadata.title : ''",
+                                                                arguments: [:], in: nil, contentWorld: .page)
+            return (v as? String) ?? "?"
+        }
+        // un brano, con i nostri dati
+        deck.setNowPlaying(WebNowPlaying(title: "Primo (nostro)", artist: "Artista uno", album: "Album"))
+        #expect(await deck.load(videoID: Live.pressure.videoID, autoplay: true) == .playing)
+        await Live.pause(2)
+        let primo = await title()
+        Live.say("metadati dopo il primo brano: \(primo)")
+        #expect(primo == "Primo (nostro)")
+        // il secondo si carica dal programma, come fa l'app: il sito non deve riportare quelli suoi né tenere quelli vecchi
+        deck.setNowPlaying(WebNowPlaying(title: "Secondo (nostro)", artist: "Artista due"))
+        #expect(await deck.load(videoID: Live.bohemian.videoID, autoplay: true) == .playing)
+        await Live.pause(3)
+        let secondo = await title()
+        Live.say("metadati dopo il secondo brano: \(secondo)")
+        #expect(secondo == "Secondo (nostro)")
+        // una scrittura del sito (finge di essere lui) non passa
+        _ = try? await deck.webView.callAsyncJavaScript("navigator.mediaSession.metadata = new MediaMetadata({ title: 'Del sito' }); return 0;",
+                                                        arguments: [:], in: nil, contentWorld: .page)
+        #expect(await title() == "Secondo (nostro)")
+        // e senza dati non c'è niente
+        deck.setNowPlaying(nil)
+        await Live.pause(0.5)
+        #expect(await title() == "")
+        deck.stop()
+    }
+
     // MARK: Pubblicità e rifiuti
 
     @Test func nessunaPubblicitàEVideoInesistente() async throws {
