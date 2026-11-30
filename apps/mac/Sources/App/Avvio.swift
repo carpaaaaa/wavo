@@ -60,7 +60,9 @@ struct PlayerApp: App {
                 Button("Next") { app.lettore.avanti() }.keyboardShortcut(.rightArrow, modifiers: .command)
                 Button("Previous") { app.lettore.indietro() }.keyboardShortcut(.leftArrow, modifiers: .command)
                 Divider()
+                // in una jam la stanza continua sempre coi consigliati: l'interruttore da soli lì non conta
                 Toggle("Autoplay", isOn: Binding(get: { app.lettore.continua }, set: { app.lettore.continua = $0 }))
+                    .disabled(app.servizi.jam.stato != nil)
                 Button("Lyrics") { if app.lettore.haBrano { app.testoAperto.toggle() } }.keyboardShortcut("l", modifiers: .command)
                 // il selettore accanto al cuore, nella barra del lettore
                 Button("Add to Playlist…") { Scaffale.comune.sceltaNellaBarra.toggle() }

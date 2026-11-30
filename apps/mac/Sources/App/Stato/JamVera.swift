@@ -1,5 +1,6 @@
 import Foundation
 import PlayerCloud
+import PlayerCore
 import PlayerModels
 
 /// La jam vera: una stanza sul server, la sua coda e il suo tempo. Il lettore di questo Mac la segue.
@@ -7,6 +8,10 @@ import PlayerModels
 /// Il server tiene il tempo: dice dove era la riproduzione a una certa ora sua, e il client, che conosce lo scarto fra
 /// il suo orologio e quello del server, calcola dove dovrebbe essere adesso. Ogni secondo il lettore viene allineato
 /// (`Lettore.allinea`): sotto il secondo e mezzo di scarto non si tocca niente, sopra si salta.
+///
+/// Finita la coda la musica non si ferma: il Mac di chi ospita chiede i consigliati (lo stesso motore della
+/// riproduzione automatica da soli) e li mette in fondo alla coda della stanza, così tutti sentono la stessa cosa.
+/// Vale sempre, anche con «Autoplay off»: quell'interruttore è per chi ascolta da solo, la stanza è di tutti.
 @MainActor @Observable
 final class JamVera: ServizioJam {
     private(set) var stato: StatoJam?
@@ -23,6 +28,31 @@ final class JamVera: ServizioJam {
     @ObservationIgnored private var annuncio = AnnuncioStanza()
     /// Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), da mostrare una volta.
     private(set) var rifiuto: String?
+
+    // La riproduzione automatica della stanza.
+
+    /// Chi trova i consigliati per la stanza (lo imposta l'app): da dove si continua, le canzoni da non rimettere
+    /// (`SongIdentity`), gli artisti appena sentiti, i gusti della stanza, quanti. Senza, la coda finisce com'è.
+    @ObservationIgnored var trovaAltri: (@MainActor (_ dopo: Track, _ evitando: Set<String>, _ artistiRecenti: Set<String>,
+                                                     _ gusti: [ArtistRef], _ quanti: Int) async -> [Track])?
+    /// Le canzoni passate dalla coda della stanza da quando ci sono: anche quelle tolte a mano non tornano.
+    @ObservationIgnored private var sentiteQui: Set<String> = []
+    @ObservationIgnored private var rifornimento: Task<Void, Never>?
+    /// L'ultimo elemento della coda da cui parte il rifornimento in corso: se la coda cambia in fondo non vale più.
+    @ObservationIgnored private var rifornimentoDopo: String?
+    /// Cresce a ogni rifornimento e a ogni annullamento: la risposta di uno vecchio non parte mai.
+    @ObservationIgnored private var tokenRifornimento = 0
+    /// Da quale fine della coda si è già provato a continuare, e quando: con la stessa fine si riprova solo dopo un po'
+    /// (il catalogo non risponde, la rete è caduta, i consigliati erano tutti già sentiti).
+    @ObservationIgnored private var ultimoTentativo: (dopo: String, quando: Date)?
+    /// «Avanti» premuto sull'ultimo brano mentre tocca a me continuare: quale brano era, e quando. Appena la coda ha un
+    /// brano dopo quello si passa al successivo.
+    @ObservationIgnored private var avantiDa: (voce: String, quando: Date)?
+    /// Il server non conosce ancora `queue.autoplay` (risponde `unknown_type`): in questa stanza non si riprova.
+    @ObservationIgnored private var senzaAutoplay = false
+    @ObservationIgnored private var inviatoAutoplay: Date?
+    private static let consigliatiPerVolta = 5
+    private static let attesaFraTentativi: TimeInterval = 20
 
     init(client: APIClient, lettore: Lettore) {
         self.client = client
@@ -207,7 +237,7 @@ final class JamVera: ServizioJam {
                 guard let self else { return }
                 switch evento {
                 case .state(let stato): self.applica(stato)
-                case .error(let codice): self.rifiuto = TestiJam.frase(codice)
+                case .error(let codice): self.rifiutato(codice)
                 case .status(.closed): self.smetti()
                 default: break
                 }
@@ -226,6 +256,13 @@ final class JamVera: ServizioJam {
         orologio?.cancel()
         ascolto = nil
         orologio = nil
+        // finita la stanza (o uscito io) non parte più niente: nemmeno un rifornimento già chiesto al catalogo
+        annullaRifornimento()
+        sentiteQui = []
+        ultimoTentativo = nil
+        avantiDa = nil
+        senzaAutoplay = false
+        inviatoAutoplay = nil
         jam = nil
         ultimo = nil
         stato = nil
@@ -240,9 +277,11 @@ final class JamVera: ServizioJam {
         // entrato, e la matita e `imposta` (che manda solo quello che cambia) li vogliono come sono adesso
         if let prima = stato, !prima.sonoIlPadrone, nuovo.hostID == mioID { Task { [weak self] in await self?.leggiAnnuncio() } }
         ultimo = nuovo
+        sentiteQui.formUnion(nuovo.queue.map { SongIdentity.key($0.track) })
         let persone = Dictionary(nuovo.people.map { ($0.userID, persona($0)) }, uniquingKeysWith: { a, _ in a })
         let coda = nuovo.queue.map { voce in
-            VoceRaccolta(id: voce.id, brano: voce.track, aggiuntoDa: voce.addedBy.flatMap { persone[$0] }, aggiuntoIl: voce.addedAt.date)
+            VoceRaccolta(id: voce.id, brano: voce.track, aggiuntoDa: voce.addedBy.flatMap { persone[$0] }, aggiuntoIl: voce.addedAt.date,
+                         automatico: voce.autoplay)
         }
         let corrente = nuovo.current.flatMap { attuale in nuovo.queue.first { $0.id == attuale.itemID }?.track }
         let padrone = persone[nuovo.hostID] ?? Persona(id: nuovo.hostID, handle: "", nome: "")
@@ -250,16 +289,103 @@ final class JamVera: ServizioJam {
                          coda: coda, corrente: corrente,
                          ospitiAggiungono: nuovo.settings.guestsCanAdd, ospitiControllano: nuovo.settings.guestsCanControl,
                          sonoIlPadrone: nuovo.hostID == mioID, invitati: stato?.invitati ?? [], annuncio: annuncio)
+        seguiAutoplay(nuovo)
         Task { [weak self] in await self?.allinea() }
     }
 
-    /// Il lettore suona quello che dice la stanza, dove dovrebbe essere adesso.
+    /// Il lettore suona quello che dice la stanza, dove dovrebbe essere adesso. Ogni secondo, anche: si guarda se la
+    /// coda sta finendo (un tentativo andato male si riprova da qui).
     private func allinea() async {
         guard let jam, let ultimo, let lettore else { return }
         let atteso = await jam.expectedPosition()
         let brano = atteso.flatMap { punto in ultimo.queue.first { $0.id == punto.itemID }?.track }
-        lettore.allinea(brano: brano, coda: ultimo.queue.map(\.track),
+        lettore.allinea(brano: brano, coda: ultimo.queue.map(\.track), automatici: Set(ultimo.queue.filter(\.autoplay).map(\.track.key)),
                         posizione: Double(atteso?.positionMs ?? 0) / 1000, suona: atteso?.playing ?? false)
+        rifornisciSeServe()
+    }
+
+    // MARK: Riproduzione automatica
+
+    /// Un rifiuto della stanza: si mostra, salvo quelli della riproduzione automatica, che non ha fatto una persona.
+    private func rifiutato(_ codice: JamErrorCode) {
+        if codice.isAutoplay { return }
+        // un server di prima non conosce `queue.autoplay`: la coda finirà com'era, senza un avviso a ogni tentativo
+        if codice == .unknownType, let inviato = inviatoAutoplay, Date().timeIntervalSince(inviato) < 10 {
+            senzaAutoplay = true
+            return
+        }
+        rifiuto = TestiJam.frase(codice)
+    }
+
+    /// Ogni stato nuovo: un rifornimento partito da una fine della coda che non c'è più (o quando ospitavo io) si
+    /// lascia; un «avanti» in attesa passa al brano dopo appena c'è; poi si guarda se serve continuare.
+    private func seguiAutoplay(_ nuovo: JamState) {
+        if rifornimento != nil, rifornimentoDopo != nuovo.queue.last?.id || !(mioID.map(nuovo.isHost) ?? false) { annullaRifornimento() }
+        if let attesa = avantiDa {
+            if nuovo.current?.itemID != attesa.voce || Date().timeIntervalSince(attesa.quando) > 15 {
+                // la stanza è già andata avanti da sola (ripartita coi consigliati, o qualcuno ha scelto un brano)
+                avantiDa = nil
+            } else if (nuovo.upcomingCount ?? 0) > 0 {
+                avantiDa = nil
+                comando { try await $0.skip(.next) }
+            }
+        }
+        rifornisciSeServe()
+    }
+
+    /// Se la coda della stanza sta finendo e tocca a me (ospito io), chiedo i consigliati e li mando alla stanza con la
+    /// fine della coda che vedevo. La stanza li prende solo da chi ospita, e solo se la sua coda finisce ancora lì: due
+    /// Mac (o due dispositivi miei) non aggiungono mai insieme. `subito`: senza aspettare dopo un tentativo vuoto.
+    private func rifornisciSeServe(subito: Bool = false) {
+        guard !senzaAutoplay, rifornimento == nil, let jam, let mioID, let ultimo, let trovaAltri,
+              let fine = ultimo.autoplayAnchor(for: mioID) else { return }
+        if !subito, let prima = ultimoTentativo, prima.dopo == fine.id, Date().timeIntervalSince(prima.quando) < Self.attesaFraTentativi { return }
+        ultimoTentativo = (fine.id, Date())
+        // si continua da quello che la stanza ha suonato: dall'ultimo brano, coi suoi artisti, mai una canzone già passata
+        let recenti = ultimo.queue.suffix(30).map(\.track)
+        let evitare = sentiteQui.union(ultimo.queue.map { SongIdentity.key($0.track) })
+        let artistiRecenti = Set(recenti.suffix(6).map(SongIdentity.artistKey))
+        let gusti = Self.gusti(di: recenti)
+        tokenRifornimento += 1
+        let mio = tokenRifornimento
+        rifornimentoDopo = fine.id
+        rifornimento = Task { [weak self] in
+            let trovati = await trovaAltri(fine.track, evitare, artistiRecenti, gusti, Self.consigliatiPerVolta)
+            guard let self, !Task.isCancelled, mio == self.tokenRifornimento else { return }
+            self.rifornimento = nil
+            self.rifornimentoDopo = nil
+            // niente brani senza durata (non passerebbero da soli al successivo e la stanza si fermerebbe) né doppioni
+            var viste = evitare
+            let buoni = trovati.filter { ($0.duration ?? 0) > 0 && viste.insert(SongIdentity.key($0)).inserted }
+            guard !buoni.isEmpty, self.jam === jam else { return }
+            self.inviatoAutoplay = Date()
+            // se nel frattempo la coda è cambiata in fondo, o la stanza è passata a un altro, la stanza non li prende
+            try? await jam.autoplay(tracks: buoni, after: fine.id)
+        }
+        // un catalogo che non risponde non blocca per sempre: dopo 25 secondi si lascia, e si riprova più tardi
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            guard let self, mio == self.tokenRifornimento, self.rifornimento != nil else { return }
+            self.annullaRifornimento()
+        }
+    }
+
+    private func annullaRifornimento() {
+        tokenRifornimento += 1
+        rifornimento?.cancel()
+        rifornimento = nil
+        rifornimentoDopo = nil
+    }
+
+    /// Gli artisti che la stanza ha suonato di più: i consigliati seguono i gusti della stanza, non solo quelli di chi ospita.
+    private static func gusti(di brani: [Track]) -> [ArtistRef] {
+        var conti: [String: (artista: ArtistRef, volte: Int)] = [:]
+        for brano in brani {
+            guard let artista = brano.artists.first else { continue }
+            let chiave = SongIdentity.artistKey(brano)
+            conti[chiave] = (artista, (conti[chiave]?.volte ?? 0) + 1)
+        }
+        return conti.values.sorted { $0.volte > $1.volte }.prefix(6).map(\.artista)
     }
 
     private func persona(_ p: JamPerson) -> Persona {
@@ -281,7 +407,17 @@ extension JamVera: Stanza {
     func suona(da posizione: Double) { comando { try await $0.play(position: posizione) } }
     func pausa() { comando { try await $0.pause() } }
     func vai(a posizione: Double) { comando { try await $0.seek(to: posizione) } }
-    func avanti() { comando { try await $0.skip(.next) } }
+    func avanti() {
+        // sull'ultimo brano «avanti» non ha dove andare: se tocca a me continuare la musica, i consigliati si chiedono
+        // subito e si passa al primo appena entra in coda (`seguiAutoplay`)
+        if let ultimo, let mioID, let corrente = ultimo.current, ultimo.upcomingCount == 0, ultimo.isHost(mioID),
+           !senzaAutoplay, trovaAltri != nil {
+            avantiDa = (corrente.itemID, Date())
+            rifornisciSeServe(subito: true)
+            return
+        }
+        comando { try await $0.skip(.next) }
+    }
     func indietro() { comando { try await $0.skip(.previous) } }
 
     func suonaSubito(_ brano: Track) {
@@ -313,6 +449,7 @@ enum TestiJam {
         case .forbidden: "Only the host can do that in this jam."
         case .queueFull: "The queue is full."
         case .emptyQueue, .nothingPlaying: "Add a song to the jam first."
+        case .endOfQueue: "That's the last song in the queue."
         case .notFound: "That song isn't in the queue anymore."
         default: "The jam didn't accept that. Try again."
         }

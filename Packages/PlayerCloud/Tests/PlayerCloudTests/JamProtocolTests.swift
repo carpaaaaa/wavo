@@ -42,6 +42,57 @@ import PlayerModels
         #expect(JamCommand.maxTracksPerAdd == 50)
     }
 
+    @Test func consigliatiDellaRiproduzioneAutomatica() throws {
+        let sent = try json(.queueAutoplay(tracks: [track(1), track(2)], after: "i9"))
+        #expect(sent["t"] == .string("queue.autoplay"))
+        #expect(sent["after"] == .string("i9"))
+        #expect(sent["tracks"]?.arrayValue?.count == 2)
+        #expect(sent["next"] == nil)
+        #expect(JamCommand.maxAutoplayTracks == 10)
+        #expect(JamCommand.autoplayLowWater == 2)
+        // I rifiuti della riproduzione automatica si riconoscono dal nome; gli altri no.
+        #expect(JamErrorCode.autoplayStale.isAutoplay)
+        #expect(JamErrorCode(rawValue: "autoplay_not_host").isAutoplay)
+        #expect(!JamErrorCode.forbidden.isAutoplay)
+        #expect(!JamErrorCode.endOfQueue.isAutoplay)
+    }
+
+    @Test func elementoMessoDallaRiproduzioneAutomatica() throws {
+        let auto = try JSONDecoder().decode(PlaylistItem.self, from: Data(
+            #"{"id":"a1","track":{"key":"dz:1","title":"Uno","duration_ms":1000},"added_by":null,"added_at":5,"autoplay":true}"#.utf8))
+        #expect(auto.autoplay)
+        #expect(auto.addedBy == nil)
+        let hand = try JSONDecoder().decode(PlaylistItem.self, from: Data(
+            #"{"id":"a2","track":{"key":"dz:2","title":"Due"},"added_by":"u1","added_at":5}"#.utf8))
+        #expect(!hand.autoplay)
+        // Scritto come il server: `autoplay` solo quando è vero.
+        let written = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(hand))
+        #expect(written["autoplay"] == nil)
+        #expect(written["added_by"] == .string("u1"))
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(auto))["autoplay"] == .bool(true))
+    }
+
+    @Test func aChiToccaContinuareLaMusica() throws {
+        func state(host: String = adaID, queue: [String], current: String?) throws -> JamState {
+            try JSONDecoder().decode(JamState.self, from: Data(stateMessage(
+                rev: 1, serverTime: 5000, host: host, queue: queue.map { ($0, 1000) },
+                current: current.map { ($0, 0, 5000, true) }).utf8))
+        }
+        // Il penultimo in corso: tocca all'ospite, dopo l'ultimo elemento.
+        #expect(try state(queue: ["a", "b", "c"], current: "b").autoplayAnchor(for: adaID)?.id == "c")
+        #expect(try state(queue: ["a", "b", "c"], current: "c").autoplayAnchor(for: adaID)?.id == "c")
+        #expect(try state(queue: ["a", "b", "c"], current: "c").upcomingCount == 0)
+        // Due davanti: non serve ancora.
+        #expect(try state(queue: ["a", "b", "c"], current: "a").autoplayAnchor(for: adaID) == nil)
+        #expect(try state(queue: ["a", "b", "c"], current: "a").upcomingCount == 2)
+        // Niente in corso (o coda vuota): non si continua da soli.
+        #expect(try state(queue: ["a"], current: nil).autoplayAnchor(for: adaID) == nil)
+        #expect(try state(queue: [], current: nil).upcomingCount == nil)
+        // Non tocca agli invitati: solo a chi ospita, anche quando la stanza passa a un altro.
+        #expect(try state(queue: ["a"], current: "a").autoplayAnchor(for: benID) == nil)
+        #expect(try state(host: benID, queue: ["a"], current: "a").autoplayAnchor(for: benID)?.id == "a")
+    }
+
     private struct Logged: Decodable {
         var msg: JSONValue?
         var closed: Int?

@@ -29,10 +29,13 @@ struct PannelloCoda: View {
                     HStack(alignment: .firstTextBaseline) {
                         titolo("Up next")
                         Spacer()
-                        // la riproduzione automatica: finita la coda ne arrivano di nuove, mai una già sentita
-                        AzioneScritta(lettore.continua ? "Autoplay on" : "Autoplay off") { lettore.continua.toggle() }
-                            .padding(.trailing, lettore.prossimi.isEmpty ? 4 : 10)
-                            .accessibilityLabel(lettore.continua ? "Turn autoplay off" : "Turn autoplay on")
+                        // la riproduzione automatica: finita la coda ne arrivano di nuove, mai una già sentita. In una jam
+                        // la coda è della stanza, che continua sempre coi consigliati: l'interruttore lì non c'è
+                        if app.servizi.jam.stato == nil {
+                            AzioneScritta(lettore.continua ? "Autoplay on" : "Autoplay off") { lettore.continua.toggle() }
+                                .padding(.trailing, lettore.prossimi.isEmpty ? 4 : 10)
+                                .accessibilityLabel(lettore.continua ? "Turn autoplay off" : "Turn autoplay on")
+                        }
                         if !lettore.prossimi.isEmpty {
                             AzioneScritta("Clear") { svuota() }
                                 .padding(.trailing, 4)

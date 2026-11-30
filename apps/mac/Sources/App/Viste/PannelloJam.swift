@@ -283,7 +283,10 @@ struct PannelloJam: View {
                                 // angoli concentrici: la lastra ha raggio 22, la copertina sta a 16 dal bordo
                                 RigaBranoBreve(brano: voce.brano, lato: 36, raggio: 6)
                                 if voce.brano == jam.corrente { Barre(colore: aspetto.accentoTesto(schema)) }
-                                if let chi = voce.aggiuntoDa {
+                                if voce.automatico {
+                                    // finita la coda la stanza continua da sola: al posto della foto, il segno di Wavo
+                                    SegnoWavo(lato: 20).help("Added by Autoplay").accessibilityLabel("Added by Autoplay")
+                                } else if let chi = voce.aggiuntoDa {
                                     Avatar(url: chi.foto, nome: chi.nome, lato: 20, colore: Color(hex: chi.colore))
                                         .help("Added by \(chi.nome)")
                                         .accessibilityLabel("Added by \(chi.nome)")

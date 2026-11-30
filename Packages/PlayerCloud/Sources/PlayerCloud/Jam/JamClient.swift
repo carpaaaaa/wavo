@@ -236,6 +236,14 @@ public actor JamClient {
         }
     }
 
+    /// Aggiunge i consigliati della riproduzione automatica dopo `after`, l'ultimo elemento della coda che si è visto
+    /// (`JamState.autoplayAnchor`). Al massimo `JamCommand.maxAutoplayTracks`: gli altri si lasciano.
+    public func autoplay(tracks: [Track], after: String) async throws {
+        let snapshots = tracks.prefix(JamCommand.maxAutoplayTracks).map(Snapshot.fitting)
+        guard !snapshots.isEmpty else { return }
+        try await send(.queueAutoplay(tracks: Array(snapshots), after: after))
+    }
+
     public func remove(id: String) async throws {
         try await send(.queueRemove(id: id))
     }

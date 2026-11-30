@@ -345,8 +345,10 @@ final class Lettore {
 
     /// Suona quello che dice la stanza: il brano, la sua coda, dove dovrebbe essere adesso e se suona.
     /// Sotto il secondo e mezzo di scarto non si tocca niente (un salto si sente più dello scarto); sopra si salta.
-    func allinea(brano: Track?, coda nuova: [Track], posizione attesa: Double, suona deve: Bool) {
+    /// `automatici`: i brani della coda messi dalla riproduzione automatica della stanza (il pannello li titola a parte).
+    func allinea(brano: Track?, coda nuova: [Track], automatici nuoviAutomatici: Set<String> = [], posizione attesa: Double, suona deve: Bool) {
         coda = nuova
+        if automatici != nuoviAutomatici { automatici = nuoviAutomatici }
         guard let brano else {
             if suona { alternaQui() }
             return

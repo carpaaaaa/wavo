@@ -190,6 +190,22 @@ import PlayerModels
         await jam.leave()
     }
 
+    @Test func consigliatiPochiPerVolta() async throws {
+        ticket()
+        let jam = makeJam()
+        let socket = try await joined(jam)
+        // Al massimo dieci, dopo l'elemento visto in fondo; senza brani non parte niente.
+        try await jam.autoplay(tracks: (0..<14).map { track($0) }, after: "i3")
+        try await jam.autoplay(tracks: [], after: "i3")
+        let sent = socket.commands
+        #expect(sent.count == 1)
+        #expect(sent[0]["t"] == .string("queue.autoplay"))
+        #expect(sent[0]["after"] == .string("i3"))
+        #expect(sent[0]["tracks"]?.arrayValue?.count == 10)
+        #expect(sent[0]["tracks"]?.arrayValue?.first?["key"] == .string("isrc:TEST00000000"))
+        await jam.leave()
+    }
+
     @Test func senzaSocketIComandiNonPartono() async throws {
         let jam = makeJam()
         await #expect(throws: JamError.notConnected) { try await jam.pause() }
