@@ -57,10 +57,27 @@ import PlayerModels
         let json = ##"{"id":"u","handle":"x","created_at":0,"plate":{"style":"aurora"}}"##
         let profilo = try JSONDecoder().decode(UserProfile.self, from: Data(json.utf8))
         #expect(profilo.plate == nil)
-        let anello = try JSONDecoder().decode(AvatarRing.self, from: Data(##"{"color":"#FFFFFF","style":"dither"}"##.utf8))
-        #expect(anello.style == .dither)
+        let anello = try JSONDecoder().decode(AvatarRing.self, from: Data(##"{"color":"#FFFFFF","style":"neon"}"##.utf8))
+        #expect(anello.style == .neon)
         #expect(!RingStyle.double.isMembersOnly)
         #expect(RingStyle.gold.isMembersOnly)
+        #expect(RingStyle.neon.isMembersOnly)
+    }
+
+    @Test func ditherSiLeggeNeon() throws {
+        // `dither` è il nome di prima di `neon`: un server di prima o una risposta salvata lo mandano ancora
+        let json = ##"{"id":"u","handle":"x","created_at":0,"plate":{"style":"dither"},"avatar_ring":{"color":"#FF8800","style":"dither","decoration":"beads"}}"##
+        let profilo = try JSONDecoder().decode(UserProfile.self, from: Data(json.utf8))
+        #expect(profilo.plate?.style == .neon)
+        #expect(profilo.plate?.style.isKnown == true)
+        #expect(profilo.avatarRing?.style == .neon)
+        #expect(profilo.avatarRing?.style.isMembersOnly == true)
+        #expect(profilo.avatarRing?.decoration?.rawValue == "beads")
+        // e quello che parte dice sempre neon
+        let anello = String(decoding: try JSONEncoder().encode(AvatarRing(color: "#FF8800", style: RingStyle(rawValue: "dither"))), as: UTF8.self)
+        #expect(anello.contains(#""style":"neon""#))
+        #expect(!anello.contains("dither"))
+        #expect(PlateStyle(rawValue: "dither") == .neon)
     }
 
     @Test func pesoDelPrimoColore() throws {
@@ -79,8 +96,8 @@ import PlayerModels
     @Test func modificaDelBordo() throws {
         var patch = ProfilePatch()
         #expect(try campi(patch)["plate"] == nil, "non toccato: non parte")
-        patch.plate = .set(ProfilePlate(style: .dither))
-        #expect(try campi(patch)["plate"] as? [String: String] == ["style": "dither"])
+        patch.plate = .set(ProfilePlate(style: .neon))
+        #expect(try campi(patch)["plate"] as? [String: String] == ["style": "neon"])
         patch.plate = .clear
         let tolto = try campi(patch)
         #expect(tolto.keys.contains("plate"))

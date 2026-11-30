@@ -237,7 +237,7 @@ final class ServerSociale: ServizioSociale {
         profilo.schedaOpacita = u.card?.opacity ?? SfondoIntero.veloDiBase
         profilo.schedaSfocatura = u.card?.blur ?? 0
         profilo.mix = u.theme?.effectiveMix ?? ProfileTheme.defaultMix
-        profilo.bordo = u.plate.flatMap { TemaMembro(rawValue: $0.style.rawValue) }
+        profilo.bordo = u.plate.flatMap { TemaMembro(id: $0.style.rawValue) }
         // il diritto degli altri si legge dai badge (il mio lo rimette `mio()` con quello che dice il server)
         profilo.membro = u.hasMemberPerks
         profilo.effettoNome = Converti.effetto(u.nameEffect)
@@ -247,7 +247,7 @@ final class ServerSociale: ServizioSociale {
         if let anello = u.avatarRing, anello.style != .none || anello.decoration != nil {
             profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double,
                                             linea: anello.style != .none, decorazione: anello.decoration?.rawValue,
-                                            tema: TemaMembro(rawValue: anello.style.rawValue))
+                                            tema: TemaMembro(id: anello.style.rawValue))
         }
         profilo.inni = Array(u.anthems.prefix(3))
         profilo.luogo = u.location

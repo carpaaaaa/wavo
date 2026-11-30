@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   banner          TEXT,                          -- come avatar
   background      TEXT,                          -- come avatar: l'immagine dietro a tutta la pagina del profilo
   card            TEXT,                          -- JSON { opacity, blur }: come la scheda sta sopra lo sfondo
-  plate           TEXT,                          -- JSON { style }: il bordo della scheda (gold, shadow, dither), bonus dei membri (src/perks.js)
+  plate           TEXT,                          -- JSON { style }: il bordo della scheda (gold, shadow, neon), bonus dei membri (src/perks.js)
   name_effect     TEXT,                          -- none, glow, gradient, shimmer o typewriter (null = none)
   avatar_ring     TEXT,                          -- JSON { color, style, decoration? }
   anthem          TEXT,                          -- istantanea del brano scelto come canzone del profilo, JSON

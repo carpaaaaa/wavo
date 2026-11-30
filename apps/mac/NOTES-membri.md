@@ -1,8 +1,10 @@
 # Bonus dei membri e ritocchi al profilo: note per il client Windows
 
 Scelte di carpa del 30 novembre 2026, sulla tavola `design/tavola-membri/` (`index.html`, `tavola.css`, scatto
-`tavola-2026-11-30.png`). Contratto del server in `docs/API.md` (sezioni «Member perks» e «Public rooms», scritte dalla
-sessione del server). Qui: cosa fa l'app Mac, dove sta, misure e colori, così che `apps/windows` faccia lo stesso.
+`tavola-2026-11-30.png`). Lo stesso giorno il tema Dither è stato sostituito dal Neon «Insegna», tavola
+`design/tavola-neon/` (`tavola.html`, scatto `tavola-2026-11-30.png`): vedi A1, A2 e A2b. Contratto del server in
+`docs/API.md` (sezioni «Member perks» e «Public rooms», scritte dalla sessione del server). Qui: cosa fa l'app Mac,
+dove sta, misure e colori, così che `apps/windows` faccia lo stesso.
 
 ## Il diritto (chi ha i bonus)
 
@@ -15,7 +17,7 @@ sessione del server). Qui: cosa fa l'app Mac, dove sta, misure e colori, così c
   `Me.isMember` (che invece ripiega sui badge, solo per leggere) in `Packages/PlayerCloud/Sources/PlayerCloud/Models/User.swift`.
 - Il diritto degli altri: dai loro badge (`UserProfile.hasMemberPerks`, `Profilo.membro` nell'app).
 - Il server toglie già i bonus a chi non ha più il diritto: `plate`, `background`, `card` arrivano `null` e gli anelli
-  `gold`/`shadow`/`dither` arrivano `solid` col colore di prima. L'app disegna quello che arriva; in più non mostra i
+  `gold`/`shadow`/`neon` arrivano `solid` col colore di prima. L'app disegna quello che arriva; in più non mostra i
   temi se `membro` è falso (`Profilo.bordoVisibile`, `temaAnelloVisibile`, `schedaIntera`).
 - Scegliere un bonus senza diritto: 403 `{ "error": "members_only" }` (tutto il `PATCH` rifiutato). Testo per chi usa
   l'app: «That's for members. Support Wavo on Buy Me a Coffee to unlock it.» (`TestiMembri.soloMembri`). Toglierli si
@@ -73,9 +75,17 @@ dopo quei secondi, col bordo e l'anello Gold «tornati dal server»; con `PROVA_
 
 ## A1. Bordo della scheda (`plate`)
 
-Campo `plate: { "style": "gold" | "shadow" | "dither" }` o `null`. Codice: `Design/TemiMembri.swift` (`BordoScheda`,
-`BordoSchedaSopra`), messo in `SchedaProfilo` (`Viste/VistaProfilo.swift`) dietro la scheda, fuori dal suo ritaglio.
-Scheda: raggio 22 punti. Tutto sta fuori dal bordo della scheda.
+Campo `plate: { "style": "gold" | "shadow" | "neon" }` o `null`. Codice: `Design/TemiMembri.swift` (`BordoScheda`,
+`BordoSchedaSopra`) e `Design/Insegna.swift` (`BordoInsegna`), messo in `SchedaProfilo` (`Viste/VistaProfilo.swift`)
+fuori dal ritaglio della scheda: Gold e Shadow dietro, Neon sopra. Scheda: raggio 22 punti. Il bordo sta tutto fuori
+dalla scheda (del Neon entrano solo il bagliore e il riflesso).
+
+**Il nome `dither`.** Neon ha preso il posto di Dither il 30 novembre 2026: l'id è `neon`. Il server accetta ancora
+`dither` in scrittura (dai client installati prima) e lo salva come `neon`; non lo manda più: quello salvato prima
+esce come `neon` (`server/migrations/2026-11-30-neon.sql` riscrive il database). L'app Mac legge `dither` come `neon`
+in ogni caso (`PlateStyle.currentName` in `Packages/PlayerCloud/.../Models/User.swift`, `TemaMembro(id:)`).
+Windows: stessa cosa, `dither` letto come `neon`, e si scrive solo `neon`. Un client che non conosce `neon` lo prende
+come uno stile sconosciuto: niente bordo, anello semplice.
 
 - **Gold**: filo di 3 punti fuori dalla scheda (raggio 25), sfumatura conica d'oro che fa un giro in 9 secondi, più un
   filo di 1 punto appena dentro la scheda, FFECB4 al 22%. Fermate (dall'alto, in senso orario): 8A6418 0%, E9C66A 12%,
@@ -84,24 +94,71 @@ Scheda: raggio 22 punti. Tutto sta fuori dal bordo della scheda.
   0,95, giro in 8 secondi; fermate 000000 0%, 6D28D9 18%, 0B0414 34%, A855F7 52%, 000000 68%, 4C1D95 84%, 000000.
   Più un filo di 2 punti che gira al contrario in 8 secondi: 0B0414, 8B5CF6 25%, 0B0414 50%, 6D28D9 75%, 0B0414.
   La pagina del profilo lascia 26 punti in cima (invece di 14) quando il bordo è Shadow.
-- **Dither**: filo pieno F71735 di 1,5 punti, e fuori quadrati F71735 di 2 punti su una griglia di 2 (pixel netti),
-  accesi con una matrice di Bayer 4x4 e una densità che parte da 0,6 sul bordo e scende a zero a 12 punti
-  (densità = 0,6 × (1 - d/12)^1,5). Due fasce: da 0 a 6 punti respira fra opacità 0,55 e 1, da 6 a 12 fra 0,4 e 0,85,
-  in controfase, 3,2 secondi avanti e indietro.
+- **Neon («Insegna»)**: un tubo rosso a pezzi, come un'insegna, SOPRA la scheda (come sulla tavola, z-index 5).
+  - Tubo largo 2,6 punti, con il centro a 3 punti fuori dalla scheda: rettangolo allargato di 3 per parte, angoli ad
+    arco di cerchio di raggio 25 con lo stesso centro degli angoli della scheda.
+  - I pezzi, dall'alto al centro in senso orario: metà destra in alto (lunga w/2 - 22), angolo in alto a destra (un
+    quarto di cerchio), lato destro in tre terzi uguali (il lato è h - 44), angolo in basso a destra, metà destra in
+    basso, metà sinistra in basso, angolo in basso a sinistra, lato sinistro in tre terzi, angolo in alto a sinistra,
+    metà sinistra in alto. Ogni pezzo perde 4,3 punti per capo: fra due pezzi 8,6 punti (6 + la larghezza del tubo),
+    capi tondi, quindi si vedono 6 punti d'aria. Un pezzo più corto di zero non c'è.
+  - Sotto, i pezzi spenti: 5A1421 pieno. Sopra, i pezzi accesi: tubo FF2D4A e anima FFD9DE larga il 36% (capi
+    tondi), con un bagliore a catena (`filter: drop-shadow(...)` del CSS: ogni ombra è fatta da tutto quello che c'è
+    prima): sfocatura 1,2 FF2D4A al 95%, 6 F71735 al 60%, 18 F71735 al 24% (raggi di sfocatura del CSS, in punti).
+  - Il ritmo: ogni pezzo acceso cambia solo opacità. Giro di 7 secondi: 0% opacità 0,12, 5% 1, tiene fino al 66%,
+    74% di nuovo 0,12, fino al 100% 0,12 (i due cambi con l'ease-in-out del CSS, cubic-bezier(0,42, 0, 0,58, 1)). Ogni
+    pezzo ha un ritardo, e prima del ritardo vale 0,12: metà in alto passo 0, angoli in alto 1, terzi dei lati 2, 3, 4
+    dall'alto, angoli in basso 5, metà in basso 6; ritardo = passo × 0,2 secondi. Quindi si accende dall'alto verso il
+    basso, a specchio sui due lati, tiene, e si spegne nello stesso verso fino alla brace (mai nero: il tubo spento più
+    il 12% di quello acceso).
+  - Dentro la scheda, fermo, il riflesso: un filo di 1 punto FF6074 al 14% sul bordo e fasce F71735 concentriche
+    (raggio interno = 22 meno la distanza): da 0 a 2 punti al 7,5%, da 2 a 4 al 5%, da 4 a 7 al 3,2%, da 7 a 11 all'1,6%.
+  - La pagina del profilo lascia 26 punti in cima (invece di 14) anche col Neon, per il bagliore.
 
 ## A2. Anello della foto coi temi
 
-`avatar_ring.style` accetta anche `gold`, `shadow`, `dither`, scelto a parte dal bordo (bordo Gold con anello Shadow va
-bene). Il colore resta salvato ma non si vede; la decorazione resta e si disegna sopra come prima. Codice: `AnelloTema`
-in `TemiMembri.swift`, dietro la foto in `FotoProfilo` (`Design/EffettiProfilo.swift`). Foto di 88 punti; fra foto e
-tema c'è sempre il bordo di 4 punti nel colore della scheda.
+`avatar_ring.style` accetta anche `gold`, `shadow`, `neon` (e `dither`, che diventa `neon`, vedi A1), scelto a parte
+dal bordo (bordo Gold con anello Shadow va bene). Il colore resta salvato ma non si vede; la decorazione resta e si
+disegna sopra nei colori del tema (A2b). Codice: `AnelloTema` in `TemiMembri.swift` (Neon: `AnelloInsegna` in
+`Insegna.swift`), dietro la foto in `FotoProfilo` (`Design/EffettiProfilo.swift`). Foto di 88 punti; fra foto e tema
+c'è sempre il bordo di 4 punti nel colore della scheda.
 
 - **Gold**: fascia d'oro da 4 a 7 punti fuori dalla foto, stesse fermate del bordo, giro in 6 secondi.
 - **Shadow**: aura da 4,5 punti fuori che sfuma (opacità 0,95 × e^-(x/6,5)²) fino a circa 16 punti, colori 000000,
   7C3AED, 0B0414, A855F7, 000000, giro in 5 secondi; più un filo da 4 a 5,5 punti, 0B0414, A78BFA, 0B0414, 7C3AED,
   0B0414, che gira al contrario.
-- **Dither**: i quadrati fragola da 4 a 14 punti fuori, densità da 0,6 a zero in 14 punti, due fasce (4-9 e 9-14) che
-  respirano come il bordo.
+- **Neon**: tubo largo 2,6 con il centro a 5,5 punti fuori dalla foto (la fascia da 4 a 7 degli altri temi), otto
+  pezzi da un ottavo di giro a partire dall'alto, con 7,9 punti d'aria lungo il cerchio fra uno e l'altro (6 × 0,88 più
+  la larghezza; capi tondi). Colori, spento e acceso come il bordo; il bagliore è quello del bordo × 0,88 (la tavola
+  disegna la foto a 100, l'app a 88): 1,06, 5,3, 15,8. Passi dall'alto in senso orario 0, 1, 2, 3, 3, 2, 1, 0 (a
+  coppie, a specchio), ritardo = passo × 0,4 secondi, stesso giro di 7 secondi del bordo.
+
+## A2b. La decorazione nei colori del tema dell'anello
+
+Tavola `design/tavola-neon/`, sezione 2. Codice: `DecorazioneTema` in `Design/DecorazioniFoto.swift`, scelta da
+`DecorazioneFoto` quando l'anello ha un tema che si vede (`Profilo.temaAnelloVisibile`, passato da `FotoProfilo`).
+Senza tema la decorazione resta com'era: il colore dell'anello e il passaggio di luce (provato pixel per pixel contro
+la versione di prima). Con un tema il passaggio di luce non c'è: si muove col tema.
+
+La figura è la stessa di sempre, pezzo per pezzo (`DisegnoDecorazione.pezzi`): ogni pezzo sa se è pieno, se è una linea
+(e quanto spessa), la sua opacità, se è un taglio chiaro (la fascia della corona, la faccia dei rombi: bianchi sopra) e
+se è piccolo (foglie dell'alloro, palline della corona, perline, puntini dei rombi). Le misure della tavola sono per una
+foto di 100: un «pixel della tavola» è lato/100 punti. Per tutti i temi niente della figura entra nella foto: si toglie
+un disco di raggio (lato/2 + 3,5) punti (la figura sta sopra la foto, il bagliore si ferma sul bordo di 4 punti). La
+tela della figura è più larga di quella senza tema: lato + 2 × 53 × lato/88.
+
+- **Gold**: il corpo della figura (senza i tagli, con le opacità dei pezzi) fa da maschera ferma alla stessa sfumatura
+  conica d'oro dell'anello (stesse fermate), che gira in 6 secondi in senso orario, come l'anello; i tagli chiari
+  bianchi sopra, con la loro opacità.
+- **Shadow**: sotto, fermo, un contorno nero di 1 pixel della tavola nei quattro versi, un alone nero (sfocatura 4) e
+  uno viola 6D28D9 all'85% (sfocatura 8), a catena come il bagliore del Neon; sopra, il corpo della figura fa da
+  maschera a una sfumatura conica 3B1785, C4B5FD 25%, 3B1785 50%, 8B5CF6 75%, 3B1785 che gira in 5 secondi al
+  contrario, come il filo dell'anello; i tagli bianchi sopra.
+- **Neon**: la figura diventa una linea accesa. Le linee restano linee con il loro spessore, le forme piene diventano
+  il loro contorno: 1,5 pixel della tavola, 1,2 le piccole; i tagli chiari un filo FFD9DE (0,9 pixel se pieni, se no
+  l'80% della linea) al 95%. Sotto, ferma, la figura spenta in 5A1421 (tagli al 70%); sopra la figura accesa FF2D4A con
+  l'anima FFD9DE larga il 38% (non sulle piccole) e il bagliore del bordo × lato/100. L'accesa segue il ritmo
+  dell'insegna con ritardo 1,4 secondi: si accende per ultima, dopo l'anello.
 
 ## Prestazioni (le regole di questo Mac, da tenere anche su Windows)
 
@@ -110,7 +167,17 @@ tema c'è sempre il bordo di 4 punti nel colore della scheda.
 - Attorno alla foto (cerchio) anello, sfumatura e aura sono già dentro l'immagine: niente maschere. Solo il bordo della
   scheda gira dentro una maschera ferma ad anello, grande quanto la scheda.
 - Nessuna sfocatura sopra qualcosa che gira: l'alone di Shadow è un'immagine sfumata fatta una volta per misura.
-- Il retino si disegna una volta per misura; si muove solo l'opacità.
+- Il Neon: ogni pezzo acceso è un'immagine fatta una volta col suo bagliore dentro; a ogni fotogramma cambia solo
+  l'opacità delle immagini. Il bordo della scheda usa due immagini sole (un pezzo dritto, stirato fra i due capi, e un
+  angolo girato a specchio): scrivere la bio non crea immagini nuove. L'anello: un'immagine per passo più quella dei
+  pezzi spenti. La figura: spenta e accesa. Le figure Gold e Shadow: una maschera ferma (e l'alone di Shadow) sopra una
+  ruota che gira.
+- L'orologio del Neon è uno solo per bordo, anello e figura (tempo assoluto modulo 7 secondi), così stanno al passo
+  anche se compaiono in momenti diversi. I fotogrammi si chiedono solo mentre un pezzo cambia (circa metà del giro
+  per anello e bordo, meno di un secondo per la figura); nelle tenute niente (`OrarioInsegna`). Fermo vuol dire tutto
+  acceso. Quando riparte (finestra di nuovo attiva, movimento ridotto spento) il giro riprende da 1,8 secondi, dentro
+  la tenuta accesa, se no la scheda passerebbe di colpo dal tutto acceso alla brace.
+- Fuori dallo schermo (la scheda scorsa via) anche il Neon si ferma (`onScrollVisibilityChange`).
 - Tutto fermo con «Reduce motion» del sistema o «Reduce profile effects» dell'app, e quando la finestra non è attiva
   (`scenePhase` diverso da `active`: coperta, ridotta, app dietro).
 - Le immagini si fanno sul thread principale solo la prima volta: le tre ruote all'avvio in un lavoro di sfondo
@@ -137,8 +204,9 @@ tema c'è sempre il bordo di 4 punti nel colore della scheda.
 
 Righe come sulla tavola, scelte a pillola alte 30 punti (`ChipScelta`, filo d'inchiostro di 1,5 quando scelta,
 lucchetto quando chiusa):
-- «Plate border»: None, Gold, Shadow, Dither (col tondo di 14 punti del tema).
-- «Photo ring»: None, Line, Double col loro colore; sotto Gold, Shadow, Dither.
+- «Plate border»: None, Gold, Shadow, Neon (col tondo di 14 punti del tema; quello del Neon è un tondo 1A0A0E con
+  quattro pezzi di tubo FF2D4A larghi 1,6 e l'anima FFD9DE di 0,6, a 3 punti dal bordo, e un filo di bagliore).
+- «Photo ring»: None, Line, Double col loro colore; sotto Gold, Shadow, Neon.
 - «Background»: Banner only, Whole card; con Whole card la scelta dell'immagine (passa dal ritaglio, F) e i cursori
   «Veil» (20-100%) e «Blur» (0-40).
 - Cursori piatti senza vetro (`CursorePiatto`). La scheda «Status» ora si chiama «Note».
@@ -257,7 +325,9 @@ si lascia cadere un file.
   controlla i colori ai posti giusti, più un JPEG con EXIF 6 che deve aprirsi dritto e uscire con orientamento 1; poi
   GIF e APNG a due fotogrammi (animate), GIF di un fotogramma, TIFF a due pagine e HEIC a due immagini (non animate),
   e la cancellazione del ritaglio (sì nella cartella dei ritagli, no fuori). 25 controlli, uscita 0 se tutti passano.
-- Catture: `PROVA_BORDO=gold|shadow|dither|none`, `PROVA_ANELLO=gold|shadow|dither|line|double|none`, `PROVA_SFONDO=1`
+- Catture: `PROVA_BORDO=gold|shadow|neon|none`, `PROVA_ANELLO=gold|shadow|neon|line|double|none` (`dither` vale
+  ancora `neon`), `PROVA_INSEGNA_T=<secondi>` (il Neon fermo a quel punto del giro di 7: 0 tutto brace, 0,7 acceso in
+  alto, 1,6 la figura che si accende, 3 tutto acceso, 5,3 spento in alto), `PROVA_SFONDO=1`
   (immagine dietro la scheda), `PROVA_VELO`, `PROVA_SFOCATURA`, `PROVA_MIX`, `PROVA_TINTE=F71735,FFFFFF`, `PROVA_GIRO=<gradi>`
   (temi fermi a quell'angolo), `PROVA_NASCONDI_NOTA=1`, `PROVA_JAM=titolo`, `PROVA_STANZE=nessuna`,
   `PROVA_SCORRI=membri` (il foglio scorre ai bonus), `PROVA_INTERA=1`, `PROVA_RITAGLIO=<file>` con
@@ -266,20 +336,26 @@ si lascia cadere un file.
   `PROVA_STANZA_CHIUSA=<codice>` (risponde 404) o `PROVA_STANZA_RETE=<codice>` (server irraggiungibile) e
   `PROVA_AVVISO_FERMO=1` (l'avviso non va via), `PROVA_CAMBIA_ANNUNCIO=1` (il riquadro della matita aperto),
   `PROVA_SENZA_BADGE=1` (il mio profilo senza bonus). Nel mondo di prova il mio
-  profilo è founder con bordo Gold e anello Shadow, @tommi.wav è membro con bordo Dither e anello Gold, e ci sono
+  profilo è founder con bordo Gold e anello Shadow, @tommi.wav è membro con bordo Neon e anello Gold, e ci sono
   quattro stanze pubbliche.
 
 ## Da sapere prima di pubblicare
 
 - Prima il server (commit 7105c19 della sessione del server), poi le app: il server online di adesso rifiuta `theme.mix`
   diverso da 50 e gli anelli `gold`/`shadow`/`dither` (tutto il salvataggio del profilo fallisce) e butta `plate`.
+- Neon: prima il Worker nuovo (accetta `neon` e `dither`, manda `neon`), poi `migrations/2026-11-30-neon.sql` (si può
+  rilanciare), poi le app. Un Worker di prima rifiuta `neon`: l'app nuova contro il server di prima non salva il
+  profilo con un tema Neon. I client installati prima del Neon ricevono `neon`, che non conoscono: niente bordo e
+  anello semplice finché non si aggiornano.
 - Chi è membro e aveva già un `background` salvato (dall'app di prima, quando era lo sfondo della pagina) passa da solo
   a «Whole card»; l'app di prima scriveva sempre `card.opacity` 1, quindi il velo è il più scuro finché non lo cambia.
 
 ## Non provato
 
 - Niente con le mani: gesti di rotazione e pizzico, rotella, trascinamento nel ritaglio, cursori, aperture di Buy Me a
-  Coffee. Le catture sono ferme (un fotogramma); i giri e i respiri non sono stati misurati con Instruments.
+  Coffee. Le catture sono ferme (un fotogramma); i giri, i respiri e il ritmo del Neon non sono stati misurati con
+  Instruments né guardati in movimento (nelle catture la finestra non è attiva: il Neon è fermo e tutto acceso, o
+  fermo dove dice `PROVA_INSEGNA_T`).
 - Niente contro il server vero (stanze pubbliche, `perks`, 403 `members_only`): solo contro le forme del contratto e il
   mondo di prova.
 - L'aggiornamento senza riavviare è provato solo nel mondo di prova (`PROVA_DIVENTA_MEMBRO`, catture del foglio e del

@@ -90,7 +90,7 @@ test('card, name_effect, avatar_ring, location: validati uno per uno, tolti con 
     [{ card: { blur: -1 } }, 'invalid_card'], [{ card: { opacity: '0.5' } }, 'invalid_card'], [{ card: { opacity: 0.5, tint: '#000000' } }, 'invalid_card'],
     [{ card: 'vetro' }, 'invalid_card'], [{ card: [] }, 'invalid_card'],
     [{ name_effect: 'rainbow' }, 'invalid_name_effect'], [{ name_effect: 3 }, 'invalid_name_effect'],
-    [{ avatar_ring: { color: 'verde', style: 'solid' } }, 'invalid_avatar_ring'], [{ avatar_ring: { color: '#123456', style: 'neon' } }, 'invalid_avatar_ring'],
+    [{ avatar_ring: { color: 'verde', style: 'solid' } }, 'invalid_avatar_ring'], [{ avatar_ring: { color: '#123456', style: 'aurora' } }, 'invalid_avatar_ring'],
     [{ avatar_ring: { color: '#123456' } }, 'invalid_avatar_ring'], [{ avatar_ring: { style: 'solid' } }, 'invalid_avatar_ring'],
     [{ avatar_ring: { color: '#123456', style: 'solid', width: 3 } }, 'invalid_avatar_ring'], [{ avatar_ring: 'solid' }, 'invalid_avatar_ring'],
     [{ location: 'x'.repeat(41) }, 'invalid_location'], [{ location: 12 }, 'invalid_location'], [{ location: 'a\u0007b' }, 'invalid_location'],

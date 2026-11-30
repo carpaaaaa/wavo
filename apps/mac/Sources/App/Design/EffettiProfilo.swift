@@ -335,7 +335,9 @@ struct FotoProfilo: View {
         .overlay { anelli }
         .overlay {
             if let id = profilo.anello?.decorazione {
-                DecorazioneFoto(decorazione: AvatarDecoration(rawValue: id), colore: Color(hex: profilo.anello?.colore ?? profilo.tinta), lato: lato)
+                // con un tema dei membri sull'anello la figura ne prende i colori (DecorazioniFoto.swift)
+                DecorazioneFoto(decorazione: AvatarDecoration(rawValue: id), colore: Color(hex: profilo.anello?.colore ?? profilo.tinta),
+                                tema: profilo.temaAnelloVisibile, lato: lato)
             }
         }
         .accessibilityLabel("Photo of \(profilo.nome)")

@@ -279,10 +279,11 @@ final class MondoProva {
         // curatore verso i 100 follower, host già preso
         profilo.progressi = Profilo.Progressi(minuti: 14_820, serie: 41, follower: 64, stanze: 12)
         // founder: i bonus dei membri sono tutti aperti. Di base bordo Gold e anello Shadow, come sulla tavola; si cambiano
-        // con `PROVA_BORDO=gold|shadow|dither|none` e `PROVA_ANELLO=gold|shadow|dither|line|double|none`. L'immagine dietro
+        // con `PROVA_BORDO=gold|shadow|neon|none` e `PROVA_ANELLO=gold|shadow|neon|line|double|none` (`dither`, il nome di
+        // prima di neon, vale ancora neon). L'immagine dietro
         // tutta la scheda solo con `PROVA_SFONDO=1` (o `PROVA_GIF`), così le prove delle tinte si vedono.
         profilo.membro = Profilo.membro(ottenuti)
-        profilo.bordo = Prova.valore("PROVA_BORDO").map { TemaMembro(rawValue: $0) } ?? (profilo.membro ? .oro : nil)
+        profilo.bordo = Prova.valore("PROVA_BORDO").map { TemaMembro(id: $0) } ?? (profilo.membro ? .oro : nil)
         if Prova.valore("PROVA_SFONDO") != nil { profilo.sfondo = album.dropFirst(4).first?.artwork }
         profilo.schedaOpacita = Double(Prova.valore("PROVA_VELO") ?? "") ?? SfondoIntero.veloDiBase
         profilo.schedaSfocatura = Double(Prova.valore("PROVA_SFOCATURA") ?? "") ?? 0
@@ -295,7 +296,7 @@ final class MondoProva {
         let decorazione = Prova.valore("PROVA_DECORAZIONE").map { $0 == "none" ? nil : $0 } ?? (pochi ? nil : "laurel")
         let anello = Prova.valore("PROVA_ANELLO") ?? (pochi ? "line" : "shadow")
         profilo.anello = Profilo.Anello(colore: 0x6E7FD8, doppio: anello == "double", linea: anello != "none", decorazione: decorazione,
-                                        tema: TemaMembro(rawValue: anello))
+                                        tema: TemaMembro(id: anello))
         profilo.inni = Array(brani.dropFirst(2).prefix(3))
         profilo.luogo = "Milano"
         profilo.pronomi = "he/him"
@@ -424,9 +425,9 @@ final class MondoProva {
             profilo.anello?.decorazione = "gems"
             profilo.anello?.linea = false
         case 1:
-            // membro (livello 2): bordo Dither e anello Gold, per vedere i temi sul profilo di un altro
+            // membro (livello 2): bordo Neon e anello Gold, per vedere i temi sul profilo di un altro
             profilo.effettoNome = .luccichio
-            profilo.bordo = .retino
+            profilo.bordo = .neon
             profilo.anello = Profilo.Anello(colore: persona.colore, tema: .oro)
             profilo.inno = brani.dropFirst(9).first
             profilo.visite = 418
