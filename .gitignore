@@ -14,3 +14,6 @@ design/icona/uscita/png/
 apps/windows/artifacts/
 apps/windows/**/bin/
 apps/windows/**/obj/
+
+# Copertine di album vere usate solo come riferimento nella tavola del profilo: restano sul Mac, mai nel repo pubblico.
+design/tavola-profilo/c/
