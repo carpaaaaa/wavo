@@ -1,19 +1,22 @@
 #!/bin/zsh
 # Il nome dell'app sta solo in marchio.json. Questo script lo porta dove serve:
-# la configurazione di Xcode dell'app Mac e una costante Swift.
+# la configurazione di Xcode dell'app Mac e una costante Swift, e le stesse cose per il client Windows.
+# Anche versione e build stanno lì (le alza apps/mac/Scripts/rilascio.sh a ogni rilascio).
 # Dopo aver cambiato marchio.json: Scripts/applica-marchio.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 valore() { /usr/bin/python3 -c "import json,sys; print(json.load(open('marchio.json')).get(sys.argv[1], ''))" "$1"; }
 nome="$(valore nome)"; id="$(valore identificativo)"; schema="$(valore schema_url)"; server="$(valore server)"; sito="$(valore sito)"; discord="$(valore discord_client_id)"
+versione="$(valore versione)"; build="$(valore build)"
+[[ "$versione" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$build" =~ '^[0-9]+$' ]] || { echo "marchio.json: versione (x.y.z) o build (un numero) non validi"; exit 1; }
 
 cat > apps/mac/Config/Identita.xcconfig <<XC
 // Generato da Scripts/applica-marchio.sh a partire da marchio.json. Non modificare a mano.
 APP_NOME = $nome
 APP_ID = $id
 APP_SCHEMA = $schema
-APP_VERSIONE = 0.1.0
-APP_BUILD = 1
+APP_VERSIONE = $versione
+APP_BUILD = $build
 
 PRODUCT_NAME = \$(APP_NOME)
 PRODUCT_BUNDLE_IDENTIFIER = \$(APP_ID)
@@ -35,7 +38,7 @@ enum Marchio {
     static let nome = "$nome"
     static let identificativo = "$id"
     static let schema = "$schema"
-    static let versione = "0.1.0"
+    static let versione = "$versione"
     static let sito = "$sito"
     /// Il server di base; in Impostazioni si può cambiare.
     static let server = "$server"
@@ -52,7 +55,7 @@ cat > apps/windows/Marchio.props <<PR
     <AppNome>$nome</AppNome>
     <AppId>$id</AppId>
     <AppSchema>$schema</AppSchema>
-    <AppVersione>0.1.0</AppVersione>
+    <AppVersione>$versione</AppVersione>
     <Product>$nome</Product>
   </PropertyGroup>
 </Project>
@@ -68,7 +71,7 @@ public static class Marchio
     public const string Nome = "$nome";
     public const string Identificativo = "$id";
     public const string Schema = "$schema";
-    public const string Versione = "0.1.0";
+    public const string Versione = "$versione";
     public const string Sito = "$sito";
     /// <summary>Il server di base; in Impostazioni si può cambiare.</summary>
     public const string Server = "$server";

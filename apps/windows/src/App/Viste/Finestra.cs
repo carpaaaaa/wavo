@@ -373,6 +373,7 @@ public sealed class BarraAlta : UserControl
         Content = riga;
         Disegna();
         this.Osserva(app, Disegna, nameof(AppModel.PuoIndietro), nameof(AppModel.PuoAvanti), nameof(AppModel.TestoAperto), nameof(AppModel.Profilo));
+        this.Osserva(Aggiornamenti.Comune, Disegna, nameof(Aggiornamenti.Stato));
         this.Osserva(app, () => { if (campo.Text != app.Ricerca) campo.Text = app.Ricerca; }, nameof(AppModel.Ricerca));
     }
 
@@ -389,7 +390,15 @@ public sealed class BarraAlta : UserControl
             Child = Fila(8, new Avatar(app.Rete, app.Profilo?.Foto, app.Profilo?.Nome ?? "", 28, Tema.AccentoBase), nome),
         }.Fondo("Piano");
         destra.Children.Clear();
-        destra.Children.Add(Premi(pillola, () => app.Vai(Pagina.Profilo), "Profile").Allinea(v: VerticalAlignment.Center));
+        var profilo = Premi(pillola, () => app.Vai(Pagina.Profilo), "Profile").Allinea(v: VerticalAlignment.Center);
+        // la versione nuova è scaricata: si installa da sola al prossimo avvio, o subito da qui
+        if (Aggiornamenti.Comune.Stato == Aggiornamenti.Fase.Pronto)
+        {
+            var aggiorna = new Pillola("Restart to update", Aggiornamenti.Comune.Riavvia) { VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(aggiorna, $"{(global::App.Marchio.Nome)} {Aggiornamenti.Comune.VersioneNuova} is ready");
+            destra.Children.Add(Fila(8, aggiorna, profilo));
+        }
+        else destra.Children.Add(profilo);
     }
 
     static Button Tondo(string icona, string etichetta, bool attivo, Action azione)

@@ -29,6 +29,11 @@ packages:
   # Il client del server: account, amici, libreria, playlist, ascolto, classifica.
   PlayerCloud:
     path: ../../Packages/PlayerCloud
+  # Gli aggiornamenti della copia da scaricare: Sparkle legge appcast.xml dal sito e installa il DMG firmato.
+  # La stessa versione di Charland.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 
 settings:
   base:
@@ -77,8 +82,13 @@ targets:
       - package: PlayerTap
         product: PlayerTap
       - package: PlayerCloud
+      - package: Sparkle
     settings:
       base:
+        # La chiave pubblica Ed25519 che verifica ogni aggiornamento scaricato (SUPublicEDKey). La privata sta solo nel
+        # Portachiavi di chi pubblica (account «wavo» di Sparkle). Se cambia, le copie già installate rifiutano gli
+        # aggiornamenti nuovi: non cambiarla. Scripts/rilascio.sh --prova la sostituisce con una usa e getta.
+        SPARKLE_CHIAVE_PUBBLICA: SA2zKSaKorsffIGAwTbOnAluyLKDnU85RvD6abMQk44=
         ENABLE_APP_SANDBOX: NO
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -104,3 +114,9 @@ targets:
         # Il server in locale, durante lo sviluppo, risponde in http su questa macchina.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Sparkle, solo nella copia da scaricare (compilata da Scripts/rilascio.sh con UFFICIALE): l'elenco delle
+        # versioni sul sito, la chiave che verifica i DMG e il controllo di serie una volta al giorno, senza chiedere
+        # prima il permesso. Le build di sviluppo non creano l'updater e queste voci restano lì ferme.
+        SUFeedURL: https://wavo.charstudio.app/download/appcast.xml
+        SUPublicEDKey: $(SPARKLE_CHIAVE_PUBBLICA)
+        SUEnableAutomaticChecks: true

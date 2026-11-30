@@ -8,6 +8,12 @@ import SwiftUI
 @main
 enum Avvio {
     static func main() {
+        // Che copia è: «ufficiale» (quella da scaricare, con gli aggiornamenti accesi) o «sviluppo». Lo chiede
+        // Scripts/rilascio.sh prima di firmare: una copia uscita senza aggiornamenti non si potrebbe più aggiornare.
+        if CommandLine.arguments.contains("--ufficiale") {
+            print(Aggiornamenti.attivi ? "ufficiale" : "sviluppo")
+            exit(0)
+        }
         // Le immagini (foto, banner, copertine) restano sul Mac: il server le manda con la cache di un anno, ma la cache
         // di serie è piccola e le riscaricherebbe. 64 MB in memoria, 512 MB su disco: meno richieste, meno costi.
         URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
@@ -29,6 +35,12 @@ enum Avvio {
 
 struct PlayerApp: App {
     @State private var app = AppModel()
+    private let aggiornamenti = Aggiornamenti.comune
+
+    init() {
+        // gli aggiornamenti (solo nella copia da scaricare): il controllo di ogni giorno parte da qui
+        aggiornamenti.avvia()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -54,6 +66,13 @@ struct PlayerApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            #if UFFICIALE
+            // nel menu dell'app, sotto «About», come nelle app del Mac con Sparkle
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { aggiornamenti.cerca() }
+                    .disabled(!aggiornamenti.puoCercare)
+            }
+            #endif
             CommandMenu("Playback") {
                 Button(app.lettore.suona ? "Pause" : "Play") { app.lettore.alterna() }
                     .keyboardShortcut(.space, modifiers: [])

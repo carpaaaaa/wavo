@@ -50,5 +50,11 @@
 	<string>Wavo reads the playlists in your Apple Music library so you can bring them here. It never changes your library.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>The app listens to its own audio so the equalizer can shape songs from the web player. It never records other apps.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://wavo.charstudio.app/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>$(SPARKLE_CHIAVE_PUBBLICA)</string>
 </dict>
 </plist>
