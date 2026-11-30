@@ -144,6 +144,15 @@ final class ServerSociale: ServizioSociale {
         return AnteprimaLegame(anteprima)
     }
 
+    /// Il mio diritto ai bonus com'è adesso sul server, con una richiesta sola (`GET /v1/me`): il controllo leggero di
+    /// `Server.rileggiDiritto`. Nullo se la lettura non riesce (rete giù, server che non risponde). Non tocca `io` né
+    /// `perks`: se il diritto è cambiato, chi chiama rilegge il profilo intero (`mio()`), che li aggiorna insieme. Così il
+    /// foglio aperto confronta sempre il salvataggio con il profilo che ha visto.
+    func diritto() async -> Bool? {
+        guard let me = try? await client.me() else { return nil }
+        return me.perks?.member ?? false
+    }
+
     private func mio() async throws -> Profilo {
         let client = self.client
         let me = try await alServer { try await client.me() }

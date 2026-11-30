@@ -35,6 +35,42 @@ sessione del server). Qui: cosa fa l'app Mac, dove sta, misure e colori, così c
   (`PassoSalvataggio`, `avanza` in `Viste/FoglioModificaProfilo.swift`), la pagina del profilo si rilegge, e un nuovo
   «Save» rimanda solo quello che manca (un'immagine già caricata non si ricarica).
 
+## Quando il diritto cambia, senza riavviare
+
+Il server dà il badge `member` dal webhook di Buy Me a Coffee (`POST /v1/hooks/bmc`, `server/src/support.js`) e crea una
+notifica `badge` con `data.badge_id = "member"` (la `ref` sul server è `member`, ma nel JSON delle notifiche non c'è:
+si guarda `data.badge_id`). L'app se ne accorge da sola, in tre modi, tutti in `Stato/Server.swift`:
+
+- **Ritorno all'app**: a ogni `didBecomeActive` si rilegge il diritto, al massimo una volta ogni 30 secondi (accanto al
+  controllo periodico, che resta a una volta al minuto).
+- **Dopo «Become a member»**: tutti i posti che aprono la pagina di Buy Me a Coffee passano da un punto solo
+  (`AppModel.apriPaginaMembri`: il pulsante e i bonus chiusi del foglio del profilo, le due righe del pannello della
+  jam), che fa partire `Server.aspettaMembro`. Per 10 minuti dal tocco, finché il diritto non arriva, si rilegge ogni
+  10 secondi, ma SOLO con l'app davanti: chi tocca il pulsante finisce nel browser, l'app va dietro e il giro si ferma
+  (`didResignActive` lo cancella, nessun timer in sottofondo). Al ritorno (`didBecomeActive`) si rilegge subito, senza
+  il limite dei 30 secondi, e il giro riparte. Finisce quando `perks.member` è vero, dopo 10 minuti o all'uscita.
+- **Notifica**: nel controllo periodico (`GET /v1/me/pulse`, `leggiInviti`) una notifica `badge` non letta e non ancora
+  vista con `badge_id` `member` fa rileggere subito, se il profilo mostrato non è già membro.
+
+La lettura (`Server.rileggiDiritto`) costa poco: UNA richiesta, `GET /v1/me` (`ServerSociale.diritto`), che non tocca
+niente. Solo se `perks.member` è diverso da `membro` del profilo che l'app mostra si rilegge il profilo intero (`mio()`:
+`/v1/me`, numeri e playlist) e lo si mette in `app.profilo`. Letture che arrivano insieme (ritorno, attesa, notifica)
+diventano una. Una lettura andata male (rete giù, server che non risponde) non cambia niente. Niente blocca la finestra:
+tutto è asincrono. Se nel frattempo si è usciti o è entrato un altro account, quello che torna si butta.
+
+La pagina del profilo segue `app.profilo` da sola. Il foglio del profilo aperto (`prendiDiritto` in
+`Viste/FoglioModificaProfilo.swift`) guarda `app.profilo?.membro`: quando cambia, lucchetti e cartellini «Members»
+spariscono (o tornano), e sotto i bonus compare da sola «Unlocked with your membership. Thank you.». Il foglio NON si
+ricarica (si perderebbe quello che si sta scrivendo): i campi che il server manda solo a chi ha il diritto (`bordo`,
+`anello`, `sfondo`, velo, sfocatura) e i badge prendono il valore nuovo nell'originale, e nella bozza solo dove non sono
+stati toccati. Così un «Save» subito dopo non cancella sul server il bordo, l'anello o l'immagine che il server ha appena
+rimandato (vedi il salvataggio qui sotto). Windows: stessa cosa, stessi tempi (30 secondi, 10 secondi per 10 minuti,
+mai col programma dietro).
+
+Prova senza finestre: `PROVA_DIVENTA_MEMBRO=<secondi>` (solo DEBUG, dati di prova) fa diventare membro il mio profilo
+dopo quei secondi, col bordo e l'anello Gold «tornati dal server»; con `PROVA_SENZA_BADGE=1` si parte da non membro
+(`SCATTO_VISTA=foglio:modificaProfilo PROVA_SCHEDA=aspetto PROVA_SCORRI=membri`, oppure `SCATTO_VISTA=profilo`).
+
 ## A1. Bordo della scheda (`plate`)
 
 Campo `plate: { "style": "gold" | "shadow" | "dither" }` o `null`. Codice: `Design/TemiMembri.swift` (`BordoScheda`,
@@ -246,3 +282,6 @@ si lascia cadere un file.
   Coffee. Le catture sono ferme (un fotogramma); i giri e i respiri non sono stati misurati con Instruments.
 - Niente contro il server vero (stanze pubbliche, `perks`, 403 `members_only`): solo contro le forme del contratto e il
   mondo di prova.
+- L'aggiornamento senza riavviare è provato solo nel mondo di prova (`PROVA_DIVENTA_MEMBRO`, catture del foglio e del
+  profilo): il giro col server vero (webhook, notifica `badge`, ritorno dal browser, 10 secondi per 10 minuti) no,
+  perché il webhook in produzione non è ancora configurato.

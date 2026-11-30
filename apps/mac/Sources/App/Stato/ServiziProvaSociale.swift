@@ -343,6 +343,18 @@ final class MondoProva {
 
     func imposta(mio profilo: Profilo) { mio = profilo }
 
+    /// Solo per le prove (`PROVA_DIVENTA_MEMBRO`): il mio profilo diventa membro come quando il badge `member` arriva dal
+    /// server, e il server rimanda il bordo e l'anello Gold salvati prima.
+    func diventaMembro() async {
+        var profilo = await mioProfilo()
+        guard !profilo.membro else { return }
+        profilo.badgeOttenuti.append(Badge(id: "member", livello: 1, ottenuto: Date()))
+        profilo.membro = true
+        profilo.bordo = .oro
+        profilo.anello?.tema = .oro
+        mio = profilo
+    }
+
     /// Il profilo di un'altra persona: inventato a partire dal suo posto nell'elenco, sempre uguale.
     func profilo(di handle: String) async throws -> Profilo {
         guard let posto = persone.firstIndex(where: { $0.handle == handle }) else { throw Avviso("Can't find anyone with this name.") }

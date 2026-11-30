@@ -128,6 +128,11 @@ struct FoglioModificaProfilo: View {
         // le immagini animate si fermano con il movimento ridotto, anche quelle dei selettori
         .environment(\.effettiSpenti, fermo || ridotti)
         .task { await carica() }
+        // il diritto ai bonus può cambiare col foglio aperto (membership presa nel browser, o finita): `Server.rileggiDiritto`
+        // rimette il profilo nell'app, il foglio lo prende senza perdere quello che si sta cambiando
+        .onChange(of: app.profilo?.membro) { _, _ in
+            if let nuovo = app.profilo { prendiDiritto(da: nuovo) }
+        }
     }
 
     /// Apre il ritaglio per un file appena scelto. Se il file non si legge come immagine, si usa così com'è.
@@ -407,7 +412,7 @@ struct FoglioModificaProfilo: View {
                 Text(indizioMembri ?? "Borders, ring themes and the whole card image come with a Buy Me a Coffee membership, any tier.")
                     .carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Pillola(titolo: "Become a member", quieta: true) { NSWorkspace.shared.open(TestiMembri.pagina) }
+                Pillola(titolo: "Become a member", quieta: true) { app.apriPaginaMembri() }
             }
         }
     }
@@ -416,7 +421,7 @@ struct FoglioModificaProfilo: View {
     private func soloMembri(_ cosa: String) -> Bool {
         guard !bozza.membro else { return true }
         indizioMembri = "\(cosa) is for members. Opening Buy Me a Coffee."
-        if Prova.valore("PROVA_SCHEDA") == nil { NSWorkspace.shared.open(TestiMembri.pagina) }
+        if Prova.valore("PROVA_SCHEDA") == nil { app.apriPaginaMembri() }
         return false
     }
 
@@ -805,6 +810,31 @@ struct FoglioModificaProfilo: View {
         legami = profilo.legami.map { LegameBozza(tipo: $0.tipo, testo: $0.url.absoluteString) }
         discord = profilo.discord ?? ""
         interaScelta = profilo.schedaIntera
+    }
+
+    /// Il diritto ai bonus è cambiato mentre il foglio è aperto: lucchetti, cartellini e la riga sotto i bonus seguono da
+    /// soli. Quello che il server manda solo a chi ha il diritto (bordo, anello coi temi, immagine dietro la scheda, velo,
+    /// sfocatura) e i badge diventano quelli nuovi nell'originale, e nella bozza solo dove non sono stati toccati: le
+    /// modifiche in corso restano, e un «Save» dopo non cancella sul server il tema o l'immagine appena tornati.
+    private func prendiDiritto(da nuovo: Profilo) {
+        guard var vecchio = originale, vecchio.membro != nuovo.membro else { return }
+        let interaToccata = interaScelta != vecchio.schedaIntera
+        func prendi<T: Equatable>(_ campo: WritableKeyPath<Profilo, T>) {
+            if bozza[keyPath: campo] == vecchio[keyPath: campo] { bozza[keyPath: campo] = nuovo[keyPath: campo] }
+            vecchio[keyPath: campo] = nuovo[keyPath: campo]
+        }
+        withAnimation(fermo ? nil : Tema.breve) {
+            prendi(\.membro)
+            prendi(\.badgeOttenuti)
+            prendi(\.bordo)
+            prendi(\.anello)
+            prendi(\.sfondo)
+            prendi(\.schedaOpacita)
+            prendi(\.schedaSfocatura)
+            originale = vecchio
+            if !interaToccata { interaScelta = vecchio.schedaIntera }
+            indizioMembri = nil
+        }
     }
 
     private func controllaHandle() async {

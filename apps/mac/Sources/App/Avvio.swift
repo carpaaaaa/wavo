@@ -142,6 +142,17 @@ enum Scatto {
             // gli account, fa ogni passo e scrive accanto all'immagine un .json con quello che è tornato.
             // Senza, il mondo di prova di sempre.
             if Server.scelto { await ProvaServer.esegui(modello, percorso: percorso, vista: parti[0]) } else { await Dimostrazione.carica(in: modello) }
+            #if DEBUG
+            // `PROVA_DIVENTA_MEMBRO=<secondi>`: dopo quei secondi il mio profilo di prova diventa membro e torna nell'app,
+            // come fa `Server.rileggiDiritto` col server vero (con `PROVA_SENZA_BADGE=1` si parte da non membro)
+            if let dopo = Double(ambiente["PROVA_DIVENTA_MEMBRO"] ?? "") {
+                Task {
+                    try? await Task.sleep(for: .seconds(dopo))
+                    await MondoProva.comune.diventaMembro()
+                    modello.profilo = try? await modello.servizi.sociale.profilo(handle: nil)
+                }
+            }
+            #endif
             // `SCATTO_BRANO` sceglie quale brano delle classifiche far partire (di serie il primo)
             let posto = Int(ambiente["SCATTO_BRANO"] ?? "") ?? 0
             let partenza = Date()

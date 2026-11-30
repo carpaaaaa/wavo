@@ -177,6 +177,13 @@ final class AppModel {
         if !Server.fuoriSchermo, tap.isEnabled != suono.equalizzatoreWeb { tap.isEnabled = suono.equalizzatoreWeb }
     }
 
+    /// Apre la pagina della membership (Buy Me a Coffee). Col server, nei 10 minuti dopo si ricontrolla il diritto ai
+    /// bonus (`Server.aspettaMembro`): chi si abbona nel browser li trova aperti tornando all'app, senza riavviarla.
+    func apriPaginaMembri() {
+        NSWorkspace.shared.open(TestiMembri.pagina)
+        if Server.scelto { Server.comune.aspettaMembro() }
+    }
+
     func vai(_ nuova: Pagina) {
         testoAperto = false
         pannello = nil
