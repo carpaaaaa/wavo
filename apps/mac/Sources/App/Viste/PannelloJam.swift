@@ -49,11 +49,16 @@ struct PannelloJam: View {
                     .carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
             }
             if membro {
-                // come sulla tavola: titolo, una riga e se compare nei consigliati degli altri
+                // come sulla tavola: titolo, una riga e se compare nei consigliati degli altri. Titolo e riga arrivano già
+                // scritti, quelli dell'ultima stanza aperta su questo Mac (`UltimaStanza`), e si possono cambiare
                 CampiAnnuncio(annuncio: $annuncio)
                 PillolaLarga(titolo: annuncio.vuoto ? "Start a jam" : "Start room", attesa: attesa) {
                     let voluto = annuncio
-                    fai { try await app.servizi.jam.apri(annuncio: voluto) }
+                    let chi = app.servizi.account.account?.id
+                    fai {
+                        try await app.servizi.jam.apri(annuncio: voluto)
+                        UltimaStanza.ricorda(voluto, account: chi)
+                    }
                 }
             } else {
                 PillolaLarga(titolo: "Start a jam", attesa: attesa) { fai { try await app.servizi.jam.apri() } }
@@ -94,6 +99,16 @@ struct PannelloJam: View {
             let pulito = String(nuovo.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(6))
             if pulito != nuovo { codice = pulito }
         }
+        .onAppear(perform: precompila)
+        // il diritto può arrivare col pannello aperto (un caffè appena offerto): allora i campi compaiono già scritti
+        .onChange(of: membro) { precompila() }
+    }
+
+    /// Titolo e riga dell'ultima stanza, se i campi sono vuoti e se posso usarli: senza il diritto alle stanze pubbliche
+    /// i campi non ci sono e niente parte, come vuole il server. «Show in Rooms for you» resta spento: si sceglie ogni volta.
+    private func precompila() {
+        guard membro, annuncio.vuoto, let ultima = UltimaStanza.leggi(account: app.servizi.account.account?.id) else { return }
+        annuncio = AnnuncioStanza(titolo: ultima.titolo, riga: ultima.riga, pubblica: false)
     }
 
     // MARK: Dentro una jam
@@ -144,8 +159,11 @@ struct PannelloJam: View {
                         Spacer(minLength: 0)
                         pulsante("Save") {
                             let voluto = annuncio
+                            let chi = app.servizi.account.account?.id
                             fai {
                                 try await app.servizi.jam.imposta(annuncio: voluto)
+                                // un titolo nuovo diventa quello che la prossima stanza propone
+                                if jam.sonoIlPadrone { UltimaStanza.ricorda(voluto, account: chi) }
                                 withAnimation(Tema.molla) { cambiaAnnuncio = false }
                             }
                         }

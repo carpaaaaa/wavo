@@ -242,6 +242,15 @@ lucchetto quando chiusa):
   progetto «Start a jam» e la riga «Name your room and show it in Rooms for you. Any support unlocks it, even a single
   coffee.» col cartellino «Supporters» (lo stesso oro del cartellino «Members», `CartellinoMembri(testo:)`) che apre
   Buy Me a Coffee (`apriPaginaMembri(stanze: true)`).
+- Il nome dell'ultima stanza (richiesta di carpa del 30 novembre: «non devi mettere sempre il nome»): aprendo il pannello,
+  «Title» e «A line about it» arrivano già scritti con quelli dell'ultima stanza aperta su questo Mac, e si cambiano.
+  «Show in Rooms for you» invece parte sempre spento: aprire la stanza a chiunque si sceglie ogni volta, un tocco, e
+  ricordato acceso metterebbe fra le pubbliche una jam pensata per gli amici. Si ricorda dopo che una stanza col titolo
+  si è aperta e dopo un titolo cambiato con la matita (un titolo tolto non cancella quello ricordato). Solo in locale,
+  una chiave per account: UserDefaults `ultimaStanza.<id account>` = `{ titolo, riga }` (`Stato/UltimaStanza.swift`).
+  Senza il diritto alle stanze pubbliche i campi non ci sono e il titolo ricordato non parte (resta per quando il
+  diritto torna); se il diritto arriva col pannello aperto i campi compaiono già scritti. Prova:
+  `PROVA_ULTIMA_STANZA=<titolo>|<riga>` (non scrive le preferenze; le catture non le scrivono mai).
 - Le stanze in lista: `Scoperta.caricaStanze` (in `Stato/Scoperta.swift`) chiede `GET /v1/jams` al massimo ogni 30
   secondi (il server tiene la lista in cache 30 secondi; limitatore RL_SEARCH, 30 al minuto), anche quando il resto
   della Home è fatto da poco e non si rilegge: una stanza aperta adesso si consiglia subito, anche se è l'unica. Le
