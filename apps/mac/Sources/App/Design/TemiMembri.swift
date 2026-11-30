@@ -1,9 +1,11 @@
 import AppKit
+import PlayerCloud
 import SwiftUI
 
-// I temi dei membri (tavola design/tavola-membri, scelta di carpa del 30 novembre): Gold, Shadow e Dither, uguali per il
-// bordo della scheda del profilo e per l'anello della foto, scelti separati. In più l'aura «Raggi» dietro la coppa del
-// primo posto del mese.
+// I temi dei membri (tavola design/tavola-membri, scelta di carpa del 30 novembre): Gold, Shadow e Neon, uguali per il
+// bordo della scheda del profilo e per l'anello della foto, scelti separati. Neon («Insegna», tavola design/tavola-neon)
+// ha preso il posto di Dither lo stesso giorno: sta in Insegna.swift. In più l'aura «Raggi» dietro la coppa del primo
+// posto del mese.
 //
 // Come lavorano, per non pesare (regole imparate su questo Mac):
 // - niente sfumature coniche o radiali ridisegnate a ogni fotogramma: i colori stanno in immagini disegnate una volta
@@ -12,7 +14,7 @@ import SwiftUI
 //   cambia la forma, quindi niente maschera; solo il bordo della scheda (un rettangolo arrotondato) ruota dentro una
 //   maschera ferma ad anello, grande quanto la scheda e non di più;
 // - nessuna sfocatura sopra una cosa che gira: l'alone dell'ombra è un'immagine sfumata fatta una volta per misura;
-// - il retino si disegna una volta per misura in un `Canvas`, e «respira» solo con l'opacità;
+// - il neon è fatto di pezzi disegnati una volta col loro bagliore, e si accende e si spegne solo con l'opacità;
 // - tutto fermo con «Reduce motion» del sistema o con «Reduce profile effects» dell'app (`effettiSpenti`), e quando la
 //   finestra non è attiva (`scenePhase`);
 // - le immagini si fanno sul thread principale la prima volta che servono (le ruote già all'avvio, fuori da lì), con
@@ -20,13 +22,16 @@ import SwiftUI
 
 /// Uno dei tre temi dei membri. Il valore grezzo è quello del server (`plate.style`, `avatar_ring.style`).
 enum TemaMembro: String, CaseIterable, Hashable {
-    case oro = "gold", ombra = "shadow", retino = "dither"
+    case oro = "gold", ombra = "shadow", neon = "neon"
+
+    /// Dal nome del server, compreso `dither`, il nome di prima di `neon` (`PlateStyle.currentName`).
+    init?(id: String) { self.init(rawValue: PlateStyle.currentName(id)) }
 
     var nome: String {
         switch self {
         case .oro: "Gold"
         case .ombra: "Shadow"
-        case .retino: "Dither"
+        case .neon: "Neon"
         }
     }
 }
@@ -75,38 +80,9 @@ private struct Gira: ViewModifier {
 }
 
 extension View {
-    fileprivate func gira(_ periodo: Double, inverso: Bool = false) -> some View {
+    /// Il giro dei temi, anche per le figure delle decorazioni (DecorazioniFoto.swift).
+    func gira(_ periodo: Double, inverso: Bool = false) -> some View {
         modifier(Gira(periodo: periodo, inverso: inverso))
-    }
-}
-
-/// Il respiro del retino: due opacità che si scambiano piano. Ferme col movimento ridotto.
-private struct Respiro: ViewModifier {
-    let da: Double
-    let a: Double
-    var ritardo = false
-
-    @Environment(\.effettiSpenti) private var effettiSpenti
-    @Environment(\.accessibilityReduceMotion) private var movimentoRidotto
-    @Environment(\.scenePhase) private var fase
-    @State private var su = false
-
-    /// Fermo anche a finestra non attiva, come il giro.
-    private var spenti: Bool { effettiSpenti || movimentoRidotto || fase != .active }
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(spenti ? a : (su != ritardo ? a : da))
-            .onAppear(perform: avvia)
-            .onChange(of: spenti) { avvia() }
-    }
-
-    private func avvia() {
-        var ferma = Transaction()
-        ferma.disablesAnimations = true
-        withTransaction(ferma) { su = false }
-        guard !spenti, Prova.valore("PROVA_GIRO") == nil else { return }
-        withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { su = true }
     }
 }
 
@@ -124,8 +100,8 @@ enum TelaTemi {
     nonisolated static let ombraFilo: [Fermata] = [(0, 0x0B0414), (0.25, 0x8B5CF6), (0.5, 0x0B0414), (0.75, 0x6D28D9), (1, 0x0B0414)]
     static let ombraAnelloAura: [Fermata] = [(0, 0x000000), (0.25, 0x7C3AED), (0.5, 0x0B0414), (0.75, 0xA855F7), (1, 0x000000)]
     static let ombraAnelloFilo: [Fermata] = [(0, 0x0B0414), (0.25, 0xA78BFA), (0.5, 0x0B0414), (0.75, 0x7C3AED), (1, 0x0B0414)]
-    /// Il rosso fragola dell'app, quello del retino.
-    static let fragola: UInt32 = 0xF71735
+    /// Il viola delle decorazioni della foto sull'anello Shadow (tavola del neon, `.deco-ombra .tinta`).
+    nonisolated static let ombraFigura: [Fermata] = [(0, 0x3B1785), (0.25, 0xC4B5FD), (0.5, 0x3B1785), (0.75, 0x8B5CF6), (1, 0x3B1785)]
 
     /// Il colore di una sfumatura conica al punto `t` (da 0 a 1 lungo il giro).
     nonisolated static func colore(_ fermate: [Fermata], _ t: Double) -> (Double, Double, Double) {
@@ -179,9 +155,10 @@ enum TelaTemi {
         }
     }
 
-    /// Le tre ruote, fatte una volta: da `preparaRuote` all'avvio, o qui la prima volta che servono se non sono pronte.
+    /// Le quattro ruote, fatte una volta: da `preparaRuote` all'avvio, o qui la prima volta che servono se non sono pronte.
     private static var ruote: [String: CGImage] = [:]
-    private static let fermateRuote: [(String, [Fermata])] = [("oro", oro), ("ombraAura", ombraAura), ("ombraFilo", ombraFilo)]
+    private static let fermateRuote: [(String, [Fermata])] = [("oro", oro), ("ombraAura", ombraAura), ("ombraFilo", ombraFilo),
+                                                              ("ombraFigura", ombraFigura)]
 
     private static func ruotaFatta(_ nome: String, _ fermate: [Fermata]) -> CGImage? {
         if let fatta = ruote[nome] { return fatta }
@@ -193,11 +170,12 @@ enum TelaTemi {
     static var ruotaOro: CGImage? { ruotaFatta("oro", oro) }
     static var ruotaOmbraAura: CGImage? { ruotaFatta("ombraAura", ombraAura) }
     static var ruotaOmbraFilo: CGImage? { ruotaFatta("ombraFilo", ombraFilo) }
+    static var ruotaOmbraFigura: CGImage? { ruotaFatta("ombraFigura", ombraFigura) }
 
     /// Le ruote non cambiano più dopo fatte: passano dal lavoro di sfondo al thread principale senza rischi.
     private struct Ruote: @unchecked Sendable { let fatte: [(String, CGImage?)] }
 
-    /// Disegna le tre ruote fuori dal thread principale, all'avvio: la prima scheda con un bordo non le aspetta. Se una
+    /// Disegna le ruote fuori dal thread principale, all'avvio: la prima scheda con un bordo non le aspetta. Se una
     /// scheda arriva prima se la fa da sé, e quella di sfondo non la sostituisce.
     static func preparaRuote() {
         guard ruote.isEmpty else { return }
@@ -289,8 +267,8 @@ enum TelaTemi {
 ///
 /// Misure, dalla tavola: Gold è un filo d'oro di 3 punti fuori dalla scheda, con la luce che fa un giro in 9 secondi, più
 /// un filo chiaro di 1 punto dentro (`BordoSchedaSopra`). Shadow è un'aura nera e viola fino a circa 30 punti fuori,
-/// che gira in 8 secondi, più un filo viola di 2 punti che gira al contrario. Dither è un filo fragola di 1,5 punti e
-/// fuori i punti fragola, quadrati di 2 punti, che si diradano in 12 punti e respirano in 3,2 secondi.
+/// che gira in 8 secondi, più un filo viola di 2 punti che gira al contrario. Neon sta tutto sopra la scheda
+/// (`BordoSchedaSopra`, `BordoInsegna` in Insegna.swift): qui non disegna niente.
 struct BordoScheda: View {
     let tema: TemaMembro
     var raggio: CGFloat = 22
@@ -327,16 +305,8 @@ struct BordoScheda: View {
                                 .strokeBorder(lineWidth: 2)
                                 .frame(width: w + 4, height: h + 4)
                         }
-                case .retino:
-                    RetinoBordo(forma: .scheda(raggio: raggio), dentro: 0, fuori: 6)
-                        .frame(width: w + 24, height: h + 24)
-                        .modifier(Respiro(da: 0.55, a: 1))
-                    RetinoBordo(forma: .scheda(raggio: raggio), dentro: 6, fuori: 12)
-                        .frame(width: w + 24, height: h + 24)
-                        .modifier(Respiro(da: 0.4, a: 0.85, ritardo: true))
-                    RoundedRectangle(cornerRadius: raggio + 1.5, style: .continuous)
-                        .strokeBorder(Color(hex: TelaTemi.fragola), lineWidth: 1.5)
-                        .frame(width: w + 3, height: h + 3)
+                case .neon:
+                    EmptyView()
                 }
             }
             .frame(width: w, height: h)
@@ -357,100 +327,24 @@ struct BordoScheda: View {
     }
 }
 
-/// Quello che il bordo mette sopra la scheda: per Gold un filo chiaro di 1 punto appena dentro il bordo.
+/// Quello che il bordo mette sopra la scheda: per Gold un filo chiaro di 1 punto appena dentro il bordo, per Neon
+/// tutta l'insegna (il tubo sta fuori dalla scheda, ma il bagliore e il riflesso entrano appena, come sulla tavola).
 struct BordoSchedaSopra: View {
     let tema: TemaMembro
     var raggio: CGFloat = 22
 
     var body: some View {
-        if tema == .oro {
+        switch tema {
+        case .oro:
             RoundedRectangle(cornerRadius: raggio, style: .continuous)
                 .strokeBorder(Color(hex: 0xFFECB4, alfa: 0.22), lineWidth: 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        case .neon:
+            BordoInsegna(raggio: raggio)
+        case .ombra:
+            EmptyView()
         }
-    }
-}
-
-// MARK: - Il retino
-
-/// Il retino fragola: quadrati di 2 punti su una griglia di 2, accesi secondo una matrice di Bayer 4x4 e sempre più radi
-/// lontano dal bordo, a pixel netti. Si disegna una volta per misura; si muove solo l'opacità (`Respiro`).
-/// `dentro` e `fuori` sono i punti dal bordo della forma fra cui disegnare.
-struct RetinoBordo: View {
-    enum Forma: Hashable {
-        /// Il bordo di una scheda col suo raggio: la vista è grande quanto la scheda e il retino sta fuori.
-        case scheda(raggio: CGFloat)
-        /// Un cerchio di quel raggio al centro della vista.
-        case cerchio(raggio: CGFloat)
-    }
-
-    let forma: Forma
-    let dentro: CGFloat
-    let fuori: CGFloat
-    /// Quanto è largo tutto il retino: la densità va da piena a zero in questa distanza.
-    var ampiezza: CGFloat = 12
-
-    private static let bayer: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { ($0 + 0.5) / 16 }
-
-    var body: some View {
-        Canvas { contesto, misura in
-            var punti = Path()
-            let cella: CGFloat = 2
-            switch forma {
-            case .scheda(let raggio):
-                // la vista è più grande della scheda di `ampiezza` punti per lato: la scheda sta al centro
-                let m = ampiezza
-                let w = misura.width - 2 * m, h = misura.height - 2 * m
-                let colonne = Int((misura.width / cella).rounded(.up)), righe = Int((misura.height / cella).rounded(.up))
-                for riga in 0..<righe {
-                    let y = CGFloat(riga) * cella
-                    // le righe che toccano i bordi alto e basso, angoli compresi: lì si guardano tutte le colonne
-                    let suFascia = y < m + raggio || y > m + h - raggio - cella
-                    for colonna in 0..<colonne {
-                        let x = CGFloat(colonna) * cella
-                        // nelle altre righe la scheda copre tutto fra i due lati: si salta
-                        if !suFascia, x >= m, x <= m + w - cella { continue }
-                        let d = Self.distanza(x - m + cella / 2, y - m + cella / 2, w, h, raggio)
-                        if accesa(d, riga, colonna) { punti.addRect(CGRect(x: x, y: y, width: cella, height: cella)) }
-                    }
-                }
-            case .cerchio(let raggio):
-                let centro = CGPoint(x: misura.width / 2, y: misura.height / 2)
-                let estensione = raggio + fuori
-                let primo = Int(((centro.x - estensione) / cella).rounded(.down)), ultimo = Int(((centro.x + estensione) / cella).rounded(.up))
-                let primaRiga = Int(((centro.y - estensione) / cella).rounded(.down)), ultimaRiga = Int(((centro.y + estensione) / cella).rounded(.up))
-                for riga in primaRiga...ultimaRiga {
-                    for colonna in primo...ultimo {
-                        let x = CGFloat(colonna) * cella, y = CGFloat(riga) * cella
-                        let dx = x + cella / 2 - centro.x, dy = y + cella / 2 - centro.y
-                        let d = (dx * dx + dy * dy).squareRoot() - raggio
-                        if accesa(d, riga, colonna) { punti.addRect(CGRect(x: x, y: y, width: cella, height: cella)) }
-                    }
-                }
-            }
-            contesto.fill(punti, with: .color(Color(hex: TelaTemi.fragola)))
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// Vero se la cella a `d` punti dal bordo è accesa: dentro la fascia, e la densità a quella distanza supera la soglia
-    /// della matrice. La densità parte da 0,6 sul bordo (quasi una scacchiera) e scende a zero a `ampiezza` punti.
-    private func accesa(_ d: CGFloat, _ riga: Int, _ colonna: Int) -> Bool {
-        guard d >= dentro, d < fuori else { return false }
-        let t = Double(min(1, max(0, d / ampiezza)))
-        let densita = 0.6 * pow(1 - t, 1.5)
-        let soglia = Self.bayer[(abs(riga) % 4) * 4 + abs(colonna) % 4]
-        return densita > soglia
-    }
-
-    /// La distanza di un punto dal bordo di un rettangolo arrotondato (positiva fuori), in punti.
-    static func distanza(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ raggio: CGFloat) -> CGFloat {
-        let px = abs(x - w / 2), py = abs(y - h / 2)
-        let qx = px - (w / 2 - raggio), qy = py - (h / 2 - raggio)
-        let fuori = (max(qx, 0) * max(qx, 0) + max(qy, 0) * max(qy, 0)).squareRoot()
-        return fuori + min(max(qx, qy), 0) - raggio
     }
 }
 
@@ -461,7 +355,7 @@ struct RetinoBordo: View {
 ///
 /// Misure: Gold è un filo d'oro di 3 punti (da 4 a 7 punti fuori dalla foto) che gira in 6 secondi. Shadow è un'aura
 /// nera e viola che sfuma fino a 16 punti fuori, in 5 secondi, più un filo viola di 1,5 punti che gira al contrario.
-/// Dither sono i punti fragola da 4 a 14 punti fuori, densi vicino alla foto, che respirano in 3,2 secondi.
+/// Neon è il tubo rosso a otto pezzi (`AnelloInsegna` in Insegna.swift).
 struct AnelloTema: View {
     let tema: TemaMembro
     var lato: CGFloat = 88
@@ -484,13 +378,8 @@ struct AnelloTema: View {
                 giro("ombra-filo", tela: lato + 14, fermate: TelaTemi.ombraAnelloFilo, periodo: 5, inverso: true) {
                     TelaTemi.fascia($0, r + 4, r + 5.5, scala: Double(scala))
                 }
-            case .retino:
-                RetinoBordo(forma: .cerchio(raggio: lato / 2), dentro: 4, fuori: 9, ampiezza: 14)
-                    .frame(width: lato + 32, height: lato + 32)
-                    .modifier(Respiro(da: 0.55, a: 1))
-                RetinoBordo(forma: .cerchio(raggio: lato / 2), dentro: 9, fuori: 14, ampiezza: 14)
-                    .frame(width: lato + 32, height: lato + 32)
-                    .modifier(Respiro(da: 0.4, a: 0.85, ritardo: true))
+            case .neon:
+                AnelloInsegna(lato: lato)
             }
         }
         .frame(width: lato, height: lato)
@@ -511,7 +400,8 @@ struct AnelloTema: View {
 
 // MARK: - I campioni del foglio
 
-/// Il tondo di 14 punti che rappresenta un tema nelle scelte del foglio. Fermo, disegnato una volta.
+/// Il tondo di 14 punti che rappresenta un tema nelle scelte del foglio. Fermo, disegnato una volta. Neon è un tondo
+/// scuro con l'insegna in piccolo: quattro pezzi di tubo rosso con l'anima chiara e un filo di bagliore.
 struct CampioneTema: View {
     let tema: TemaMembro
 
@@ -522,24 +412,21 @@ struct CampioneTema: View {
                 Circle().fill(AngularGradient(colors: [0x8A6418, 0xFFF3C4, 0xA9801F, 0xF2CF74, 0x8A6418].map { Color(hex: $0) }, center: .center))
             case .ombra:
                 Circle().fill(AngularGradient(colors: [0x000000, 0x7C3AED, 0x0B0414, 0xA855F7, 0x000000].map { Color(hex: $0) }, center: .center))
-            case .retino:
+            case .neon:
                 Canvas { contesto, misura in
-                    var punti = Path()
-                    var y: CGFloat = 0
-                    var riga = 0
-                    while y < misura.height {
-                        var x: CGFloat = riga % 2 == 0 ? 0 : 1.5
-                        while x < misura.width {
-                            punti.addRect(CGRect(x: x, y: y, width: 1.5, height: 1.5))
-                            x += 3
-                        }
-                        y += 1.5
-                        riga += 1
+                    let centro = CGPoint(x: misura.width / 2, y: misura.height / 2)
+                    contesto.fill(Path(ellipseIn: CGRect(origin: .zero, size: misura)), with: .color(Color(hex: 0x1A0A0E)))
+                    var pezzi = Path()
+                    // quattro quarti di giro con l'aria in alto, a destra, in basso e a sinistra
+                    for i in 0..<4 {
+                        let da = Double(i) * 90 - 90 + 20
+                        pezzi.aggiungiArco(centro: centro, raggio: misura.width / 2 - 3, da: .degrees(da), a: .degrees(da + 50))
                     }
-                    contesto.clip(to: Path(ellipseIn: CGRect(origin: .zero, size: misura)))
-                    contesto.fill(punti, with: .color(Color(hex: TelaTemi.fragola)))
+                    var tubo = contesto
+                    tubo.addFilter(.shadow(color: Color(hex: Insegna.fragola, alfa: 0.8), radius: 1.2))
+                    tubo.stroke(pezzi, with: .color(Color(hex: Insegna.rosso)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    contesto.stroke(pezzi, with: .color(Color(hex: Insegna.anima)), style: StrokeStyle(lineWidth: 0.6, lineCap: .round))
                 }
-                .overlay { Circle().strokeBorder(Color(hex: TelaTemi.fragola), lineWidth: 1) }
             }
         }
         .frame(width: 14, height: 14)

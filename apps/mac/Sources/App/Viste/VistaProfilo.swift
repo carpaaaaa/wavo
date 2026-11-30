@@ -98,7 +98,7 @@ struct Profilo: Hashable {
     enum CarattereNome: String, CaseIterable, Hashable { case jakarta, grotesk, serif, wide }
 
     /// L'anello attorno alla foto: una linea, oppure due, oppure uno dei tre temi dei membri, e la decorazione scelta
-    /// (si disegna nello stesso colore). Il colore di partenza lo dà la prima tinta del profilo; con un tema il colore
+    /// (si disegna nello stesso colore, o con un tema nei colori del tema). Il colore di partenza lo dà la prima tinta del profilo; con un tema il colore
     /// resta salvato ma non si vede.
     struct Anello: Hashable {
         var colore: UInt32
@@ -107,7 +107,8 @@ struct Profilo: Hashable {
         var linea = true
         /// La decorazione scelta (l'id di `AvatarDecoration`, vedi DecorazioniFoto.swift), o nulla.
         var decorazione: String?
-        /// Il tema dei membri al posto della linea (Gold, Shadow, Dither), o nulla.
+        /// Il tema dei membri al posto della linea (Gold, Shadow, Neon), o nulla. Con un tema la decorazione ne prende i
+        /// colori.
         var tema: TemaMembro?
 
         init(colore: UInt32, doppio: Bool = false, linea: Bool = true, decorazione: String? = nil, tema: TemaMembro? = nil) {
@@ -250,8 +251,8 @@ struct PaginaProfilo<Azioni: View>: View {
                 }
             }
             .padding(.horizontal, Tema.margine)
-            // l'aura del bordo Shadow esce di una ventina di punti: in cima le si lascia posto
-            .padding(.top, profilo.bordoVisibile == .ombra ? 26 : 14)
+            // l'aura del bordo Shadow e il bagliore del Neon escono di una ventina di punti: in cima gli si lascia posto
+            .padding(.top, profilo.bordoVisibile == .ombra || profilo.bordoVisibile == .neon ? 26 : 14)
             .padding(.bottom, Tema.sottoLettore)
         }
         .scrollIndicators(.never)
@@ -469,7 +470,8 @@ struct SchedaProfilo<Azioni: View>: View {
             }
         }
         .clipShape(.rect(cornerRadius: raggio, style: .continuous))
-        // il bordo dei membri sta tutto fuori dalla scheda (dietro), con un filo dentro per Gold (sopra)
+        // il bordo dei membri sta tutto fuori dalla scheda (dietro), con un filo dentro per Gold (sopra); il Neon sta
+        // tutto sopra, come un'insegna davanti alla scheda
         .overlay { if let bordo = profilo.bordoVisibile { BordoSchedaSopra(tema: bordo, raggio: raggio) } }
         .background { if let bordo = profilo.bordoVisibile { BordoScheda(tema: bordo, raggio: raggio) } }
         // con il bianco o il nero la scheda può avere il tema opposto a quello dell'app: l'inchiostro lo segue
