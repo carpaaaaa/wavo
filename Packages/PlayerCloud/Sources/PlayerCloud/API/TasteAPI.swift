@@ -1,7 +1,7 @@
 import Foundation
 import PlayerModels
 
-// I gusti condivisi (impostazione «Share my taste», spenta di base): la sintesi si pubblica con `updateProfile`
+// I gusti condivisi (impostazione «Share my taste», accesa di base per gli account nuovi): la sintesi si pubblica con `updateProfile`
 // (`ProfilePatch.taste` e `PrivacyPatch.shareTaste`), quella degli altri arriva nel loro profilo (`PublicUser.taste`) o,
 // per tutti gli amici insieme, da qui.
 

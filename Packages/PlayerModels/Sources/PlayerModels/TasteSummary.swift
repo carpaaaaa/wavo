@@ -1,7 +1,7 @@
 import Foundation
 
-/// La sintesi dei gusti che una persona può scegliere di condividere con i suoi amici (impostazione «Share my taste»,
-/// spenta di base): gli artisti e i generi che ascolta di più, ognuno con un peso da 0 (escluso) a 1, il primo vale 1.
+/// La sintesi dei gusti che una persona condivide con i suoi amici (impostazione «Share my taste», accesa di base per
+/// gli account nuovi): gli artisti e i generi che ascolta di più, ognuno con un peso da 0 (escluso) a 1, il primo vale 1.
 ///
 /// È la stessa forma che il server conserva e mostra (`taste` in `docs/API.md`). La calcola chi ascolta, sul suo
 /// Mac, da quello che ha ascoltato; non contiene brani né date, solo nomi e pesi. Il confronto fra due persone

@@ -73,8 +73,11 @@ final class JamVera: ServizioJam {
             let creata = try await nuova.open(listing: voluto.isEmpty ? nil : voluto)
             self.annuncio = Self.annuncio(creata.listing)
         } catch let errore as APIError {
-            // se ne ospito già una, ci rientro
-            guard let codice = errore.hostedJamCode else { throw Avviso(TestiJam.frase(errore)) }
+            // se ne ospito già una, ci rientro. Un titolo senza il diritto alle stanze pubbliche dice il suo perché
+            // (`supporters_only`), non «You can't join this jam.»
+            guard let codice = errore.hostedJamCode else {
+                throw errore.isSupportersOnly || errore.isMembersOnly ? Testi.avviso(errore) : Avviso(TestiJam.frase(errore))
+            }
             try await nuova.join(code: codice)
             rientrata = true
         }
@@ -90,9 +93,9 @@ final class JamVera: ServizioJam {
         }
     }
 
-    /// Cambia titolo, riga e pubblica: parte solo quello che è diverso da com'è adesso. Così chi non è (più) membro può
+    /// Cambia titolo, riga e pubblica: parte solo quello che è diverso da com'è adesso. Così chi non ha (più) il diritto può
     /// togliere la stanza dai consigliati tenendo il titolo, o togliere il titolo: il server rifiuterebbe un titolo
-    /// rimandato uguale (`members_only`), perché scegliere un titolo è dei membri e toglierlo no.
+    /// rimandato uguale (`supporters_only`), perché scegliere un titolo viene con un sostegno e toglierlo no.
     func imposta(annuncio nuovo: AnnuncioStanza) async throws {
         guard !codice.isEmpty else { return }
         let voluto = Self.listing(nuovo), adesso = Self.listing(annuncio)
@@ -115,7 +118,9 @@ final class JamVera: ServizioJam {
             StanzaPubblica(codice: stanza.code, titolo: stanza.title, riga: stanza.description,
                            ospite: Converti.persona(stanza.host, .nessuno, client), ascoltano: stanza.listeners,
                            brano: stanza.nowPlaying?.title, artista: stanza.nowPlaying?.artist,
-                           copertina: stanza.nowPlaying?.artwork.flatMap(URL.init(string:)))
+                           copertina: stanza.nowPlaying?.artwork.flatMap(URL.init(string:)),
+                           artisti: stanza.music.artists.map { StanzaPubblica.Artista(nome: $0.name, brani: $0.tracks) },
+                           album: stanza.music.albumIDs)
         }
     }
 
@@ -389,8 +394,10 @@ final class JamVera: ServizioJam {
     }
 
     private func persona(_ p: JamPerson) -> Persona {
-        Persona(id: p.userID, handle: p.handle, nome: p.displayName, foto: Converti.media(p.avatar, client),
-                colore: Converti.colore(p.accent) ?? Converti.tinta(p.userID), amicizia: p.userID == mioID ? .io : .nessuno)
+        let colore = Converti.colore(p.accent) ?? Converti.tinta(p.userID)
+        // l'anello della foto arriva già con le regole del server: si disegna com'è (PannelloJam, `FotoPersona`)
+        return Persona(id: p.userID, handle: p.handle, nome: p.displayName, foto: Converti.media(p.avatar, client),
+                       colore: colore, amicizia: p.userID == mioID ? .io : .nessuno, anello: Converti.anello(p.avatarRing, tinta: colore))
     }
 
     private func comando(_ lavoro: @escaping @Sendable (JamClient) async throws -> Void) {

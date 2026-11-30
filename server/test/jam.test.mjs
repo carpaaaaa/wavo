@@ -99,8 +99,9 @@ test('due persone entrano e ricevono tutte e due lo stato; la coda è in comune'
   assert.equal(first.current, null);
   assert.deepEqual(first.settings, { guests_can_add: true, guests_can_control: false });
   assert.ok(Math.abs(first.server_time - Date.now()) < 5000);
-  assert.deepEqual(Object.keys(first.people[0]).sort(), ['accent', 'avatar', 'display_name', 'handle', 'joined_at', 'user_id']);
+  assert.deepEqual(Object.keys(first.people[0]).sort(), ['accent', 'avatar', 'avatar_ring', 'display_name', 'handle', 'joined_at', 'user_id']);
   assert.equal(first.people[0].display_name, 'Ospite');
+  assert.equal(first.people[0].avatar_ring, null, 'senza anello scelto');
 
   const b = await w.socket(code, bruno.token);
   const forA = await a.state((s) => s.people.length === 2);

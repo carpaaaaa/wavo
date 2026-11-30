@@ -121,7 +121,7 @@ Everyone has one `@handle`, unique in the whole service, separate from the free-
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/me` | `{ user, counts, handle_changes_left, perks }`. `perks` is `{ member: true \| false }` (see Member perks) |
+| GET | `/v1/me` | `{ user, counts, handle_changes_left, perks }`. `perks` is `{ member: true \| false, rooms: true \| false }` (see Member perks) |
 | PATCH | `/v1/me` | any of the fields below. Answers like `GET /v1/me`. All or nothing |
 | PUT | `/v1/me/avatar` | raw image body, 4 MB → `{ avatar }` |
 | DELETE | `/v1/me/avatar` | `204` |
@@ -183,20 +183,28 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
 
 ### Member perks
 
-A few choices belong to members: whoever has, among the badges their profile shows, `member` (any tier, while the
-membership lasts: a cancelled one counts until the end of the paid period) or `founder`. Other badges
-(`supporter`, `founder_friend`, `contributor`, ...) do not give them. `GET /v1/me` (and `PATCH /v1/me`) carry
-`perks: { member: true | false }` next to `user`, so a client shows the reserved choices only to members.
+There are two rules, since 30 November 2026.
 
-| Perk | Where |
-|---|---|
-| The border of the profile card | `plate` in `PATCH /v1/me` |
-| The ring styles `gold`, `shadow`, `neon` | `avatar_ring.style` in `PATCH /v1/me` |
-| The image behind the whole profile card | `PUT /v1/me/background`, shown with its `card` |
-| A room title, description and the public list | `POST /v1/jams`, `PATCH /v1/jams/:code` (see Listening together) |
+- **Profile customization** belongs to members: whoever has, among the badges their profile shows, `member` (any
+  tier, while the membership lasts: a cancelled one counts until the end of the paid period) or `founder`. Other
+  badges (`supporter`, `founder_friend`, `contributor`, ...) do not give it.
+- **Public rooms** come with any support: `supporter` (any donation, kept forever), `member`, `founder` or the manual
+  `contributor` badge. Whoever has the member perks always has this one too.
 
-- Choosing a perk without the right answers `403 members_only` and changes nothing (the whole `PATCH` is refused,
-  and `PUT /v1/me/background` stores nothing). Removing one is always allowed: `plate: null`, a plain ring style,
+`GET /v1/me` (and `PATCH /v1/me`) carry `perks: { member: true | false, rooms: true | false }` next to `user`, so a
+client shows each reserved choice only to who has it. A server from before 30 November 2026 sends only `member`, and
+there rooms were a member perk: a client reads a missing `rooms` as the value of `member`.
+
+| Perk | Needs | Where |
+|---|---|---|
+| The border of the profile card | `member` | `plate` in `PATCH /v1/me` |
+| The ring styles `gold`, `shadow`, `neon` | `member` | `avatar_ring.style` in `PATCH /v1/me` |
+| The image behind the whole profile card | `member` | `PUT /v1/me/background`, shown with its `card` |
+| A room title, description and the public list | `rooms` | `POST /v1/jams`, `PATCH /v1/jams/:code` (see Public rooms) |
+
+- Choosing a member perk without the right answers `403 members_only`; a room title, description or `public: true`
+  without any support answers `403 supporters_only`. Either way nothing changes (the whole `PATCH` is refused, and
+  `PUT /v1/me/background` stores nothing). Removing one is always allowed: `plate: null`, a plain ring style,
   `DELETE /v1/me/background`, an empty room title or `public: false`.
 - Border and ring are independent: a `gold` border and a `shadow` ring can go together, also with a decoration.
 - `neon` replaced `dither` on 30 November 2026. Writes still accept `dither` (from clients installed before) and store
@@ -280,10 +288,11 @@ Privacy settings (all in `PATCH /v1/me` under `privacy`)
   shows no public listening numbers. Its own stats still work.
 - `show_views` (default true): when false the view counter is hidden from others.
 - `show_discord` (default false): when true the public profile shows the Discord username.
-- `share_taste` (default false): when true the person's taste summary (see Shared taste) is visible to their friends.
-  Turning it off deletes the stored summary.
+- `share_taste` (true for accounts created from 30 November 2026, false for older ones, which keep what they had):
+  when true the person's taste summary (see Shared taste) is visible to their friends. Turning it off deletes the
+  stored summary. A client reading a profile from an older server that lacks the key should treat it as false.
 
-Shared taste (optional, off by default)
+Shared taste (optional, on by default for new accounts)
 
 A small summary of what the person listens to, so two friends can see how compatible their taste is. The client computes
 it locally from its own listening history and publishes it; the server only validates, stores and shows it. The
@@ -573,9 +582,9 @@ The server knows only badge ids. Names and descriptions are the client's job. Pr
 
 | Id | How it is earned |
 |---|---|
-| `founder`, `founder_friend`, `contributor` | given and removed by admins only. `founder` gives the member perks |
-| `member` | active membership, with `tier` 1, 2 or 3. Removed when the membership ends. Gives the member perks (see Member perks) |
-| `supporter` | supported the project at least once. Permanent |
+| `founder`, `founder_friend`, `contributor` | given and removed by admins only. `founder` gives the member perks; `founder` and `contributor` give public rooms |
+| `member` | active membership, with `tier` 1, 2 or 3. Removed when the membership ends. Gives the member perks and public rooms (see Member perks) |
+| `supporter` | supported the project at least once. Permanent. Gives public rooms (see Member perks) |
 | `early_supporter` | one of the first 100 accounts to verify their email |
 | `season_champion`, `season_podium`, `season_top10` | rank 1, ranks 2 and 3, ranks 4 to 10 of a closed season. Carry `season` and `rank`; one per season, kept forever |
 | `minutes_100k`, `minutes_10k`, `minutes_1k` | total listening time passed that many minutes |
@@ -763,16 +772,17 @@ A room where a group hears the same thing at the same moment and shares one queu
 
 ### Public rooms
 
-A room can have a title, a short description and be listed among the public rooms that `GET /v1/jams` recommends.
-These three are member perks (see Member perks).
+A room can have a title, a short description and be listed among the public rooms that `GET /v1/jams` recommends,
+where anyone can find it and join. These three come with any support (`perks.rooms`, see Member perks): a one-off
+donation is enough, a membership is not needed.
 
 - `title`: 1 to 40 characters, one line, trimmed; an empty text or `null` means no title, and the answers carry
   `null`. `description`: 0 to 80 characters, one line; `null` means empty, and the answers always carry a text
   (`""` when there is none). `public`: `true` or `false` (default false).
 - `POST /v1/jams` and `PATCH /v1/jams/:code` take the same three fields. Sending a non-empty title, a non-empty
-  description or `public: true` needs the member perks (`403 members_only`); empty values, `null` and
-  `public: false` are allowed to everyone, so a host who is no longer a member, or who took over the room from one,
-  can still clear them.
+  description or `public: true` needs `perks.rooms` (`403 supporters_only`; servers before 30 November 2026 asked
+  for the member perks and answered `403 members_only`); empty values, `null` and `public: false` are allowed to
+  everyone, so a host without the right, or who took over the room from someone with it, can still clear them.
 - Only public rooms with a title are listed. A public room without a title can be saved (and a title can be
   removed from a public room): it simply stays out of the list until it has one. Errors: `400 invalid_title`,
   `400 invalid_description`, `400 invalid_public`.
@@ -780,13 +790,15 @@ These three are member perks (see Member perks).
   `GET /v1/jams/:code`. An unknown room, or one whose host is in a block with the caller, is `404`.
 - `GET /v1/jams` lists at most 20 open public rooms with a title, of other people: never the caller's own, never
   one whose host blocked or was blocked by the caller. Rooms with no one inside are listed too (`listeners: 0`).
-  Order: `listeners` descending, then `created_at` ascending (older first). When there are more than 20 such
-  rooms, the 20 asked are those with the most people inside, then the oldest.
+  Order: `listeners` descending, then `created_at` descending (newest first; before 30 November 2026 it was oldest
+  first). When there are more than 20 such rooms, the 20 asked are those with the most people inside, then the
+  newest. A client is expected to reorder by how close each room's `music` is to the viewer's own taste (see
+  below), keeping this order between rooms that are equally close; the server does not compare tastes.
   A closed room is gone from the list (an empty room closes after 5 minutes), and a room that does not answer in
-  time (2 seconds) is left out. A room whose host no longer has the member perks (membership ended) leaves the
-  list while it stays open, and comes back if the perks come back. The list is the same for everyone and is
-  cached for up to 30 seconds: titles, listeners and songs can be that old; the caller's own room and blocks are
-  always applied fresh. The route counts against the search limiter (30 a minute per account).
+  time (2 seconds) is left out. A room whose host no longer has `perks.rooms` (a membership ended with no donation
+  behind it) leaves the list while it stays open, and comes back if the right comes back. The list is the same for
+  everyone and is cached for up to 30 seconds: titles, listeners, songs and music can be that old; the caller's own
+  room and blocks are always applied fresh. The route counts against the search limiter (30 a minute per account).
 
 `public room` (in `GET /v1/jams`)
 
@@ -798,6 +810,7 @@ These three are member perks (see Member perks).
   "host": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": "#FF8800" },
   "listeners": 4,
   "now_playing": { "title": "A track", "artist": "An artist", "artwork": "https://…" },
+  "music": { "artists": [{ "name": "An artist", "tracks": 3 }, { "name": "Another", "tracks": 1 }], "album_ids": ["302127", "11205422"] },
   "created_at": 1795769010369
 }
 ```
@@ -806,6 +819,13 @@ These three are member perks (see Member perks).
 `now_playing` is the current track of the room (playing or paused), or `null` when nothing was started: `title`,
 `artist` (the first artist of the snapshot, `""` when it has none) and `artwork`, present only when the snapshot has
 an http or https artwork. `title` is always a text here, since only rooms with a title are listed.
+
+`music` is what the room plays, in short, so a client can compare it with the viewer's taste: it looks at the current
+item (or the first one, when nothing was started) and the next ones, 12 tracks in all. `artists`: the first artist of
+each of those tracks, counted (`tracks`), the most frequent first, ties in queue order, at most 10; the same name
+written with other capitals, accents or spaces counts as one, spelled as the first track spells it. `album_ids`: the
+`album.id` of those tracks, when the snapshot has one, in queue order, at most 6, so a client can look up genres in
+its catalog (snapshots carry no genres). Both lists are empty when the queue is.
 
 Socket messages are JSON with a `t` field.
 
@@ -817,6 +837,11 @@ Server to client: `pong { c, s }`, `state { rev, server_time, host_id, settings,
 `reaction { user_id, emoji }`, `error { code }`, `ended`.
 
 - Every change sends the whole `state` to everyone, with a higher `rev`.
+- Each person in `people` (and in `GET /v1/jams/:code`) is `{ user_id, handle, display_name, avatar, accent,
+  avatar_ring, joined_at }`. `avatar_ring` is the photo ring of their profile, `{ color, style, decoration? }` or
+  `null`, with the same rules as the profile: a decoration only while their badges unlock it, a member style
+  (`gold`, `shadow`, `neon`) only while they have the member perks, otherwise `solid` with the same colour. It is read
+  when the person joins: a change made while inside shows after they join again.
 - `pong` carries `s`, the server time, and the `c` the client sent.
 - `queue.add` appends, or with `next: true` inserts right after the current item. It never starts playback. An
   append goes before the autoplay items that have not played yet: a song someone picked comes before the filler.

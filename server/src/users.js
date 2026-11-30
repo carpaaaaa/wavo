@@ -61,6 +61,15 @@ function songsOf(u) {
   return valore ? [valore] : [];
 }
 
+/**
+ * L'anello della foto come lo vede chi guarda, dalla colonna avatar_ring: la decorazione solo se i badge la aprono
+ * (src/decorations.js), uno stile dei membri solo a chi ha i bonus, se no solid col suo colore (src/perks.js). Lo stesso
+ * nel profilo e fra le persone di una stanza (src/jams.js). `badges`: quelli di loadBadges.
+ */
+export function visibleAvatarRing(raw, badges) {
+  return visibleRingStyle(visibleRing(parse(raw, null), badges), hasPerks(badges));
+}
+
 // La parte del profilo uguale nelle due viste. `extras`: { badges, featured } da src/badges.js.
 // I bonus dei membri (src/perks.js) escono solo se la persona ha ancora il diritto: il bordo della scheda, gli stili
 // riservati dell'anello, l'immagine dietro la scheda e il suo card. Quello che c'era resta salvato e torna col diritto.
@@ -82,7 +91,7 @@ function profileOf(u, now, extras) {
     card: perks ? parse(u.card, null) : null,
     plate: visiblePlate(parse(u.plate, null), perks),
     name_effect: u.name_effect || 'none',
-    avatar_ring: visibleRingStyle(visibleRing(parse(u.avatar_ring, null), extras?.badges), perks),
+    avatar_ring: visibleAvatarRing(u.avatar_ring, extras?.badges),
     status: statusOf(u, now),
     showcase: parse(u.showcase, []),
     // Le canzoni del profilo stanno nella colonna anthem: un brano solo (come prima) o un elenco fino a 3.

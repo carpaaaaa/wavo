@@ -36,12 +36,23 @@ enum TemaMembro: String, CaseIterable, Hashable {
     }
 }
 
-/// Le parole dei bonus dei membri e dove si diventa membri.
+/// Le parole dei bonus e dove si sostiene il progetto. Due regole (dal 30 novembre 2026): la personalizzazione del
+/// profilo è dei membri, le stanze pubbliche vengono con qualsiasi sostegno, anche un caffè solo.
 enum TestiMembri {
     /// La risposta a una scelta riservata senza il diritto (il 403 `members_only` del server).
     static let soloMembri = "That's for members. Support Wavo on Buy Me a Coffee to unlock it."
-    /// La pagina di Buy Me a Coffee dove si diventa membri (qualsiasi livello).
+    /// La risposta a titolo, riga o «Rooms for you» di una stanza senza nessun sostegno (il 403 `supporters_only`).
+    static let soloSostenitori = "Public rooms come with any support, even a single coffee. Support Wavo on Buy Me a Coffee to unlock them."
+    /// La pagina di Buy Me a Coffee: lì ci si abbona (qualsiasi livello) o si offre un caffè una volta sola.
     static let pagina = URL(string: "https://buymeacoffee.com/charstudio")!
+}
+
+/// I due diritti dell'account, come li dice `GET /v1/me` (`perks`).
+struct Diritto: Hashable {
+    /// La personalizzazione del profilo (`perks.member`).
+    var membro: Bool
+    /// Le stanze pubbliche (`perks.rooms`).
+    var stanze: Bool
 }
 
 // MARK: - Il giro

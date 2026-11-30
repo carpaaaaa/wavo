@@ -62,9 +62,10 @@ public enum Taste {
         return taste.first { Normalize.fold(Normalize.firstArtist($0.artist.name)) == key }?.weight ?? 0
     }
 
-    /// Mette in ordine sui gusti delle cose che suonano qualcosa (le stanze pubbliche della Home): prima quelle il cui
-    /// brano è di un artista che la persona ascolta, il più pesante per primo; a pari peso resta l'ordine di partenza
-    /// (quello del server, le più piene prima). Chi non suona niente, o suona un artista che non conta, va dopo.
+    /// Mette in ordine sui gusti delle cose che suonano qualcosa: prima quelle il cui brano è di un artista che la
+    /// persona ascolta, il più pesante per primo; a pari peso resta l'ordine di partenza. Chi non suona niente, o suona un
+    /// artista che non conta, va dopo. Le stanze pubbliche dal 30 novembre 2026 usano `RoomCloseness`, che guarda anche
+    /// i brani in coda e i generi.
     public static func rankedByTaste<Item>(_ items: [Item], artist: (Item) -> String?, taste: [Weighted]) -> [Item] {
         var pesati: [(posto: Int, item: Item, peso: Double)] = []
         for (posto, item) in items.enumerated() {

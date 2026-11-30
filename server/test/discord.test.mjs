@@ -202,6 +202,7 @@ test('account nuovo: nome e handle da Discord, email solo se verificata, senza p
   assert.equal(u.has_password, false);
   assert.equal(u.needs_handle_review, true);
   assert.equal(u.language, 'it');
+  assert.equal(u.privacy.share_taste, true, '«Share my taste» accesa di base per gli account nuovi');
   assert.deepEqual(u.discord, { username: 'Luna.Park_88' });
   assert.deepEqual(u.badges.map((b) => b.id), ['early_supporter'], 'fra i primi: vale la stessa regola');
   const sessions = (await w.call('GET', '/v1/auth/sessions', null, res.body.session_token)).body.sessions;

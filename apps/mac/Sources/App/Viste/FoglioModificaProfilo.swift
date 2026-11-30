@@ -1297,19 +1297,23 @@ struct ChipScelta: View {
     }
 }
 
-/// Il cartellino «Members» accanto ai bonus, per chi non li ha: oro tenue, come sulla tavola.
+/// Il cartellino «Members» accanto ai bonus, per chi non li ha: oro tenue, come sulla tavola. Le stanze pubbliche, che
+/// vengono con qualsiasi sostegno, hanno lo stesso cartellino con «Supporters».
 struct CartellinoMembri: View {
     /// L'oro del testo: quello della tavola sullo scuro, più scuro sul chiaro perché si legga.
     static let oro = Color.dinamico(chiaro: 0x8A5E08, scuro: 0xF2CF74)
+    static let sostenitori = "Supporters"
+
+    var testo = "Members"
 
     var body: some View {
-        Text("Members")
+        Text(testo)
             .carattere(11, .grassetto)
             .foregroundStyle(Self.oro)
             .padding(.horizontal, 8)
             .frame(height: 20)
             .background(Color(hex: 0xE6B646, alfa: 0.16), in: .capsule)
-            .accessibilityLabel("For members")
+            .accessibilityLabel("For \(testo.lowercased())")
     }
 }
 

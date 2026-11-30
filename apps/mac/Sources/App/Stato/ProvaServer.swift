@@ -450,13 +450,14 @@ enum ProvaServer {
             fatti.passo("privacy", ok: false, ["error": error.localizedDescription])
         }
 
-        // 13a. i gusti condivisi: spenti di base; accesi dalla riservatezza pubblicano la sintesi dell'app, l'amico la vede (nel
-        // profilo e nell'elenco), l'amico condivide i suoi e l'app calcola la compatibilità, spegnendo la sintesi sparisce
+        // 13a. i gusti condivisi: accesi di base per un account nuovo (dal 30 novembre 2026); accesi dalla riservatezza
+        // pubblicano la sintesi dell'app, l'amico la vede (nel profilo e nell'elenco), l'amico condivide i suoi e l'app
+        // calcola la compatibilità, spegnendo la sintesi sparisce
         do {
             // qualcosa di ascoltato, così c'è una sintesi da pubblicare (la cronologia degli scatti sta in memoria)
             for (posto, brano) in brani.prefix(6).enumerated() { app.cronologia.registra(brano, quando: Date().addingTimeInterval(-Double(posto) * 4000)) }
             var scelte = try await sociale.riservatezza()
-            let spentaDiBase = !scelte.condividiGusti
+            let accesaDiBase = scelte.condividiGusti
             scelte.condividiGusti = true
             try await sociale.salva(scelte)
             await app.gusti.impostato(true, app)
@@ -474,10 +475,10 @@ enum ProvaServer {
             await app.gusti.impostato(false, app)
             let dopo = try await clientB.user(handle: handleA).taste
             let ripresa = try await server.client.me().user
-            fatti.passo("shared_taste", ok: spentaDiBase && daB.taste?.topArtists.isEmpty == false && elencoB.contains { $0.taste.topArtists.isEmpty == false }
+            fatti.passo("shared_taste", ok: accesaDiBase && daB.taste?.topArtists.isEmpty == false && elencoB.contains { $0.taste.topArtists.isEmpty == false }
                         && ben.gusti?.topArtists.count == artistiDiB.count && confronto != nil && nellaLista == confronto?.percento
                         && dopo == nil && ripresa.taste == nil && !ripresa.privacy.shareTaste,
-                        ["off_by_default": spentaDiBase, "b_sees_artists": daB.taste?.topArtists.map(\.name) ?? [], "b_friends_list": elencoB.count,
+                        ["on_by_default": accesaDiBase, "b_sees_artists": daB.taste?.topArtists.map(\.name) ?? [], "b_friends_list": elencoB.count,
                          "a_sees_b_artists": ben.gusti?.topArtists.map(\.name) ?? [], "percent": confronto?.percento ?? -1,
                          "common": confronto?.artisti ?? [], "sentence": confronto?.frase ?? "", "percent_in_list": nellaLista ?? -1,
                          "b_sees_after_off": dopo == nil ? "nil" : "still there", "server_taste_after_off": ripresa.taste == nil ? "nil" : "still there"])

@@ -123,24 +123,66 @@ public struct PublicRoom: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// La musica della stanza, in breve: gli artisti del brano in corso e dei successivi (12 brani in tutto), contati, e
+    /// gli album da cui vengono. Il server li conta e basta: il confronto coi gusti lo fa il client.
+    public struct Music: Codable, Hashable, Sendable {
+        public struct Artist: Codable, Hashable, Sendable {
+            public var name: String
+            /// Quanti di quei brani sono suoi (il primo artista del brano).
+            public var tracks: Int
+
+            public init(name: String, tracks: Int) { self.name = name; self.tracks = tracks }
+
+            enum CodingKeys: String, CodingKey { case name, tracks }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+                tracks = try c.decodeIfPresent(Int.self, forKey: .tracks) ?? 1
+            }
+        }
+
+        /// Il più presente prima, al massimo 10.
+        public var artists: [Artist]
+        /// Gli `album.id` delle istantanee, al massimo 6: per cercare i generi nel catalogo (le istantanee non li hanno).
+        public var albumIDs: [String]
+
+        public init(artists: [Artist] = [], albumIDs: [String] = []) { self.artists = artists; self.albumIDs = albumIDs }
+
+        public var isEmpty: Bool { artists.isEmpty && albumIDs.isEmpty }
+
+        enum CodingKeys: String, CodingKey {
+            case artists
+            case albumIDs = "album_ids"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            artists = (try c.decodeIfPresent([Artist].self, forKey: .artists) ?? []).filter { !$0.name.isEmpty }
+            albumIDs = try c.decodeIfPresent([String].self, forKey: .albumIDs) ?? []
+        }
+    }
+
     public var code: String
     public var title: String
     public var description: String
     public var host: CompactUser
     public var listeners: Int
     public var nowPlaying: NowPlaying?
+    /// Vuota da un server di prima del 30 novembre 2026 (allora c'era solo `now_playing`).
+    public var music: Music
     public var createdAt: ServerTime
 
     public var id: String { code }
 
     public init(code: String, title: String, description: String = "", host: CompactUser, listeners: Int, nowPlaying: NowPlaying? = nil,
-                createdAt: ServerTime) {
+                music: Music = Music(), createdAt: ServerTime) {
         self.code = code; self.title = title; self.description = description; self.host = host
-        self.listeners = listeners; self.nowPlaying = nowPlaying; self.createdAt = createdAt
+        self.listeners = listeners; self.nowPlaying = nowPlaying; self.music = music; self.createdAt = createdAt
     }
 
     enum CodingKeys: String, CodingKey {
-        case code, title, description, host, listeners
+        case code, title, description, host, listeners, music
         case nowPlaying = "now_playing"
         case createdAt = "created_at"
     }
@@ -153,6 +195,7 @@ public struct PublicRoom: Codable, Hashable, Sendable, Identifiable {
         host = try c.decode(CompactUser.self, forKey: .host)
         listeners = try c.decodeIfPresent(Int.self, forKey: .listeners) ?? 0
         nowPlaying = try c.decodeIfPresent(NowPlaying.self, forKey: .nowPlaying)
+        music = try c.decodeIfPresent(Music.self, forKey: .music) ?? Music()
         createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
     }
 }
@@ -175,15 +218,37 @@ public struct JamPerson: Codable, Hashable, Sendable, Identifiable {
     public var displayName: String
     public var avatar: MediaImage?
     public var accent: String?
+    /// L'anello della foto com'è sul profilo, già con le regole del server: la decorazione solo se i badge la aprono, uno
+    /// stile dei membri solo a chi ha i bonus. Letto quando la persona è entrata; nullo senza anello o da un server di prima.
+    public var avatarRing: AvatarRing?
     public var joinedAt: ServerTime
 
     public var id: String { userID }
+
+    public init(userID: String, handle: String, displayName: String, avatar: MediaImage? = nil, accent: String? = nil,
+                avatarRing: AvatarRing? = nil, joinedAt: ServerTime) {
+        self.userID = userID; self.handle = handle; self.displayName = displayName; self.avatar = avatar; self.accent = accent
+        self.avatarRing = avatarRing; self.joinedAt = joinedAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case handle, avatar, accent
         case userID = "user_id"
         case displayName = "display_name"
+        case avatarRing = "avatar_ring"
         case joinedAt = "joined_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        userID = try c.decode(String.self, forKey: .userID)
+        handle = try c.decode(String.self, forKey: .handle)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        avatar = try c.decodeIfPresent(MediaImage.self, forKey: .avatar)
+        accent = try c.decodeIfPresent(String.self, forKey: .accent)
+        // un anello che questo client non sa leggere vale come nessun anello: la persona entra lo stesso
+        avatarRing = try? c.decodeIfPresent(AvatarRing.self, forKey: .avatarRing)
+        joinedAt = try c.decode(ServerTime.self, forKey: .joinedAt)
     }
 
     public var compact: CompactUser {

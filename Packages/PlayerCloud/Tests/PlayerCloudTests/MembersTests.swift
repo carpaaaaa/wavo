@@ -53,6 +53,30 @@ import PlayerModels
         #expect(me?.user.hasMemberPerks == true)
     }
 
+    @Test func stanzePubblicheConQualsiasiSostegno() throws {
+        func badge(_ id: BadgeID) -> Badge { Badge(id: id, awardedAt: ServerTime(milliseconds: 0)) }
+        // dai badge: supporter e contributor aprono le stanze, non il profilo; founder_friend niente
+        #expect(Perks.fromBadges([badge(.supporter)]) == Perks(member: false, rooms: true))
+        #expect(Perks.fromBadges([badge(.contributor)]) == Perks(member: false, rooms: true))
+        #expect(Perks.fromBadges([badge(.member)]) == Perks(member: true, rooms: true))
+        #expect(Perks.fromBadges([badge(.founderFriend), badge(.earlySupporter)]) == Perks(member: false, rooms: false))
+        // dal server: un donatore
+        func me(_ perks: String, badges: String = "[]") throws -> Me {
+            let json = ##"{"perks":\##(perks),"counts":{},"handle_changes_left":0,"user":{"id":"u","handle":"x","created_at":0,"privacy":{},"badges":\##(badges)}}"##
+            return try JSONDecoder().decode(Me.self, from: Data(json.utf8))
+        }
+        let donatore = try me(##"{"member":false,"rooms":true}"##)
+        #expect(!donatore.isMember)
+        #expect(donatore.canListRooms)
+        // un server di prima manda solo member: allora le stanze erano dei membri
+        #expect(try me(##"{"member":true}"##).perks == Perks(member: true, rooms: true))
+        #expect(try me(##"{"member":false}"##).canListRooms == false)
+        // senza perks si guardano i badge
+        let senza = try JSONDecoder().decode(Me.self, from: Data(##"{"counts":{},"handle_changes_left":0,"user":{"id":"u","handle":"x","created_at":0,"privacy":{},"badges":[{"id":"supporter","awarded_at":0}]}}"##.utf8))
+        #expect(senza.canListRooms)
+        #expect(!senza.isMember)
+    }
+
     @Test func bordoSconosciutoValeComeNessuno() throws {
         let json = ##"{"id":"u","handle":"x","created_at":0,"plate":{"style":"aurora"}}"##
         let profilo = try JSONDecoder().decode(UserProfile.self, from: Data(json.utf8))
@@ -115,6 +139,33 @@ import PlayerModels
         guard case .forbidden = errore else { Issue.record("caso sbagliato: \(errore)"); return }
         let altro = APIError.from(data: try fixture("admin_badge"), response: response)
         #expect(!altro.isMembersOnly)
+        let stanza = APIError.from(data: Data(##"{"error":"supporters_only","message":"A public room comes with any support."}"##.utf8), response: response)
+        #expect(stanza.isSupportersOnly)
+        #expect(!stanza.isMembersOnly)
+        #expect(!errore.isSupportersOnly)
+    }
+
+    @Test func personeDellaStanzaConLAnello() throws {
+        let json = ##"""
+        {"code":"T9UKK8","settings":{},"people":[
+          {"user_id":"a","handle":"ada","display_name":"Ada","avatar":null,"accent":"#FF8800","avatar_ring":{"color":"#F71735","style":"gold","decoration":"orbit"},"joined_at":1},
+          {"user_id":"b","handle":"ben","display_name":"Ben","avatar":null,"accent":null,"avatar_ring":null,"joined_at":2},
+          {"user_id":"c","handle":"cy","display_name":"Cy","avatar":null,"accent":null,"avatar_ring":{"colour":"strano"},"joined_at":3},
+          {"user_id":"d","handle":"di","display_name":"Di","avatar":null,"accent":null,"avatar_ring":{"color":"#6E7FD8","style":"dither"},"joined_at":4}
+        ],"track":null,"playing":false}
+        """##
+        let info = try JSONDecoder().decode(JamInfo.self, from: Data(json.utf8))
+        #expect(info.people.map(\.handle) == ["ada", "ben", "cy", "di"])
+        #expect(info.people[0].avatarRing == AvatarRing(color: "#F71735", style: .gold, decoration: AvatarDecoration(rawValue: "orbit")))
+        #expect(info.people[1].avatarRing == nil)
+        #expect(info.people[2].avatarRing == nil, "un anello che non si sa leggere vale come nessuno, la persona resta")
+        #expect(info.people[3].avatarRing?.style == .neon, "dither si legge neon anche qui")
+        // un server di prima non lo manda
+        let vecchia = try decodeFixture("jam_get_people", as: JamInfo.self)
+        #expect(vecchia.people.allSatisfy { $0.avatarRing == nil })
+        // e si riscrive uguale
+        let riscritta = try JSONDecoder().decode(JamInfo.self, from: JSONEncoder().encode(info))
+        #expect(riscritta.people.map(\.avatarRing) == info.people.map(\.avatarRing))
     }
 
     // MARK: Stanze
@@ -216,6 +267,10 @@ import PlayerModels
                                                              artwork: "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg"))
         #expect(stanze[1].nowPlaying == nil)
         #expect(stanze[1].description == "")
+        // la musica: artisti contati (senza quelli senza nome) e album; un server di prima non la manda
+        #expect(stanze[0].music == PublicRoom.Music(artists: [.init(name: "M83", tracks: 3), .init(name: "Kavinsky", tracks: 1)],
+                                                    albumIDs: ["302127", "11205422"]))
+        #expect(stanze[1].music.isEmpty)
         #expect(try last().httpMethod == "GET")
         // senza stanze l'elenco è vuoto, anche se il campo manca
         try http.on("GET", "/v1/jams", json: "{}")

@@ -153,24 +153,35 @@ public struct ProfilePlate: Codable, Hashable, Sendable {
     public init(style: PlateStyle) { self.style = style }
 }
 
-/// I bonus dell'account: `member` vero per la membership di Buy Me a Coffee (qualsiasi livello) o il badge founder.
+/// I bonus dell'account, in due regole (dal 30 novembre 2026):
+/// - `member`, la personalizzazione del profilo: la membership di Buy Me a Coffee (qualsiasi livello) o il badge founder;
+/// - `rooms`, le stanze pubbliche (titolo, riga, «Rooms for you»): qualsiasi sostegno, cioè supporter (una donazione
+///   qualsiasi), member, founder o contributor.
 public struct Perks: Codable, Hashable, Sendable {
     public var member: Bool
+    public var rooms: Bool
 
-    public init(member: Bool) { self.member = member }
+    /// Senza `rooms` vale `member`: chi ha i bonus dei membri ha sempre anche le stanze.
+    public init(member: Bool, rooms: Bool? = nil) { self.member = member; self.rooms = rooms ?? member }
 
-    enum CodingKeys: String, CodingKey { case member }
+    enum CodingKeys: String, CodingKey { case member, rooms }
 
+    /// Un server di prima manda solo `member`, e lì le stanze pubbliche erano dei membri: `rooms` mancante vale `member`.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         member = try c.decodeIfPresent(Bool.self, forKey: .member) ?? false
+        rooms = try c.decodeIfPresent(Bool.self, forKey: .rooms) ?? member
     }
 
-    /// I badge che danno i bonus; ne basta uno. Per i profili degli altri il client decide da qui.
+    /// I badge che danno i bonus dei membri; ne basta uno. Per i profili degli altri il client decide da qui.
     public static let badges: Set<BadgeID> = [.member, .founder]
+    /// I badge che aprono le stanze pubbliche; ne basta uno.
+    public static let roomBadges: Set<BadgeID> = [.supporter, .member, .founder, .contributor]
 
     /// Il diritto letto dai badge, quando il server non dice `perks` (i profili degli altri, un server di prima).
-    public static func fromBadges(_ owned: [Badge]) -> Perks { Perks(member: owned.contains { badges.contains($0.id) }) }
+    public static func fromBadges(_ owned: [Badge]) -> Perks {
+        Perks(member: owned.contains { badges.contains($0.id) }, rooms: owned.contains { roomBadges.contains($0.id) })
+    }
 }
 
 /// Come la scheda del profilo sta sopra lo sfondo: opacità da 0,2 a 1, sfocatura da 0 a 40.
@@ -300,7 +311,7 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
     public var leaderboard: Bool
     public var showViews: Bool
     public var showDiscord: Bool
-    /// Vero se la sintesi dei gusti si vede agli amici (spenta di base).
+    /// Vero se la sintesi dei gusti si vede agli amici (accesa di base per gli account nuovi; manca da un server di prima: falso).
     public var shareTaste: Bool
     /// Chi può cominciare a seguirmi: `everyone` o `nobody`.
     public var followPolicy: FollowPolicy
@@ -621,6 +632,9 @@ public struct Me: Codable, Hashable, Sendable {
 
     /// Vero se ho i bonus dei membri: quello che dice il server, se no i miei badge.
     public var isMember: Bool { perks?.member ?? user.profile.hasMemberPerks }
+
+    /// Vero se posso aprire stanze pubbliche: quello che dice il server, se no i miei badge.
+    public var canListRooms: Bool { perks?.rooms ?? Perks.fromBadges(user.profile.badges).rooms }
 }
 
 // MARK: - Account

@@ -119,6 +119,7 @@ test('account nuovo: handle provvisorio casuale (mai da nome o email), nome da G
   assert.equal(u.email, 'luna.park88@gmail.com');
   assert.equal(u.has_password, false);
   assert.equal(res.body.needs_handle_review, true);
+  assert.equal(u.privacy.share_taste, true, '«Share my taste» accesa di base per gli account nuovi');
   assert.equal((await w.db.prepare('SELECT google_sub FROM users WHERE id = ?1').bind(u.id).first()).google_sub, claims.sub);
   // Chi torna con lo stesso account Google ritrova lo stesso account.
   assert.equal((await signIn(code)).body.user.id, u.id);

@@ -118,9 +118,13 @@ extension APIClient {
 }
 
 extension APIError {
-    /// Vero per il 403 `members_only`: una scelta riservata ai membri (bordo, anello dei temi, immagine dietro la scheda,
-    /// stanza col titolo) fatta da chi non ha il diritto.
+    /// Vero per il 403 `members_only`: una scelta riservata ai membri (bordo, anello dei temi, immagine dietro la scheda;
+    /// da un server di prima del 30 novembre 2026 anche la stanza col titolo) fatta da chi non ha il diritto.
     public var isMembersOnly: Bool { code == "members_only" }
+
+    /// Vero per il 403 `supporters_only`: titolo, riga o «Rooms for you» di una stanza chiesti da chi non ha mai
+    /// sostenuto il progetto (le stanze pubbliche vengono con qualsiasi sostegno).
+    public var isSupportersOnly: Bool { code == "supporters_only" }
 
     /// Il codice della stanza che si sta già ospitando, quando `createJam` risponde `already_hosting`.
     public var hostedJamCode: String? {

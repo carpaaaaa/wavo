@@ -67,6 +67,7 @@ enum Testi {
         case "own_playlist": return "This playlist is yours."
         case "decoration_locked": return "That photo decoration isn't unlocked yet. Pick another one."
         case "members_only": return TestiMembri.soloMembri
+        case "supporters_only": return TestiMembri.soloSostenitori
         case "not_host": return "Only the host can change the room."
         case "forbidden": return "You can't do that here."
         case "not_found": return nome.map { "Can't find anyone called \($0)." } ?? "This isn't here anymore."
@@ -119,6 +120,15 @@ enum Converti {
     static func persona(_ utente: CompactUser, _ amicizia: StatoAmicizia, _ client: APIClient) -> Persona {
         Persona(id: utente.id, handle: utente.handle, nome: utente.displayName, foto: media(utente.avatar, client),
                 colore: colore(utente.accent) ?? tinta(utente.id), amicizia: amicizia)
+    }
+
+    /// L'anello della foto dal server, nella forma dell'app: l'anello con l'alone di prima diventa una linea semplice;
+    /// senza linea (stile none) può restare la decorazione; gli stili dei membri sono temi. Nullo senza niente da disegnare.
+    /// `tinta`: il colore di riserva, se quello salvato non si legge.
+    static func anello(_ anello: AvatarRing?, tinta: UInt32) -> Profilo.Anello? {
+        guard let anello, anello.style != .none || anello.decoration != nil else { return nil }
+        return Profilo.Anello(colore: colore(anello.color) ?? tinta, doppio: anello.style == .double, linea: anello.style != .none,
+                              decorazione: anello.decoration?.rawValue, tema: TemaMembro(id: anello.style.rawValue))
     }
 
     static func badge(_ b: PlayerCloud.Badge) -> Badge {

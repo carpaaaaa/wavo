@@ -19,6 +19,9 @@ struct Persona: Identifiable, Hashable {
     var amicizia: StatoAmicizia = .nessuno
     /// Stato scritto e nota veloce (negli elenchi di amici); vuoto per chi non li ha.
     var vivo = Vivo()
+    /// L'anello della foto com'è sul suo profilo (le persone di una jam): linea, decorazione e tema dei membri. Arriva già
+    /// con le regole del server (decorazione solo se i badge la aprono, tema solo a chi è membro): si disegna com'è.
+    var anello: Profilo.Anello? = nil
 }
 
 struct RisultatiRicerca {
@@ -108,8 +111,9 @@ struct RichiestaAmicizia: Identifiable, Hashable {
 /// Le scelte su cosa far vedere agli altri.
 struct Riservatezza: Hashable {
     var condividiAscolto = true
-    /// «Share my taste»: gli amici vedono quanto i gusti combaciano. Spenta di base.
-    var condividiGusti = false
+    /// «Share my taste»: gli amici vedono quanto i gusti combaciano. Accesa di base per gli account nuovi (dal 30
+    /// novembre 2026); quella vera la dice il server, questa vale per il mondo di prova.
+    var condividiGusti = true
     var sessionePrivata = false
     var inClassifica = true
     /// Il numero di visite sul mio profilo lo vedono anche gli altri.
@@ -218,7 +222,7 @@ struct StatoJam: Hashable {
 }
 
 /// Il titolo di una stanza (da 1 a 40 caratteri), una riga (fino a 80) e se compare in «Rooms for you» nella Home degli
-/// altri. Sceglierli è dei membri; una stanza pubblica ha sempre un titolo.
+/// altri. Sceglierli viene con qualsiasi sostegno (`Profilo.stanzePubbliche`); una stanza pubblica ha sempre un titolo.
 struct AnnuncioStanza: Hashable {
     static let massimoTitolo = 40
     static let massimoRiga = 80
@@ -236,8 +240,11 @@ struct StanzaChiusa: LocalizedError, Hashable {
     var errorDescription: String? { "This room isn't open anymore." }
 }
 
-/// Una stanza pubblica nella fila «Rooms for you» della Home: chi la ospita, quanti ci sono e cosa suona.
+/// Una stanza pubblica in «Rooms for you» (Home) e nella pagina Rooms: chi la ospita, quanti ci sono e cosa suona.
 struct StanzaPubblica: Identifiable, Hashable {
+    /// Un artista di quello che suona e di quello che viene dopo, con quanti brani ha.
+    struct Artista: Hashable { var nome: String; var brani: Int }
+
     var codice: String
     var titolo: String
     var riga: String
@@ -247,6 +254,10 @@ struct StanzaPubblica: Identifiable, Hashable {
     var brano: String?
     var artista: String?
     var copertina: URL?
+    /// Gli artisti del brano in corso e dei successivi (il più presente prima) e gli album da cui vengono: il Mac li
+    /// confronta coi gusti di chi guarda per metterla in ordine (`RoomCloseness`).
+    var artisti: [Artista] = []
+    var album: [String] = []
 
     var id: String { codice }
 }
@@ -467,11 +478,13 @@ enum PassoSalvataggio: Hashable { case profilo, foto, banner, sfondo }
 @MainActor protocol ServizioJam {
     var stato: StatoJam? { get }
     func apri() async throws
-    /// Apre una stanza col suo titolo, la sua riga e, se pubblica, nei consigliati (membri: senza il diritto «members_only»).
+    /// Apre una stanza col suo titolo, la sua riga e, se pubblica, nei consigliati (con qualsiasi sostegno: senza,
+    /// «supporters_only»).
     func apri(annuncio: AnnuncioStanza) async throws
     /// Cambia titolo, riga e pubblica della stanza che ospito.
     func imposta(annuncio: AnnuncioStanza) async throws
-    /// Le stanze pubbliche degli altri (al massimo 20, le più piene prima). Una richiesta: si chiede con la Home.
+    /// Le stanze pubbliche degli altri (al massimo 20, più persone prima, poi le più nuove), con la loro musica. Una
+    /// richiesta: la chiede `Scoperta.caricaStanze`, al massimo ogni 30 secondi.
     func stanzePubbliche() async throws -> [StanzaPubblica]
     func entra(codice: String) async throws
     func esci() async

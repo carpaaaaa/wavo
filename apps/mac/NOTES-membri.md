@@ -8,19 +8,30 @@ dove sta, misure e colori, così che `apps/windows` faccia lo stesso.
 
 ## Il diritto (chi ha i bonus)
 
-- Ha i bonus chi ha il badge `member` (qualsiasi livello, finché la membership dura) o il badge `founder`. Gli altri
-  badge (`supporter`, `founder_friend`, ...) no.
-- Il mio diritto: `perks.member` di `GET /v1/me` e di `PATCH /v1/me`. Sta ACCANTO a `user`, non dentro. Se manca (server
-  di prima, che non conosce i bonus) il mio profilo vale come NON membro per tutto quello che scrive sul server (temi,
-  immagine dietro la scheda, stanze col titolo): foglio coi lucchetti, pannello della jam senza titolo, anche con i
-  badge giusti. Codice: `ServerSociale.sonoMembro` e `mio()` in `Stato/ServiziServerSociale.swift`; `Perks` e
-  `Me.isMember` (che invece ripiega sui badge, solo per leggere) in `Packages/PlayerCloud/Sources/PlayerCloud/Models/User.swift`.
-- Il diritto degli altri: dai loro badge (`UserProfile.hasMemberPerks`, `Profilo.membro` nell'app).
+Due regole, dalla seconda scelta di carpa del 30 novembre 2026 («le stanze pubbliche le ha anche chi dona, non solo chi
+paga 5 al mese; chi paga 5 al mese ha la personalizzazione del profilo»):
+
+- **Personalizzazione del profilo** (bordo, temi dell'anello, immagine dietro la scheda): chi ha il badge `member`
+  (qualsiasi livello, finché la membership dura) o il badge `founder`. Gli altri badge (`supporter`, `founder_friend`,
+  `contributor`, ...) no. È `Profilo.membro`.
+- **Stanze pubbliche** (titolo, riga, «Show in Rooms for you»): qualsiasi sostegno, cioè `supporter` (una donazione
+  qualsiasi, per sempre), `member`, `founder` o `contributor`. Chi è membro le ha sempre. È `Profilo.stanzePubbliche`.
+- Il mio diritto: `perks: { member, rooms }` di `GET /v1/me` e di `PATCH /v1/me`. Sta ACCANTO a `user`, non dentro. Se
+  manca tutto `perks` (server di prima, che non conosce i bonus) il mio profilo vale come NON membro e senza stanze per
+  tutto quello che scrive sul server: foglio coi lucchetti, pannello della jam senza titolo, anche con i badge giusti.
+  Se manca solo `rooms` (server di prima del 30 novembre, quando le stanze erano dei membri) vale `member`
+  (`Perks.init(from:)`). Codice: `ServerSociale.sonoMembro` e `mio()` in `Stato/ServiziServerSociale.swift`; `Perks`,
+  `Me.isMember` e `Me.canListRooms` (che invece ripiegano sui badge, solo per leggere) in
+  `Packages/PlayerCloud/Sources/PlayerCloud/Models/User.swift`.
+- Il diritto degli altri: dai loro badge (`UserProfile.hasMemberPerks`, `Perks.fromBadges`, `Profilo.membro` e
+  `Profilo.stanzePubbliche` nell'app).
 - Il server toglie già i bonus a chi non ha più il diritto: `plate`, `background`, `card` arrivano `null` e gli anelli
   `gold`/`shadow`/`neon` arrivano `solid` col colore di prima. L'app disegna quello che arriva; in più non mostra i
   temi se `membro` è falso (`Profilo.bordoVisibile`, `temaAnelloVisibile`, `schedaIntera`).
 - Scegliere un bonus senza diritto: 403 `{ "error": "members_only" }` (tutto il `PATCH` rifiutato). Testo per chi usa
-  l'app: «That's for members. Support Wavo on Buy Me a Coffee to unlock it.» (`TestiMembri.soloMembri`). Toglierli si
+  l'app: «That's for members. Support Wavo on Buy Me a Coffee to unlock it.» (`TestiMembri.soloMembri`). Una stanza col
+  titolo o pubblica senza nessun sostegno: 403 `supporters_only`, testo «Public rooms come with any support, even a
+  single coffee. Support Wavo on Buy Me a Coffee to unlock them.» (`TestiMembri.soloSostenitori`). Toglierli si
   può sempre (`plate: null`, anello semplice, `DELETE /v1/me/background`, titolo vuoto, `public: false`).
 - Dove si diventa membri: https://buymeacoffee.com/charstudio (`TestiMembri.pagina`). Nel foglio del profilo i temi
   chiusi hanno il lucchetto e il cartellino «Members» (oro F2CF74 sullo scuro, 8A5E08 sul chiaro, fondo E6B646 al 16%);
@@ -50,12 +61,16 @@ si guarda `data.badge_id`). L'app se ne accorge da sola, in tre modi, tutti in `
   jam), che fa partire `Server.aspettaMembro`. Per 10 minuti dal tocco, finché il diritto non arriva, si rilegge ogni
   10 secondi, ma SOLO con l'app davanti: chi tocca il pulsante finisce nel browser, l'app va dietro e il giro si ferma
   (`didResignActive` lo cancella, nessun timer in sottofondo). Al ritorno (`didBecomeActive`) si rilegge subito, senza
-  il limite dei 30 secondi, e il giro riparte. Finisce quando `perks.member` è vero, dopo 10 minuti o all'uscita.
+  il limite dei 30 secondi, e il giro riparte. Finisce quando `perks.member` è vero, dopo 10 minuti o all'uscita. Dalle
+  righe delle stanze del pannello della jam (`apriPaginaMembri(stanze: true)`) finisce anche quando arriva solo
+  `perks.rooms`: lì basta un caffè.
 - **Notifica**: nel controllo periodico (`GET /v1/me/pulse`, `leggiInviti`) una notifica `badge` non letta e non ancora
-  vista con `badge_id` `member` fa rileggere subito, se il profilo mostrato non è già membro.
+  vista con `badge_id` `member` fa rileggere subito, se il profilo mostrato non è già membro; con `badge_id`
+  `supporter` (un caffè) se il profilo mostrato non ha ancora le stanze pubbliche.
 
-La lettura (`Server.rileggiDiritto`) costa poco: UNA richiesta, `GET /v1/me` (`ServerSociale.diritto`), che non tocca
-niente. Solo se `perks.member` è diverso da `membro` del profilo che l'app mostra si rilegge il profilo intero (`mio()`:
+La lettura (`Server.rileggiDiritto`) costa poco: UNA richiesta, `GET /v1/me` (`ServerSociale.diritto`, che torna
+`Diritto { membro, stanze }`), che non tocca niente. Solo se `perks.member` o `perks.rooms` sono diversi da `membro` e
+`stanzePubbliche` del profilo che l'app mostra si rilegge il profilo intero (`mio()`:
 `/v1/me`, numeri e playlist) e lo si mette in `app.profilo`. Letture che arrivano insieme (ritorno, attesa, notifica)
 diventano una. Una lettura andata male (rete giù, server che non risponde) non cambia niente. Niente blocca la finestra:
 tutto è asincrono. Se nel frattempo si è usciti o è entrato un altro account, quello che torna si butta.
@@ -211,22 +226,54 @@ lucchetto quando chiusa):
   «Veil» (20-100%) e «Blur» (0-40).
 - Cursori piatti senza vetro (`CursorePiatto`). La scheda «Status» ora si chiama «Note».
 
-## A5. Stanze col titolo e «Rooms for you»
+## A5. Stanze pubbliche: «Rooms for you» e la pagina Rooms
 
 - `POST /v1/jams` con `title` (1-40), `description` (0-80), `public`; si mandano solo se c'è qualcosa (una stanza
   senza niente si apre come prima). `PATCH /v1/jams/:code` per cambiarli (solo l'ospite, 403 `not_host`; risponde come
-  `GET`). `title` è `null` se manca, `description` sempre testo, una stanza pubblica ha sempre un titolo.
+  `GET`). `title` è `null` se manca, `description` sempre testo, una stanza pubblica ha sempre un titolo. Scegliere un
+  titolo, una riga o la stanza pubblica viene con qualsiasi sostegno (`perks.rooms`, vedi «Il diritto»); senza, 403
+  `supporters_only`.
 - Il WebSocket non porta il titolo: l'app lo legge con `GET /v1/jams/:code` dopo essere entrata (`JamVera.leggiAnnuncio`)
   e lo rimette in ogni stato.
-- Pannello della jam (`Viste/PannelloJam.swift`): per i membri, prima di aprire, «Title», «A line about it» e
-  «Show in Rooms for you» (spento e grigio finché il titolo è vuoto), tasto «Start room»; dentro la stanza il titolo
-  sopra il codice, la riga, «Shown in Rooms for you» e una matita per cambiarli. Per chi non è membro «Start a jam» e
-  una riga con il cartellino «Members» che apre Buy Me a Coffee.
-- Home (`Viste/VistaHome.swift`, `Stato/Scoperta.swift`): sezione «Rooms for you» subito dopo «Recently played», solo se
-  ci sono stanze. Una richiesta `GET /v1/jams` per lettura della Home (la Home si rilegge al massimo ogni 10 minuti;
-  il server ha il limitatore RL_SEARCH, 30 al minuto). Ordine sui gusti: `Taste.rankedByTaste` in
-  `Packages/PlayerCore/Sources/PlayerCore/Discovery/Taste.swift` (prima le stanze il cui brano è di un artista che pesa
-  nei miei gusti, il più pesante prima; a pari peso l'ordine del server). Scheda: copertina quadrata (l'artwork del
+- Pannello della jam (`Viste/PannelloJam.swift`): per chi ha le stanze pubbliche (`Profilo.stanzePubbliche`, anche solo
+  un caffè), prima di aprire, «Title», «A line about it» e «Show in Rooms for you» (sotto «Anyone can join. People into
+  similar music see it first»; spento e grigio finché il titolo è vuoto), tasto «Start room»; dentro la stanza il titolo
+  sopra il codice, la riga, «Shown in Rooms for you» e una matita per cambiarli. Per chi non ha mai sostenuto il
+  progetto «Start a jam» e la riga «Name your room and show it in Rooms for you. Any support unlocks it, even a single
+  coffee.» col cartellino «Supporters» (lo stesso oro del cartellino «Members», `CartellinoMembri(testo:)`) che apre
+  Buy Me a Coffee (`apriPaginaMembri(stanze: true)`).
+- Il nome dell'ultima stanza (richiesta di carpa del 30 novembre: «non devi mettere sempre il nome»): aprendo il pannello,
+  «Title» e «A line about it» arrivano già scritti con quelli dell'ultima stanza aperta su questo Mac, e si cambiano.
+  «Show in Rooms for you» invece parte sempre spento: aprire la stanza a chiunque si sceglie ogni volta, un tocco, e
+  ricordato acceso metterebbe fra le pubbliche una jam pensata per gli amici. Si ricorda dopo che una stanza col titolo
+  si è aperta e dopo un titolo cambiato con la matita (un titolo tolto non cancella quello ricordato). Solo in locale,
+  una chiave per account: UserDefaults `ultimaStanza.<id account>` = `{ titolo, riga }` (`Stato/UltimaStanza.swift`).
+  Senza il diritto alle stanze pubbliche i campi non ci sono e il titolo ricordato non parte (resta per quando il
+  diritto torna); se il diritto arriva col pannello aperto i campi compaiono già scritti. Prova:
+  `PROVA_ULTIMA_STANZA=<titolo>|<riga>` (non scrive le preferenze; le catture non le scrivono mai).
+- Le stanze in lista: `Scoperta.caricaStanze` (in `Stato/Scoperta.swift`) chiede `GET /v1/jams` al massimo ogni 30
+  secondi (il server tiene la lista in cache 30 secondi; limitatore RL_SEARCH, 30 al minuto), anche quando il resto
+  della Home è fatto da poco e non si rilegge: una stanza aperta adesso si consiglia subito, anche se è l'unica. Le
+  tengono `Scoperta.stanze` (in ordine) e `stanzeProvate`; un altro account le svuota.
+- Ordine sui gusti, fatto dal Mac (il server non confronta i gusti di nessuno): `RoomCloseness` in
+  `Packages/PlayerCore/Sources/PlayerCore/Discovery/RoomCloseness.swift`. Ogni stanza porta `music` (gli artisti del
+  brano in corso e dei successivi, 12 brani in tutto, contati, e fino a 6 `album_ids`). L'app ne fa una sintesi come la
+  mia: artisti pesati per quanti brani hanno, generi dagli album che il Mac conosce (`Cronologia.generi`; di quelli che
+  non conosce ne chiede al catalogo al massimo 6 per lettura, e li ricorda). La confronta con la mia sintesi
+  (`TasteProfile.summary`, la stessa di «Share my taste» e della compatibilità con gli amici; rifatta al più ogni 10
+  minuti o dopo 3 ascolti nuovi) come fa `TasteCompatibility` (coseni, 65% artisti e 35% generi, radice 0,6), ma col peso
+  sempre fisso: i generi che una stanza non ha ancora (album non cercati) valgono zero, così trovarli può solo farla
+  salire e una stanza coi generi sconosciuti non passa davanti a una coi generi noti. Da 0 a 100. Prima le più vicine; a pari punteggio,
+  anche a zero o senza gusti miei, l'ordine del server: più persone dentro, poi le più nuove. Lo stesso ordine nella
+  Home e nella pagina. Windows: stessa sintesi, stesso confronto (65% artisti e 35% generi, radice 0,6), stesso ordine.
+- Home (`Viste/VistaHome.swift`): sezione «Rooms for you» subito dopo «Recently played», solo se c'è almeno una stanza,
+  con «See all» accanto al titolo che apre la pagina Rooms.
+- Pagina Rooms (`Viste/VistaStanze.swift`, `AppModel.Pagina.stanze`): una voce nella fila di icone a sinistra, «Rooms»,
+  dopo Friends, con l'icona del pulsante della jam (`dot.radiowaves.left.and.right`). Titolo «Rooms» (34, come la
+  classifica), sotto «Open jams anyone can join. The ones closest to your music come first.», poi la griglia delle
+  stesse schede della Home (`SchedaStanza`), da 2 a 6 colonne mai più strette di 160, spazio 16. Si rilegge quando si
+  apre e ogni minuto finché resta aperta. Senza stanze: icona, «No public rooms right now», «When someone opens a jam to
+  everyone, it shows up here.» e una pillola quieta «Start a jam» che apre il pannello della jam. Scheda: copertina quadrata (l'artwork del
   brano, o la tinta dell'ospite con un segno quieto), in alto a sinistra la foto dell'ospite e «N listening» su una
   pillola 0A0A0C al 78%, sotto il titolo e «@ospite · riga». Il server dà solo il numero di chi ascolta, non i visi:
   si vede la foto dell'ospite. Un clic entra nella stanza (come un invito) e apre il pannello della jam SOLO se si è
@@ -235,17 +282,18 @@ lucchetto quando chiusa):
   chiusa, o un blocco con chi la ospita: per il server è lo stesso; anche il socket che trova la stanza chiusa dopo il
   biglietto) dice «This room isn't open anymore.» per 2,8 secondi e poi la scheda esce dalla fila (`Scoperta.togliStanza`).
   Avviso e attesa stanno in `Scoperta` per codice della stanza, non nella scheda: le schede del carosello sono per
-  posto e la fila cambia ordine quando la Home si rilegge (all'arrivo del profilo si riordina sui gusti).
-- Il server toglie dai consigliati le stanze di chi non ha più i bonus (membership finita) finché resta aperta, e tiene la
-  lista uguale per tutti in cache per 30 secondi: titoli, persone e brani possono essere vecchi di tanto.
+  posto e la fila cambia ordine quando le stanze si rileggono (`togliStanza` le toglie dalla Home e dalla pagina).
+- Il server toglie dai consigliati le stanze di chi non ha più il diritto (una membership finita senza nessuna donazione
+  dietro) finché resta aperta, e tiene la lista uguale per tutti in cache per 30 secondi: titoli, persone, brani e
+  musica possono essere vecchi di tanto.
 - Titolo e riga si contano come li conta il server: code point, non caratteri (un'emoji con la pelle o una bandiera ne
   valgono più di uno). Il campo e quello che parte tagliano allo stesso modo, fra un carattere e l'altro
   (`JamListing.clipped`, `AnnuncioStanza.taglia`).
-- `PATCH /v1/jams/:code` manda solo i campi cambiati (`JamVera.imposta`). Chi ospita senza i bonus una stanza che ha un
-  titolo o è pubblica (l'ha ereditata da un membro, o la membership è finita) vede la matita, ma il riquadro sa solo
-  togliere, come permette il server: «Show in Rooms for you» si spegne e basta (parte `{ "public": false }`, il titolo
-  resta) con sotto «Only members can turn it back on»; «Title and line» con «Clear» toglie titolo, riga e consigliati;
-  sotto «A new title or listing is for members» col cartellino che apre Buy Me a Coffee.
+- `PATCH /v1/jams/:code` manda solo i campi cambiati (`JamVera.imposta`). Chi ospita senza il diritto una stanza che ha
+  un titolo o è pubblica (l'ha ereditata, o ha perso il diritto) vede la matita, ma il riquadro sa solo togliere, come
+  permette il server: «Show in Rooms for you» si spegne e basta (parte `{ "public": false }`, il titolo resta) con sotto
+  «Only supporters can turn it back on»; «Title and line» con «Clear» toglie titolo, riga e consigliati; sotto «A new
+  title or listing comes with any support» col cartellino «Supporters» che apre Buy Me a Coffee.
 - Un server di prima apre la stanza e butta il titolo: il pannello lo dice, «This server doesn't support room titles
   yet» (la stanza resta aperta, senza titolo).
 
@@ -302,6 +350,30 @@ founder) ha dietro la sua scheda il banner. Codice in `Viste/VistaClassifica.swi
   (senza, al massimo 1100 punti). Con la parte delle pagine più stretta di 1032 punti (finestra sotto 1104 circa) la
   lastra lì non c'è e la classifica prende tutta la larghezza (`AppModel.paginaLarga`, misurata in `Finestra`, cambia
   solo quando passa la soglia).
+
+## A7. Le foto nella jam, con decorazione e tema
+
+Scelta di carpa del 30 novembre 2026: nella jam ognuno si vede con la decorazione della foto e il tema dell'anello del
+suo profilo, a tutti quelli nella stanza.
+
+- Il server mette `avatar_ring` (`{ color, style, decoration? }` o `null`) in ogni persona di `people` (lo stato del
+  WebSocket e `GET /v1/jams/:code`), con le stesse regole del profilo: la decorazione solo se i badge la aprono, uno
+  stile dei membri (`gold`, `shadow`, `neon`) solo a chi ha i bonus dei membri, se no `solid` col suo colore. Si legge
+  quando la persona entra: un anello cambiato dentro la stanza si vede rientrando. L'app disegna quello che arriva
+  (`JamPerson.avatarRing`, `Converti.anello`, `Persona.anello`): il tema c'è solo se è arrivato.
+- Codice: `FotoPersona` in `Design/EffettiProfilo.swift`. Disegna la foto del profilo intera (`FotoProfilo`, 88 punti,
+  `init(persona:)`) e la rimpicciolisce alla misura voluta: bordo, linee, tema e figura restano nelle proporzioni della
+  scheda (bande e temi sono in punti fissi, le figure in unità da 88) e le immagini dei temi sono quelle già in memoria.
+  Fuori dalla scheda il bordo di 4 punti fra foto e anello è trasparente: fa da bordo la lastra. Senza anello resta la
+  foto semplice (`Avatar`).
+- Fila delle persone (`PannelloJam.persone`): foto 34 in colonne da 48 con 4 di spazio (sei colonne riempiono i 308 punti
+  della lastra); oltre sei persone cinque foto e il «+N». Con almeno una decorazione 6 punti d'aria sopra la fila e 9
+  fra foto e nome (invece di 5): le figure escono dal tondo fino a circa 0,4 volte il lato per parte. «You» e la corona
+  restano come prima.
+- Coda: la foto di chi ha messo il brano, 20 punti, la stessa `FotoPersona`, con 4 punti d'aria ai lati se ha un anello,
+  ma ferma (`effettiSpenti`: la coda arriva a 200 righe; fermo il Neon è tutto acceso, i temi al loro angolo).
+- Tutto si muove e si ferma come sul profilo (temi che girano, Neon col suo ritmo, fermi con «Reduce motion», «Reduce
+  profile effects» e la finestra non attiva).
 
 ## B. Badge del primo posto del mese: aura «Raggi»
 
@@ -373,7 +445,12 @@ si lascia cadere un file.
 
 - Pacchetti: PlayerCloud 247 → 259 prove (`Tests/PlayerCloudTests/MembersTests.swift`, fixture nuove `me_members.json`,
   `jams_public.json`, `jam_get_listing.json`); PlayerCore 257 → 259 (`TasteTests`: affinità e ordine delle stanze).
-  Dopo la revisione PlayerCloud 261: `PATCH` della stanza coi soli campi dati e il taglio in code point.
+  Dopo la revisione PlayerCloud 261: `PATCH` della stanza coi soli campi dati e il taglio in code point. Con le stanze
+  per chi dona (30 novembre): PlayerCloud 269 (`perks.rooms` e il ripiego su `member`, `supporters_only`, `music`,
+  `avatar_ring` delle persone), PlayerCore 265 (`RoomClosenessTests`). Catture: `SCATTO_VISTA=stanze` (la pagina
+  Rooms), `PROVA_STANZE=una` (una sola stanza, la più lontana dai gusti di prova: si consiglia lo stesso),
+  `PROVA_SOSTEGNO=caffe` (il mio profilo con supporter e basta: stanze pubbliche sì, temi del profilo no),
+  `PROVA_JAM_GENTE=<n>` (quanti amici nella jam di prova, di base 5; ognuno con l'anello del suo profilo di prova).
 - Ritaglio senza finestre: `PROVA_RITAGLIO_TEST=<file.json>` fa un'immagine asimmetrica 400 × 200 (metà rossa, metà
   blu, quadrato verde in alto a sinistra), la ritaglia e la ruota a 0, 90, 180, 270 e 30 gradi, rilegge i byte salvati e
   controlla i colori ai posti giusti, più un JPEG con EXIF 6 che deve aprirsi dritto e uscire con orientamento 1; poi
@@ -401,6 +478,10 @@ si lascia cadere un file.
 
 ## Da sapere prima di pubblicare
 
+- Stanze per chi dona, `music` e `avatar_ring` nella jam (30 novembre): prima il Worker nuovo, poi le app. Con un server
+  di prima l'app nuova funziona come prima: `perks.rooms` manca e vale `member`, `music` manca e l'ordine resta quello
+  del server, `avatar_ring` manca e le foto restano semplici. Niente migrazioni.
+
 - Prima il server (commit 7105c19 della sessione del server), poi le app: il server online di adesso rifiuta `theme.mix`
   diverso da 50 e gli anelli `gold`/`shadow`/`dither` (tutto il salvataggio del profilo fallisce) e butta `plate`.
 - Neon: prima il Worker nuovo (accetta `neon` e `dither`, manda `neon`), poi `migrations/2026-11-30-neon.sql` (si può
@@ -416,9 +497,10 @@ si lascia cadere un file.
   Coffee. Le catture sono ferme (un fotogramma); i giri, i respiri e il ritmo del Neon non sono stati misurati con
   Instruments né guardati in movimento (nelle catture la finestra non è attiva: il Neon è fermo e tutto acceso, o
   fermo dove dice `PROVA_INSEGNA_T`).
-- Niente contro il server vero (stanze pubbliche, `perks`, 403 `members_only`): solo contro le forme del contratto e il
-  mondo di prova. Per la classifica (A6) il server ha le sue prove (`server/test/leaderboard.test.mjs`) e PlayerCloud la
-  decodifica di `look`; l'app l'ha vista solo coi dati di prova.
+- Niente contro il server vero (stanze pubbliche, `perks`, 403 `members_only` e `supporters_only`, `music`,
+  `avatar_ring` nella jam): solo contro le forme del contratto, le prove del server e il mondo di prova. Per la classifica
+  (A6) il server ha le sue prove (`server/test/leaderboard.test.mjs`) e PlayerCloud la decodifica di `look`; l'app l'ha
+  vista solo coi dati di prova.
 - Classifica: lo scorrimento di una lista lunga non è stato misurato con Instruments; il passaggio del puntatore sulle
   righe col banner (il velo che si apre) e il riquadro della lastra che compare e sparisce allargando la finestra non
   sono stati guardati in movimento.

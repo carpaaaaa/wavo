@@ -75,7 +75,7 @@ struct PlayerApp: App {
 
 /// Disegna la finestra fuori dallo schermo e la salva. Variabili: `SCATTO` (dove salvare), `SCATTO_TEMA`
 /// (`chiaro`, `scuro`), `SCATTO_MISURA` (`1280x800`), `SCATTO_RICERCA` (il testo nel campo di ricerca) e
-/// `SCATTO_VISTA`: `home`, `testo`, `suono`, `profilo`, `cerca`, `libreria`, `amici`, `classifica`, `impostazioni`,
+/// `SCATTO_VISTA`: `home`, `testo`, `suono`, `profilo`, `cerca`, `libreria`, `amici`, `classifica`, `stanze` (Rooms), `impostazioni`,
 /// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `anno` (Year in music: `PROVA_PERIODO=year|last30Days|allTime`,
 /// `PROVA_GIORNI=<n>` da quanti giorni comincia il libro di prova, `SCATTO_ANNO_PNG=<file>` scrive anche la scheda da 1080x1440), `pannello:coda`, `pannello:jam`, `accesso`, `sceltaHandle`,
 /// e per i fogli (disegnati da soli, al centro) `foglio:modificaProfilo`, `foglio:importa`, `foglio:nuovaPlaylist`, `foglio:badge`,
@@ -296,6 +296,7 @@ enum Scatto {
             case "libreria": modello.vai(.libreria)
             case "amici": modello.vai(.amici)
             case "classifica": modello.vai(.classifica)
+            case "stanze": modello.vai(.stanze)
             case "impostazioni": modello.vai(.impostazioni)
             case "playlist": modello.vai(.playlist(argomento))
             case "album": modello.vai(.album(argomento))

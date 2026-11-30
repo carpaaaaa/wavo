@@ -21,7 +21,7 @@ import { normalizeLink } from './links.js';
 import { checkNote } from './note.js';
 import { liveFields } from './live.js';
 import { followView, socialCounts, socialPrivacy } from './follows.js';
-import { hasPerks, requirePerks, checkPlate, currentStyle, MEMBER_STYLES } from './perks.js';
+import { requirePerks, checkPlate, currentStyle, perksJson, MEMBER_STYLES } from './perks.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -71,8 +71,9 @@ export async function getMe(c) {
     user: privateUser(c.me, now, extras),
     counts: await counts(c),
     handle_changes_left: await remaining(c.db, `handle:${c.me.id}`, HANDLE_CHANGES, now),
-    // I bonus dei membri (src/perks.js): l'app mostra le scelte riservate solo a chi li ha.
-    perks: { member: hasPerks(extras.badges) },
+    // I bonus (src/perks.js): l'app mostra le scelte riservate solo a chi li ha. member: la personalizzazione del
+    // profilo; rooms: le stanze pubbliche, che vengono con qualsiasi sostegno.
+    perks: perksJson(extras.badges),
   });
 }
 

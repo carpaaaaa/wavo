@@ -1,15 +1,21 @@
-// I bonus dei membri: quello che si può scegliere solo con la membership di Buy Me a Coffee (badge member, di
-// qualsiasi livello) o col badge founder. Una regola sola, qui, per tutte le scritture riservate e per i profili in
-// uscita: chi non ha (più) il diritto prende 403 members_only quando prova a scegliere un bonus, e quello che aveva
-// scelto prima resta nel database ma non si vede finché il diritto non torna.
+// I bonus di chi sostiene Wavo, in due regole, qui, per tutte le scritture riservate e per i profili in uscita.
 //
-// I bonus: il bordo della scheda (plate), gli stili riservati dell'anello della foto, l'immagine dietro la scheda
-// (background, con il suo card) e le stanze col titolo nei consigliati (src/jams.js).
+// 1. I bonus dei membri, la personalizzazione del profilo: solo con la membership di Buy Me a Coffee (badge member, di
+//    qualsiasi livello) o col badge founder. Il bordo della scheda (plate), gli stili riservati dell'anello della foto e
+//    l'immagine dietro la scheda (background, con il suo card). Chi non ha (più) il diritto prende 403 members_only
+//    quando prova a sceglierne uno, e quello che aveva scelto prima resta nel database ma non si vede finché il diritto
+//    non torna.
+// 2. Le stanze pubbliche (src/jams.js): titolo, riga e posto fra le pubbliche, che chiunque trova e in cui chiunque
+//    entra. Basta aver sostenuto il progetto in qualsiasi modo: supporter (una donazione qualsiasi, per sempre), member,
+//    founder o contributor. Senza, 403 supporters_only. Scelta di carpa del 30 novembre 2026.
 
 import { fail, invalid } from './http.js';
 
-// I badge che danno i bonus; ne basta uno. member scaduto non arriva fin qui: loadBadges lo lascia fuori.
+// I badge che danno i bonus dei membri; ne basta uno. member scaduto non arriva fin qui: loadBadges lo lascia fuori.
 export const PERK_BADGES = ['member', 'founder'];
+
+// I badge che aprono le stanze pubbliche; ne basta uno. Chi ha i bonus dei membri le ha sempre.
+export const ROOM_BADGES = ['supporter', 'member', 'founder', 'contributor'];
 
 // Gli stili riservati, uguali per il bordo della scheda e per l'anello della foto. «neon» ha preso il posto di «dither»
 // il 30 novembre 2026 (tavola design/tavola-neon): il nome di prima si accetta ancora in scrittura, dai client
@@ -27,6 +33,19 @@ export const hasPerks = (badges) => Array.isArray(badges) && badges.some((badge)
 export function requirePerks(badges, what = 'This') {
   if (!hasPerks(badges)) fail(403, 'members_only', `${what} is for members: it needs an active membership or the founder badge.`);
 }
+
+/** Vero se fra i badge dati c'è supporter, member, founder o contributor: le stanze pubbliche. Senza badge niente. */
+export const hasRoomPerks = (badges) => Array.isArray(badges) && badges.some((badge) => ROOM_BADGES.includes(badge.id));
+
+/** 403 supporters_only se la persona non ha mai sostenuto il progetto. `badges`: quelli di loadBadges. */
+export function requireRoomPerks(badges, what = 'This') {
+  if (!hasRoomPerks(badges)) {
+    fail(403, 'supporters_only', `${what} comes with any support: a one-off coffee, a membership or the contributor badge.`);
+  }
+}
+
+/** I bonus come li dice GET /v1/me: `member` per il profilo, `rooms` per le stanze pubbliche. */
+export const perksJson = (badges) => ({ member: hasPerks(badges), rooms: hasRoomPerks(badges) });
 
 /** Il bordo della scheda da un PATCH: { style } con uno stile riservato, o null per toglierlo. */
 export function checkPlate(raw) {

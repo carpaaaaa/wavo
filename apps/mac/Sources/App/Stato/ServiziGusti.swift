@@ -3,7 +3,7 @@ import PlayerCloud
 import PlayerCore
 import PlayerModels
 
-// I gusti condivisi (impostazione «Share my taste», spenta di base) e le cifre di ascolto del server per il riassunto
+// I gusti condivisi (impostazione «Share my taste», accesa di base per gli account nuovi) e le cifre di ascolto del server per il riassunto
 // «Year in music». Dietro ci sono i dati di prova o il server vero, come per gli altri servizi.
 
 @MainActor protocol ServizioGusti {

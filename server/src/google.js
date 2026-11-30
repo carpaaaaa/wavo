@@ -173,14 +173,15 @@ async function accountFor(c, g, now) {
   const handle = placeholderHandle();
   const user = {
     id: crypto.randomUUID(), email, email_verified: 1, password_hash: null, handle, display_name: displayNameFrom(g, handle),
-    language: languageOf(c.request), google_sub: g.sub, needs_handle_review: 1, created_at: now,
+    language: languageOf(c.request), google_sub: g.sub, needs_handle_review: 1, share_taste: 1, created_at: now,
   };
+  // share_taste = 1: «Share my taste» accesa di base per gli account nuovi, come in src/accounts.js.
   statements.push(
     c.db
       .prepare(
         `INSERT INTO users (id, email, email_verified, password_hash, handle, display_name, name_key, language, google_sub,
-           needs_handle_review, created_at, updated_at)
-         VALUES (?1, ?2, 1, NULL, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)`,
+           needs_handle_review, share_taste, created_at, updated_at)
+         VALUES (?1, ?2, 1, NULL, ?3, ?4, ?5, ?6, ?7, 1, 1, ?8, ?8)`,
       )
       .bind(user.id, email, handle, user.display_name, user.display_name.toLowerCase(), user.language, g.sub, now),
     // Un account nato così è già confermato: conta fra i primi come gli altri.
