@@ -9,11 +9,12 @@
 #
 # Versione e build stanno in marchio.json (le leggono anche il client Windows e Scripts/applica-marchio.sh). A ogni
 # rilascio la build sale di uno sopra l'ultima uscita (quella più alta in appcast.xml, qui accanto o sul sito; senza
-# appcast conta quella di marchio.json, la 0.1.0 build 1 uscita senza aggiornamenti): Sparkle aggiorna solo se il
-# numero cresce. La versione cambia se la si passa allo script; per Windows serve una versione nuova a ogni rilascio
-# (Velopack confronta quella), quindi di solito la si passa. Lo script scrive le due in marchio.json, rigenera i file
-# del marchio e ne fa un commit da solo («Versione x.y.z (build n)»), poi compila quel commit. Se si ferma dopo il
-# commit, rilanciato riusa la stessa build. Il commit poi va spinto come gli altri.
+# appcast da nessuna parte è la build 1, la 0.1.0 uscita senza aggiornamenti): Sparkle aggiorna solo se il numero
+# cresce. Se il sito non risponde (né l'appcast né un 404) lo script si ferma, per non rifare una build già uscita.
+# La versione cambia se la si passa allo script; per Windows serve una versione nuova a ogni rilascio (Velopack
+# confronta quella), quindi di solito la si passa. Lo script scrive le due in marchio.json, rigenera i file del marchio
+# e ne fa un commit da solo («Versione x.y.z (build n)»), poi compila quel commit. Se si ferma dopo il commit,
+# rilanciato riusa la stessa build. Il commit poi va spinto come gli altri.
 #
 # Firma e notarizzazione passano dall'account di Xcode (nessuna password qui): il certificato Developer ID lo tiene
 # Xcode nel cloud, nel Portachiavi non serve. Si compila una copia del commit in cima (git archive) in
@@ -102,9 +103,17 @@ server=$(marchio "$repo" server)
 nome=$(marchio "$repo" nome)
 versione_ora=$(marchio "$repo" versione)
 build_ora=$(marchio "$repo" build)
-ultima=$( { cat "$uscita/appcast.xml" 2>/dev/null || true; curl -fsS --max-time 20 "$server/download/appcast.xml" 2>/dev/null || true; } \
+risposta=$(curl -sS --max-time 20 -w '\n%{http_code}' "$server/download/appcast.xml" 2>/dev/null) || risposta=$'\n000'
+codice=${risposta##*$'\n'}
+case "$codice" in
+  200) online=${risposta%$'\n'*} ;;
+  404) online="" ;;
+  *) echo "Fermato: non riesco a leggere $server/download/appcast.xml (risposta $codice): serve per sapere l'ultima build uscita."; exit 1 ;;
+esac
+ultima=$( { cat "$uscita/appcast.xml" 2>/dev/null || true; print -r -- "$online"; } \
   | sed -nE 's/.*<sparkle:version>([0-9]+)<\/sparkle:version>.*/\1/p' | sort -n | tail -1)
-[[ -n "$ultima" ]] || ultima=$build_ora
+# Senza appcast da nessuna parte l'unica uscita è la 0.1.0 build 1, di prima degli aggiornamenti.
+[[ -n "$ultima" ]] || ultima=1
 versione="${nuova:-$versione_ora}"
 build=$build_ora
 (( build > ultima )) || build=$(( ultima + 1 ))
