@@ -1,14 +1,15 @@
 // Ascoltare insieme: la parte HTTP. Qui si apre una stanza, si chiede il biglietto per il WebSocket e si invitano
 // gli amici; lo stato vivo (coda, tempo, persone) sta nel Durable Object JamRoom (src/room.js), uno per codice.
-// Una stanza può avere un titolo, una descrizione e stare fra le pubbliche (i consigliati di GET /v1/jams): sono
-// bonus dei membri (src/perks.js) e stanno nel registro jams, non nel Durable Object.
+// Una stanza può avere un titolo, una descrizione e stare fra le pubbliche (i consigliati di GET /v1/jams): vengono con
+// qualsiasi sostegno al progetto (le stanze pubbliche di src/perks.js) e stanno nel registro jams, non nel Durable Object.
 
 import * as auth from './auth.js';
 import { fail, json, notFound, readJson, invalid, checkBool, checkText, UUID_RE } from './http.js';
-import { compactUser, compactFrom, blockedBetween, U_COLUMNS } from './users.js';
+import { compactUser, compactFrom, blockedBetween, visibleAvatarRing, U_COLUMNS } from './users.js';
 import { notify } from './notifications.js';
 import { loadBadges } from './badges.js';
-import { requirePerks, PERK_BADGES } from './perks.js';
+import { requireRoomPerks, ROOM_BADGES } from './perks.js';
+import { emptyMusic } from './room-music.js';
 
 // Un biglietto apre un solo WebSocket e vale 30 secondi: sta nell'indirizzo, dove un token di sessione non deve stare.
 const TICKET_TTL_MS = 30 * 1000;
@@ -64,12 +65,13 @@ function listingFrom(body) {
   return out;
 }
 
-// Scegliere un titolo, una descrizione o i consigliati è dei membri; toglierli si può sempre (anche a chi ha
-// ereditato la stanza da un membro, o non lo è più). `fields`: quello che è arrivato. Una pubblica senza titolo si
-// può salvare, ma nei consigliati entra solo quando il titolo c'è (vedi listJams).
+// Scegliere un titolo, una descrizione o i consigliati è di chi ha sostenuto il progetto (supporter, member, founder o
+// contributor: le stanze pubbliche di src/perks.js); toglierli si può sempre (anche a chi ha ereditato la stanza, o ha
+// perso il diritto). `fields`: quello che è arrivato. Una pubblica senza titolo si può salvare, ma nei consigliati entra
+// solo quando il titolo c'è (vedi listJams).
 async function checkListing(c, fields) {
   if (fields.title || fields.description || fields.public === true) {
-    requirePerks(await loadBadges(c.db, c.me.id, c.now), 'A room title, description or public listing');
+    requireRoomPerks(await loadBadges(c.db, c.me.id, c.now), 'A public room, its title or description');
   }
 }
 
@@ -181,11 +183,13 @@ export function listCacheSeconds(env) {
   return raw != null && raw !== '' && Number.isInteger(n) && n >= 0 ? n : DEFAULT_CACHE_SECONDS;
 }
 
-// La lista grezza dei consigliati, uguale per tutti: le stanze pubbliche col titolo il cui ospite ha ancora i bonus dei
-// membri (la regola di src/perks.js: member non scaduto o founder; con la stessa scadenza di loadBadges), con chi c'è e
-// cosa suona. Fra le pubbliche si scelgono prima quelle con più persone nel registro jam_members (senza svegliare
-// nessuno), poi le più vecchie; il numero vero e il brano li dice ogni stanza, in parallelo. Una stanza chiusa non è più
-// nel registro (la sveglia del Durable Object cancella la riga); una che non risponde si salta. Già in ordine.
+// La lista grezza dei consigliati, uguale per tutti: le stanze pubbliche col titolo il cui ospite ha ancora il diritto
+// alle stanze pubbliche (la regola di src/perks.js: supporter, member non scaduto, founder o contributor; con la stessa
+// scadenza di loadBadges), con chi c'è, cosa suona e gli artisti di quello che viene dopo (src/room-music.js: il server
+// li conta e basta, il confronto coi gusti lo fa il client). Fra le pubbliche si scelgono prima quelle con più persone
+// nel registro jam_members (senza svegliare nessuno), poi le più nuove; il numero vero e il brano li dice ogni stanza,
+// in parallelo. Una stanza chiusa non è più nel registro (la sveglia del Durable Object cancella la riga); una che non
+// risponde si salta. Già in ordine: più persone prima, poi le più nuove.
 async function rawRooms(c) {
   const { results } = await c.db
     .prepare(
@@ -194,10 +198,10 @@ async function rawRooms(c) {
        WHERE j.public = 1 AND j.title IS NOT NULL
          AND EXISTS (SELECT 1 FROM user_badges b WHERE b.user_id = j.host_id
                      AND b.badge_id IN (SELECT value FROM json_each(?2)) AND (b.expires_at IS NULL OR b.expires_at > ?3))
-       ORDER BY (SELECT count(*) FROM jam_members m WHERE m.code = j.code) DESC, j.created_at, j.code
+       ORDER BY (SELECT count(*) FROM jam_members m WHERE m.code = j.code) DESC, j.created_at DESC, j.code
        LIMIT ?1`,
     )
-    .bind(RAW_LISTED, JSON.stringify(PERK_BADGES), c.now)
+    .bind(RAW_LISTED, JSON.stringify(ROOM_BADGES), c.now)
     .all();
   const infos = await Promise.all(results.map((row) => peek(c.env, row.code)));
   const rooms = [];
@@ -211,10 +215,12 @@ async function rawRooms(c) {
       host: compactFrom(row),
       listeners: Array.isArray(info.people) ? info.people.length : 0,
       now_playing: nowPlaying(info.track),
+      // un Durable Object di prima non lo manda: niente artisti, la stanza resta in lista
+      music: info.music ?? emptyMusic(),
       created_at: row.created_at,
     });
   });
-  rooms.sort((a, b) => b.listeners - a.listeners || a.created_at - b.created_at || (a.code < b.code ? -1 : 1));
+  rooms.sort((a, b) => b.listeners - a.listeners || b.created_at - a.created_at || (a.code < b.code ? -1 : 1));
   return rooms;
 }
 
@@ -319,11 +325,17 @@ export async function openSocket(c, rawCode) {
     .bind(await auth.sha256Hex(ticket), code, Date.now())
     .first();
   if (!used) refused();
-  const user = await c.db.prepare('SELECT id, handle, display_name, avatar, accent FROM users WHERE id = ?1 AND email_verified = 1').bind(used.user_id).first();
+  const user = await c.db
+    .prepare('SELECT id, handle, display_name, avatar, accent, avatar_ring FROM users WHERE id = ?1 AND email_verified = 1')
+    .bind(used.user_id)
+    .first();
   if (!user) refused();
+  // L'anello della foto com'è sul profilo, con le stesse regole: la decorazione solo se i badge la aprono, uno stile dei
+  // membri solo a chi ha i bonus (se no solid). Si legge entrando: un cambio fatto dentro la stanza si vede rientrando.
+  const person = { ...compactUser(user), avatar_ring: visibleAvatarRing(user.avatar_ring, await loadBadges(c.db, user.id, c.now)) };
 
   // Il profilo viaggia in un'intestazione (codificato: i nomi hanno caratteri che un'intestazione non porta).
-  const headers = new Headers({ upgrade: 'websocket', 'x-jam-user': encodeURIComponent(JSON.stringify(compactUser(user))) });
+  const headers = new Headers({ upgrade: 'websocket', 'x-jam-user': encodeURIComponent(JSON.stringify(person)) });
   const res = await roomStub(c.env, code).fetch('https://room/ws', { headers });
   if (res.status === 101) return res;
   const problem = await res.json().catch(() => ({}));

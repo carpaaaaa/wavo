@@ -1,6 +1,6 @@
-// I bonus dei membri (src/perks.js): chi ha il badge member (qualsiasi livello) o founder. Il bordo della scheda, gli
-// stili riservati dell'anello, l'immagine dietro la scheda, le stanze col titolo nei consigliati. E theme.mix, che è
-// per tutti. Tre worker: uno per profili e stanze, uno per l'elenco dei consigliati (lì il registro si azzera a ogni
+// I bonus (src/perks.js). Dei membri, chi ha il badge member (qualsiasi livello) o founder: il bordo della scheda, gli
+// stili riservati dell'anello, l'immagine dietro la scheda. Le stanze pubbliche (titolo, riga, consigliati) invece con
+// qualsiasi sostegno: supporter, member, founder o contributor. E theme.mix, che è per tutti. Tre worker: uno per profili e stanze, uno per l'elenco dei consigliati (lì il registro si azzera a ogni
 // prova), uno con le stanze vuote che si chiudono in fretta e il limitatore delle ricerche stretto.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,36 +39,51 @@ const refusedAsMembersOnly = (res, label) => {
   assert.equal(res.body.error, 'members_only', label);
   assert.equal(typeof res.body.message, 'string');
 };
+// Le stanze pubbliche senza nessun sostegno: un codice suo, perché il testo per chi usa l'app è un altro.
+const refusedAsSupportersOnly = (res, label) => {
+  assert.equal(res.status, 403, `${label}: ${res.text}`);
+  assert.equal(res.body.error, 'supporters_only', label);
+  assert.equal(typeof res.body.message, 'string');
+};
 
 // ---------- Il diritto ----------
 
-test('perks in GET /v1/me: member di qualsiasi livello o founder sì; supporter, founder_friend e member scaduto no', async () => {
+test('perks in GET /v1/me: member per member di qualsiasi livello o founder; rooms anche per supporter e contributor', async () => {
   const plain = await w.account('senza.bonus');
-  assert.deepEqual((await me(plain)).perks, { member: false });
+  assert.deepEqual((await me(plain)).perks, { member: false, rooms: false });
 
   for (const tier of [1, 2, 3]) {
     const member = await w.account(`membro.${tier}`);
     await giveBadge(w, member, 'member', { tier });
-    assert.deepEqual((await me(member)).perks, { member: true }, `member livello ${tier}`);
+    assert.deepEqual((await me(member)).perks, { member: true, rooms: true }, `member livello ${tier}`);
   }
   const founder = await w.account('fondatore');
   await giveBadge(w, founder, 'founder');
-  assert.deepEqual((await me(founder)).perks, { member: true }, 'founder ha tutto');
+  assert.deepEqual((await me(founder)).perks, { member: true, rooms: true }, 'founder ha tutto');
 
-  for (const id of ['supporter', 'founder_friend', 'contributor', 'early_supporter']) {
+  // Le stanze pubbliche vengono con qualsiasi sostegno: una donazione (supporter, per sempre) o il badge contributor.
+  for (const id of ['supporter', 'contributor']) {
+    const other = await w.account(`solo.${id}`);
+    await giveBadge(w, other, id);
+    assert.deepEqual((await me(other)).perks, { member: false, rooms: true }, `${id}: le stanze sì, il profilo no`);
+  }
+  for (const id of ['founder_friend', 'early_supporter']) {
     const other = await w.account(`solo.${id.replace('_', '.')}`);
     await giveBadge(w, other, id);
-    assert.deepEqual((await me(other)).perks, { member: false }, `${id} da solo non basta`);
+    assert.deepEqual((await me(other)).perks, { member: false, rooms: false }, `${id} da solo non basta`);
   }
 
   // Un member disdetto vale fino alla fine del periodo pagato: passata quella, niente bonus.
   const leaving = await w.account('disdetto');
   await giveBadge(w, leaving, 'member', { expires: Date.now() + 3_600_000 });
-  assert.deepEqual((await me(leaving)).perks, { member: true }, 'periodo pagato ancora in corso');
+  assert.deepEqual((await me(leaving)).perks, { member: true, rooms: true }, 'periodo pagato ancora in corso');
   await expireMember(w, leaving);
-  assert.deepEqual((await me(leaving)).perks, { member: false }, 'scaduto');
+  assert.deepEqual((await me(leaving)).perks, { member: false, rooms: false }, 'scaduto');
   // PATCH risponde come GET: anche lui porta perks.
-  assert.deepEqual((await patch(leaving, { bio: 'ciao' })).body.perks, { member: false });
+  assert.deepEqual((await patch(leaving, { bio: 'ciao' })).body.perks, { member: false, rooms: false });
+  // Chi si era abbonato ha anche supporter (src/support.js): finita la membership le stanze restano.
+  await giveBadge(w, leaving, 'supporter');
+  assert.deepEqual((await me(leaving)).perks, { member: false, rooms: true }, 'ex membro con supporter');
 });
 
 // ---------- Il bordo della scheda ----------
@@ -342,12 +357,16 @@ test('background: caricarla è dei membri (403 senza, niente salvato); senza dir
 
 // ---------- Stanze col titolo ----------
 
-test('POST /v1/jams: titolo, descrizione e pubblica sono dei membri; vuoti o falsi passano a tutti; controlli', async () => {
+test('POST /v1/jams: titolo, descrizione e pubblica vengono con qualsiasi sostegno; vuoti o falsi passano a tutti; controlli', async () => {
   const anna = await w.account('stanza.no');
-  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { title: 'Serata' }, anna.token), 'titolo');
-  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { description: 'Solo vinili' }, anna.token), 'descrizione');
-  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { public: true, title: 'Serata' }, anna.token), 'pubblica');
-  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { public: true }, anna.token), 'pubblica senza titolo, senza diritto');
+  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { title: 'Serata' }, anna.token), 'titolo');
+  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { description: 'Solo vinili' }, anna.token), 'descrizione');
+  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { public: true, title: 'Serata' }, anna.token), 'pubblica');
+  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { public: true }, anna.token), 'pubblica senza titolo, senza diritto');
+  // Un badge che non è un sostegno non basta.
+  const friend = await w.account('stanza.amico.fondatore');
+  await giveBadge(w, friend, 'founder_friend');
+  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { title: 'Serata', public: true }, friend.token), 'founder_friend');
   assert.equal(await w.db.prepare('SELECT 1 AS x FROM jams WHERE host_id = ?1').bind(anna.id).first(), null, 'nessuna stanza aperta');
   const plain = await w.call('POST', '/v1/jams', { title: '  ', description: '', public: false }, anna.token);
   assert.equal(plain.status, 201, plain.text);
@@ -384,6 +403,17 @@ test('POST /v1/jams: titolo, descrizione e pubblica sono dei membri; vuoti o fal
   const titled = await w.call('POST', '/v1/jams', { title: 'Del fondatore', public: true }, founder.token);
   assert.equal(titled.status, 201, titled.text);
   assert.equal(titled.body.title, 'Del fondatore');
+
+  // Chi ha donato una volta (supporter) o ha il badge contributor apre una stanza pubblica, senza essere membro.
+  for (const id of ['supporter', 'contributor']) {
+    const donor = await w.account(`stanza.${id}`);
+    await giveBadge(w, donor, id);
+    const room = await w.call('POST', '/v1/jams', { title: `Di un ${id}`, description: 'Per tutti', public: true }, donor.token);
+    assert.equal(room.status, 201, `${id}: ${room.text}`);
+    assert.deepEqual([room.body.title, room.body.description, room.body.public], [`Di un ${id}`, 'Per tutti', true]);
+    // la personalizzazione del profilo invece resta dei membri
+    refusedAsMembersOnly(await patch(donor, { plate: { style: 'gold' } }), `${id}: il bordo no`);
+  }
 
   // Pubblica senza titolo: si apre (nei consigliati entrerà solo col titolo).
   const untitled = await w.account('stanza.senza.titolo');
@@ -423,10 +453,10 @@ test('PATCH /v1/jams/:code: solo l’ospite; stesse regole; togliere si può anc
   assert.equal((await w.call('PATCH', `/v1/jams/${code}`, { public: 'no' }, host.token)).body.error, 'invalid_public');
   assert.equal((await w.call('GET', `/v1/jams/${code}`, null, other.token)).body.description, 'Lentissima', 'un rifiuto non cambia niente');
 
-  // Il diritto finisce: niente di nuovo, ma togliere sì (e tutto insieme).
+  // Il diritto finisce (la membership scade e non c'è supporter): niente di nuovo, ma togliere sì (e tutto insieme).
   await expireMember(w, host);
-  refusedAsMembersOnly(await w.call('PATCH', `/v1/jams/${code}`, { title: 'Lunedì' }, host.token), 'titolo nuovo');
-  refusedAsMembersOnly(await w.call('PATCH', `/v1/jams/${code}`, { public: true }, host.token), 'pubblica di nuovo');
+  refusedAsSupportersOnly(await w.call('PATCH', `/v1/jams/${code}`, { title: 'Lunedì' }, host.token), 'titolo nuovo');
+  refusedAsSupportersOnly(await w.call('PATCH', `/v1/jams/${code}`, { public: true }, host.token), 'pubblica di nuovo');
   // Togliere solo i consigliati, tenendo titolo e riga: si può anche senza diritto (nessun campo dei membri arriva).
   const unlisted = await w.call('PATCH', `/v1/jams/${code}`, { public: false }, host.token);
   assert.equal(unlisted.status, 200, unlisted.text);
@@ -439,6 +469,36 @@ test('PATCH /v1/jams/:code: solo l’ospite; stesse regole; togliere si può anc
   assert.equal(cleared.status, 200, cleared.text);
   assert.deepEqual([cleared.body.title, cleared.body.description, cleared.body.public], [null, '', false]);
   assert.equal((await w.call('PATCH', `/v1/jams/${code}`, {}, host.token)).status, 200, 'un PATCH vuoto non cambia niente');
+});
+
+test('persone di una stanza: avatar_ring come sul profilo; tema e decorazione solo col diritto, riletti entrando', async () => {
+  const anna = await w.account('anello.stanza');
+  const bruno = await w.account('anello.semplice');
+  await giveBadge(w, anna, 'member', { tier: 2 });
+  assert.equal((await patch(anna, { avatar_ring: { color: '#f71735', style: 'gold', decoration: 'orbit' } })).status, 200);
+  assert.equal((await patch(bruno, { avatar_ring: { color: '#6E7FD8', style: 'double', decoration: 'stitch' } })).status, 200);
+  const { code } = (await w.call('POST', '/v1/jams', {}, anna.token)).body;
+
+  const a = await w.socket(code, anna.token);
+  const b = await w.socket(code, bruno.token);
+  const both = await a.state((s) => s.people.length === 2);
+  assert.deepEqual(both.people.map((p) => p.avatar_ring), [
+    { color: '#F71735', style: 'gold', decoration: 'orbit' },
+    { color: '#6E7FD8', style: 'double', decoration: 'stitch' },
+  ]);
+  // Da fuori (GET /v1/jams/:code) lo stesso.
+  const seen = (await w.call('GET', `/v1/jams/${code}`, null, bruno.token)).body;
+  assert.deepEqual(seen.people[0].avatar_ring, { color: '#F71735', style: 'gold', decoration: 'orbit' });
+
+  // La membership finisce: rientrando, il tema torna solid col suo colore e orbit (member dal livello 2) non c'è più.
+  await expireMember(w, anna);
+  a.close();
+  await b.state((s) => s.people.length === 1);
+  const again = await w.socket(code, anna.token);
+  const after = await b.state((s) => s.people.length === 2);
+  assert.deepEqual(after.people.find((p) => p.user_id === anna.id).avatar_ring, { color: '#F71735', style: 'solid' });
+  again.close();
+  b.close();
 });
 
 // ---------- I consigliati ----------
@@ -465,7 +525,7 @@ const openRoom = async (host, body) => {
   return res.body.code;
 };
 
-test('GET /v1/jams: le pubbliche degli altri, non le private, non la propria, non quelle dei blocchi; per persone, poi per età', async () => {
+test('GET /v1/jams: le pubbliche degli altri, non le private, non la propria, non quelle dei blocchi; per persone, poi le più nuove', async () => {
   await wl.db.prepare('DELETE FROM jams').run();
   const viewer = await member('guarda.lista');
   const anna = await member('lista.anna');
@@ -487,14 +547,15 @@ test('GET /v1/jams: le pubbliche degli altri, non le private, non la propria, no
   assert.equal((await wl.call('POST', '/v1/blocks', { user_id: dario.id }, viewer.token)).status, 204);
   assert.equal((await wl.call('POST', '/v1/blocks', { user_id: viewer.id }, elena.token)).status, 204);
 
-  // Senza nessuno dentro: tutte a 0, dalla più vecchia.
+  // Senza nessuno dentro: tutte a 0, dalla più nuova.
   let rooms = await listOf(viewer);
-  assert.deepEqual(rooms.map((r) => r.code), [brunoRoom, annaRoom, fedeRoom]);
-  assert.deepEqual(Object.keys(rooms[0]).sort(), ['code', 'created_at', 'description', 'host', 'listeners', 'now_playing', 'title']);
-  assert.deepEqual(rooms[0].host, { id: bruno.id, handle: 'lista.bruno', display_name: 'lista.bruno', avatar: null, accent: null });
-  assert.deepEqual([rooms[0].title, rooms[0].description, rooms[0].listeners, rooms[0].now_playing], ['Di Bruno', 'Jazz', 0, null]);
+  assert.deepEqual(rooms.map((r) => r.code), [fedeRoom, annaRoom, brunoRoom]);
+  assert.deepEqual(Object.keys(rooms[2]).sort(), ['code', 'created_at', 'description', 'host', 'listeners', 'music', 'now_playing', 'title']);
+  assert.deepEqual(rooms[2].host, { id: bruno.id, handle: 'lista.bruno', display_name: 'lista.bruno', avatar: null, accent: null });
+  assert.deepEqual([rooms[2].title, rooms[2].description, rooms[2].listeners, rooms[2].now_playing], ['Di Bruno', 'Jazz', 0, null]);
+  assert.deepEqual(rooms[2].music, { artists: [], album_ids: [] }, 'coda vuota: niente artisti');
   assert.equal(rooms[1].description, '', 'senza descrizione: testo vuoto');
-  assert.ok(rooms[0].created_at < rooms[1].created_at && rooms[1].created_at < rooms[2].created_at);
+  assert.ok(rooms[0].created_at > rooms[1].created_at && rooms[1].created_at > rooms[2].created_at);
   // Dall'altra parte del blocco, lo stesso: Dario ed Elena non vedono la stanza di chi guarda.
   assert.ok(!(await listOf(dario)).map((r) => r.title).includes('La mia'));
   assert.ok(!(await listOf(elena)).map((r) => r.title).includes('La mia'));
@@ -517,6 +578,7 @@ test('GET /v1/jams: le pubbliche degli altri, non le private, non la propria, no
   assert.deepEqual(rooms.map((r) => [r.code, r.listeners]), [[annaRoom, 2], [fedeRoom, 1], [brunoRoom, 0]]);
   assert.deepEqual(rooms[0].now_playing, { title: 'Blue', artist: 'Joni', artwork: 'https://img.example/blue.jpg' });
   assert.deepEqual(rooms[1].now_playing, { title: 'Senza copertina', artist: 'Artista di prova' }, 'senza artwork la chiave non c’è');
+  assert.deepEqual(rooms[0].music, { artists: [{ name: 'Joni', tracks: 1 }], album_ids: [] }, 'il primo artista, contato');
 
   // Una stanza che diventa privata esce; una chiusa sparisce dal registro e dall'elenco.
   assert.equal((await wl.call('PATCH', `/v1/jams/${fedeRoom}`, { public: false }, fede.token)).status, 200);
@@ -533,7 +595,7 @@ test('GET /v1/jams: le pubbliche degli altri, non le private, non la propria, no
   assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
   assert.equal((await wl.call('PATCH', `/v1/jams/${ginoRoom}`, { title: 'Arrivata' }, gino.token)).status, 200);
   rooms = await listOf(viewer);
-  assert.deepEqual(rooms.map((r) => [r.code, r.title]), [[brunoRoom, 'Di Bruno'], [ginoRoom, 'Arrivata']]);
+  assert.deepEqual(rooms.map((r) => [r.code, r.title]), [[ginoRoom, 'Arrivata'], [brunoRoom, 'Di Bruno']]);
   assert.equal((await wl.call('PATCH', `/v1/jams/${ginoRoom}`, { title: '' }, gino.token)).status, 200);
   assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
   f1.close();
@@ -547,44 +609,74 @@ test('GET /v1/jams: al massimo 20 stanze; fra tante, prima quelle con gente dent
   for (let i = 0; i < 22; i++) hosts.push(await member(`tante.${i}`));
   const codes = [];
   for (const host of hosts) codes.push(await openRoom(host, { title: `Stanza ${hosts.indexOf(host)}`, public: true }));
-  // L'ultima aperta, la più giovane, ha una persona dentro: deve entrare fra le 20 (e stare in cima).
-  const inside = await wl.socket(codes.at(-1), hosts.at(-1).token);
+  // La prima aperta, la più vecchia, ha una persona dentro: deve entrare fra le 20 (e stare in cima).
+  const inside = await wl.socket(codes[0], hosts[0].token);
   await inside.state((s) => s.people.length === 1);
-  await wl.until(async () => (await wl.db.prepare('SELECT 1 AS x FROM jam_members WHERE code = ?1').bind(codes.at(-1)).first()) !== null);
+  await wl.until(async () => (await wl.db.prepare('SELECT 1 AS x FROM jam_members WHERE code = ?1').bind(codes[0]).first()) !== null);
 
   const rooms = await listOf(viewer);
   assert.equal(rooms.length, 20);
-  assert.equal(rooms[0].code, codes.at(-1));
+  assert.equal(rooms[0].code, codes[0]);
   assert.equal(rooms[0].listeners, 1);
-  assert.deepEqual(rooms.slice(1).map((r) => r.code), codes.slice(0, 19), 'le altre dalla più vecchia');
+  assert.deepEqual(rooms.slice(1).map((r) => r.code), codes.slice(3).reverse(), 'le altre dalla più nuova; le due più vecchie restano fuori');
   inside.close();
 });
 
-test('GET /v1/jams: senza più i bonus la stanza pubblica dell’ospite esce dall’elenco, e torna col diritto', async () => {
+test('GET /v1/jams: senza più il diritto la stanza pubblica dell’ospite esce dall’elenco, e torna col diritto', async () => {
   await wl.db.prepare('DELETE FROM jams').run();
   const viewer = await wl.account('guarda.diritto');
   const anna = await member('diritto.anna');
   const bruno = await member('diritto.bruno', 'founder');
   const annaRoom = await openRoom(anna, { title: 'Di Anna', public: true });
   const brunoRoom = await openRoom(bruno, { title: 'Di Bruno', public: true });
-  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom, annaRoom]);
 
-  // La membership di Anna finisce: la stanza resta aperta (e pubblica nel registro), ma non è più fra i consigliati.
+  // La membership di Anna finisce (e non ha supporter): la stanza resta aperta (e pubblica nel registro), ma non è
+  // più fra i consigliati.
   await expireMember(wl, anna);
   assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
   assert.equal((await wl.db.prepare('SELECT public FROM jams WHERE code = ?1').bind(annaRoom).first()).public, 1);
   assert.equal((await wl.call('GET', `/v1/jams/${annaRoom}`, null, viewer.token)).status, 200, 'col codice si entra ancora');
   await renewMember(wl, anna);
-  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom, annaRoom]);
 
-  // Una riga pubblica col titolo di chi i bonus non li ha mai avuti (supporter, founder_friend): non entra.
-  for (const id of ['supporter', 'founder_friend']) {
+  // Chi ha donato una volta (supporter) o ha il badge contributor sta fra le pubbliche; founder_friend no.
+  const listed = [];
+  for (const id of ['supporter', 'contributor', 'founder_friend']) {
     const other = await wl.account(`diritto.${id.replace('_', '.')}`);
     await giveBadge(wl, other, id);
     const res = await wl.call('POST', '/v1/jams', {}, other.token);
-    await wl.db.prepare(`UPDATE jams SET title = 'Senza diritto', public = 1 WHERE code = ?1`).bind(res.body.code).run();
+    stamp += 1000;
+    await wl.db.prepare(`UPDATE jams SET title = 'Di un sostegno', public = 1, created_at = ?2 WHERE code = ?1`).bind(res.body.code, stamp).run();
+    if (id !== 'founder_friend') listed.unshift(res.body.code);
   }
-  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [...listed, brunoRoom, annaRoom]);
+});
+
+test('GET /v1/jams: music porta il primo artista del brano in corso e di quelli dopo, contati, e gli album', async () => {
+  await wl.db.prepare('DELETE FROM jams').run();
+  const viewer = await wl.account('guarda.musica');
+  const host = await member('musica.ospite', 'supporter');
+  const code = await openRoom(host, { title: 'Sintetizzatori', public: true });
+  const s = await wl.socket(code, host.token);
+  await s.state((st) => st.people.length === 1);
+  const by = (n, name, album) => track(n, { artists: [{ name }, { name: 'Ospite' }], album: album ? { title: 'Disco', id: album } : { title: 'Senza id' } });
+  // Due brani già passati (prima di quello in corso) non contano; poi Moderat tre volte (scritto anche «MODERAT»),
+  // Air due, Bonobo uno; un brano senza artisti si salta.
+  s.send({ t: 'queue.add', tracks: [by(1, 'Vecchio', 'a0'), by(2, 'Vecchio', 'a0'), by(3, 'Moderat', 'a1'), by(4, 'Air', 'a2'),
+    by(5, 'MODERAT', 'a1'), by(6, 'Bonobo', null), by(7, 'Air', 'a3'), by(8, ' Moderat ', 'a4'), track(9, { artists: [] })] });
+  const queued = await s.state((st) => st.queue.length === 9);
+  s.send({ t: 'skip', to: queued.queue[2].id });
+  await s.state((st) => st.current?.item_id === queued.queue[2].id);
+
+  const [room] = await listOf(viewer);
+  assert.equal(room.code, code);
+  assert.deepEqual(room.music, {
+    artists: [{ name: 'Moderat', tracks: 3 }, { name: 'Air', tracks: 2 }, { name: 'Bonobo', tracks: 1 }],
+    album_ids: ['a1', 'a2', 'a3', 'a4'],
+  });
+  assert.equal(room.now_playing.artist, 'Moderat');
+  s.close();
 });
 
 test('GET /v1/jams: la lista uguale per tutti sta in cache; propria stanza e blocchi si tolgono lo stesso; scade da sola', async () => {
@@ -610,7 +702,7 @@ test('GET /v1/jams: la lista uguale per tutti sta in cache; propria stanza e blo
     await cached.db.prepare('UPDATE jams SET created_at = 2 WHERE code = ?1').bind(brunoRoom).run();
 
     const first = await list(viewer);
-    assert.deepEqual(first.map((r) => [r.code, r.title]), [[annaRoom, 'Di Anna'], [brunoRoom, 'Di Bruno']]);
+    assert.deepEqual(first.map((r) => [r.code, r.title]), [[brunoRoom, 'Di Bruno'], [annaRoom, 'Di Anna']]);
     // Il titolo cambia nel registro: chi rilegge subito vede ancora la lista di prima, presa dalla cache.
     await cached.db.prepare(`UPDATE jams SET title = 'Nuovo titolo' WHERE code = ?1`).bind(annaRoom).run();
     assert.equal((await list(other)).find((r) => r.code === annaRoom).title, 'Di Anna', 'dalla cache');

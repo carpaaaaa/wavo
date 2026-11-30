@@ -8,6 +8,7 @@ import { newItemId } from './auth.js';
 import { checkSnapshot } from './tracks.js';
 import { durationOf, positionAt, endsAt, settle } from './timeline.js';
 import { award, HOST_ROOMS, HOST_ROOM_PEOPLE } from './badges.js';
+import { roomMusic } from './room-music.js';
 
 const MAX_PEOPLE = 32;
 // Lo stato parte intero a ogni cambiamento: 200 brani da 2 kB al massimo tengono il messaggio sotto il mezzo MB.
@@ -82,7 +83,8 @@ export class JamRoom extends DurableObject {
   // ---------- Chi c'è ----------
 
   // Le persone presenti, da chi è qui da più tempo. Una persona con più dispositivi conta una volta sola, dal
-  // primo che ha aperto. I socket che si stanno chiudendo non contano più.
+  // primo che ha aperto. I socket che si stanno chiudendo non contano più. avatar_ring: l'anello della foto com'era
+  // entrando, già con le regole del profilo (src/jams.js, openSocket).
   people() {
     const byUser = new Map();
     for (const ws of this.ctx.getWebSockets()) {
@@ -91,7 +93,8 @@ export class JamRoom extends DurableObject {
       if (!a || a.x) continue;
       const seen = byUser.get(a.u.id);
       if (!seen || a.j < seen.joined_at) {
-        byUser.set(a.u.id, { user_id: a.u.id, handle: a.u.handle, display_name: a.u.display_name, avatar: a.u.avatar, accent: a.u.accent, joined_at: a.j });
+        byUser.set(a.u.id, { user_id: a.u.id, handle: a.u.handle, display_name: a.u.display_name, avatar: a.u.avatar, accent: a.u.accent,
+          avatar_ring: a.u.avatar_ring ?? null, joined_at: a.j });
       }
     }
     return [...byUser.values()].sort((a, b) => a.joined_at - b.joined_at || (a.user_id < b.user_id ? -1 : 1));
@@ -238,6 +241,8 @@ export class JamRoom extends DurableObject {
       people: this.people(),
       track: this.currentItem()?.track ?? null,
       playing: Boolean(this.room.current?.playing),
+      // per i consigliati: gli artisti di quello che suona e di quello che viene dopo (src/room-music.js)
+      music: roomMusic(this.queue, this.room.current?.item_id),
     });
   }
 

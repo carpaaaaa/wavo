@@ -30,7 +30,7 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
     followers: 0, following: 0,
   });
   assert.equal(me.body.handle_changes_left, 2);
-  assert.deepEqual(me.body.perks, { member: false });
+  assert.deepEqual(me.body.perks, { member: false, rooms: false });
 });
 
 test('tutti i campi del profilo si scrivono e si rileggono', async () => {
