@@ -146,6 +146,8 @@ public sealed class AppModel : Osservabile
         Acceso = true;
         var cartella = global::App.Stato.Nucleo.Cartella();
         Preferenze.Usa(Path.Combine(cartella, "impostazioni.json"));
+        // il diario dell'accesso (accesso.log): qualche riga per tentativo, da mandare quando un accesso non va
+        DiarioAccesso.Percorso = Path.Combine(cartella, DiarioAccesso.NomeFile);
         // le scelte che restano: tema, accento, effetti dei profili (l'indirizzo del server lo legge il Server)
         Aspetto.Ricorda();
         Design.Movimenti.Riduci = Preferenze.Vero("riduciEffettiProfili") ?? false;

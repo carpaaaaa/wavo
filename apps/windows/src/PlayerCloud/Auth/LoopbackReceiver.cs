@@ -83,6 +83,12 @@ public sealed partial class LoopbackReceiver : IDisposable
         {
             TcpClient client;
             try { client = await listener.AcceptTcpClientAsync(stopping.Token).ConfigureAwait(false); }
+            catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionReset && !stopping.IsCancellationRequested)
+            {
+                // Su Windows una connessione chiusa dal browser mentre era ancora in coda (una delle due che Chrome e Edge
+                // aprono in anticipo) fa fallire l'attesa con ConnectionReset: è solo quella, si continua ad ascoltare.
+                continue;
+            }
             catch (Exception) { return; }
             _ = ServeAsync(client);
         }
