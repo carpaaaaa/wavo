@@ -163,7 +163,8 @@ enum ProvaServer {
             modifica.luogo = "Lugano"
             modifica.nuovaFoto = foto
             modifica.nuovoBanner = banner
-            modifica.nuovoSfondo = sfondo
+            // L'immagine dietro tutta la scheda è dei membri (dal 30 novembre 2026): l'account di prova non lo è, quindi
+            // qui non si carica; il passo «background_members_only» sotto controlla che il server la rifiuti.
             modifica.schedaOpacita = 0.82
             modifica.schedaSfocatura = 18
             modifica.effettoNome = .sfumato
@@ -191,11 +192,24 @@ enum ProvaServer {
             su["featured_badges"] = u.featuredBadges.map(\.id.rawValue)
             su["badges"] = u.badges.map(\.id.rawValue)
             su["media_bytes"] = me.counts.mediaBytes
-            let immaginiOk = salvato.foto != nil && salvato.banner != nil && salvato.sfondo != nil
+            let immaginiOk = salvato.foto != nil && salvato.banner != nil && salvato.sfondo == nil
             let restoOk = salvato.nome == "Ada Rossi" && salvato.vetrina.count == 4 && salvato.inno?.key == brani[3].key && salvato.legami.count == 2
             fatti.passo("profile_save", ok: immaginiOk && restoOk, ["app_profile": riassunto(salvato), "server_user": su])
         } catch {
             fatti.passo("profile_save", ok: false, ["error": error.localizedDescription])
+        }
+        // 5b. l'immagine dietro la scheda per chi non è membro: 403 members_only, e il profilo resta senza
+        if let sfondo, let dati = try? Data(contentsOf: sfondo) {
+            do {
+                _ = try await server.client.uploadProfileImage(.background, data: dati, contentType: "image/jpeg")
+                fatti.passo("background_members_only", ok: false, ["error": "uploaded without the member perk"])
+            } catch let errore as APIError {
+                let me = try? await server.client.me()
+                fatti.passo("background_members_only", ok: errore.isMembersOnly && me?.user.background == nil && me?.perks?.member != true,
+                            ["code": errore.code ?? "", "background": me?.user.background?.url ?? ""])
+            } catch {
+                fatti.passo("background_members_only", ok: false, ["error": error.localizedDescription])
+            }
         }
 
         // 6. una playlist pubblica e a più mani, due brani, la copertina
@@ -539,16 +553,18 @@ enum ProvaServer {
                 _ = try await sociale.salva(modifica)
                 let nessunCambio = try await ModificaVivo.salva(da: prima.vivo, a: prima.vivo, servizio: sociale)
                 let dopoIlSalvataggio = try await sociale.profilo(handle: nil)
+                // Lo «status» non c'è più nell'app (30 novembre 2026, «lascia solo la nota»): il primo salvataggio lo
+                // toglie dal server (`status: null`), la nota invece resta con la sua scadenza.
                 controlla("profile_save_keeps_expiries", !nessunCambio && dopoIlSalvataggio.vivo.nota?.scade == prima.vivo.nota?.scade
-                          && dopoIlSalvataggio.vivo.stato?.scade == prima.vivo.stato?.scade && prima.vivo.nota?.scade != nil,
-                          [prima.vivo.nota?.scade as Any, dopoIlSalvataggio.vivo.nota?.scade as Any])
+                          && dopoIlSalvataggio.vivo.stato == nil && prima.vivo.nota?.scade != nil,
+                          [prima.vivo.nota?.scade as Any, dopoIlSalvataggio.vivo.nota?.scade as Any, dopoIlSalvataggio.vivo.stato as Any])
                 var cambiata = prima.vivo
                 cambiata.nota = NotaVeloce(testo: "a different note", scade: nil)
                 let scritta = try await ModificaVivo.salva(da: prima.vivo, a: cambiata, servizio: sociale)
                 let ultima = try await sociale.profilo(handle: nil)
                 controlla("changed_note_restarts_24h", scritta && ultima.vivo.nota?.testo == "a different note"
                           && (ultima.vivo.nota?.scade ?? .distantPast) > (prima.vivo.nota?.scade ?? .distantFuture)
-                          && ultima.vivo.stato?.scade == prima.vivo.stato?.scade)
+                          && ultima.vivo.stato == nil)
                 let ben = try await sociale.profilo(handle: handleB)
                 controlla("friend_profile_live", ben.vivo.nota?.testo == "new B-sides every Friday" && ben.vivo.stato?.emoji == "🎸"
                           && ben.vivo.ascolto?.brano.key == brani[6].key && ben.vivo.stanza == nil, ben.vivo)
