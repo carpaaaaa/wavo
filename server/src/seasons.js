@@ -5,8 +5,10 @@
 
 import { json, invalid, pageLimit, decodeCursor, page } from './http.js';
 import { seasonOf, seasonBounds, SEASON_RE } from './clock.js';
-import { U_COLUMNS, compactFrom, compactUser, blockedSql } from './users.js';
+import { U_COLUMNS, compactFrom, compactUser, blockedSql, mediaJson } from './users.js';
 import { rankIn } from './stats.js';
+import { hasPerks, visiblePlate, visibleRingStyle } from './perks.js';
+import { visibleRing } from './decorations.js';
 
 const MAX_ENTRIES = 100;
 // Per un badge di stagione servono almeno 60 minuti contati.
@@ -78,11 +80,43 @@ async function closeSeason(db, season) {
 
 // ---------- Lettura ----------
 
+// L'aspetto di chi sta in classifica, come sul suo profilo: la foto con l'anello e la decorazione, il nome col suo
+// carattere e il suo effetto. Solo per chi ha i bonus dei membri (src/perks.js: member non scaduto, o founder) i temi
+// dell'anello e del bordo e il banner, che nella classifica fa da sfondo alla sua scheda. Le regole sono quelle del
+// profilo (src/users.js) con le stesse funzioni, sui badge di oggi: li legge la stessa riga, con una sottoquery, così
+// cento voci restano una richiesta sola. Solo indirizzi: le immagini le scarica chi le mostra.
+// `now`: il parametro della richiesta con l'istante (per i member disdetti che scadono).
+const lookColumns = (now) =>
+  `u.avatar_ring AS l_ring, u.name_effect AS l_effect, u.theme AS l_theme, u.plate AS l_plate, u.banner AS l_banner,
+   (SELECT json_group_array(json_object('id', b.badge_id, 'tier', b.tier)) FROM user_badges b
+    WHERE b.user_id = u.id AND (b.expires_at IS NULL OR b.expires_at > ${now})) AS l_badges`;
+
+const parsed = (text) => {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+};
+
+function lookOf(row) {
+  const badges = parsed(row.l_badges) ?? [];
+  const perks = hasPerks(badges);
+  return {
+    avatar_ring: visibleRingStyle(visibleRing(parsed(row.l_ring), badges), perks) ?? null,
+    name_effect: row.l_effect || 'none',
+    theme: parsed(row.l_theme),
+    plate: visiblePlate(parsed(row.l_plate), perks),
+    banner: perks ? mediaJson(row.l_banner) : null,
+    member: perks,
+  };
+}
+
 const seasonJson = (id, current) => ({ id, ...seasonBounds(id), final: id < current });
 
 // Le righe fermate di una stagione chiusa, con i profili di oggi. Chi ha eliminato l'account non c'è più; chi è
 // bloccato da chi guarda (o lo ha bloccato) non si vede. Le posizioni restano quelle della chiusura.
-async function frozenEntries(db, viewerId, results) {
+async function frozenEntries(db, viewerId, results, now) {
   let rows = [];
   try {
     rows = JSON.parse(results || '[]');
@@ -90,16 +124,16 @@ async function frozenEntries(db, viewerId, results) {
   if (!rows.length) return [];
   const { results: users } = await db
     .prepare(
-      `SELECT u.id, u.handle, u.display_name, u.avatar, u.accent FROM users u
+      `SELECT u.id, u.handle, u.display_name, u.avatar, u.accent, ${lookColumns('?3')} FROM users u
        WHERE u.id IN (SELECT value FROM json_each(?1)) AND NOT ${blockedSql('?2', 'u.id')}`,
     )
-    .bind(JSON.stringify(rows.map((row) => row.user_id)), viewerId)
+    .bind(JSON.stringify(rows.map((row) => row.user_id)), viewerId, now)
     .all();
-  const byId = new Map(users.map((u) => [u.id, compactUser(u)]));
+  const byId = new Map(users.map((u) => [u.id, u]));
   return rows
     .filter((row) => byId.has(row.user_id))
     .sort((a, b) => a.rank - b.rank)
-    .map((row) => ({ rank: row.rank, user: byId.get(row.user_id), seconds: row.seconds }));
+    .map((row) => ({ rank: row.rank, user: compactUser(byId.get(row.user_id)), seconds: row.seconds, look: lookOf(byId.get(row.user_id)) }));
 }
 
 // GET /v1/leaderboard?season=current|YYYY-MM&scope=global|friends&limit=
@@ -120,34 +154,35 @@ export async function getLeaderboard(c) {
     // Fra me e i miei amici, in qualunque stagione: le righe di una stagione finita non cambiano più.
     const { results } = await c.db
       .prepare(
-        `SELECT ls.counted_seconds AS seconds, ${U_COLUMNS} FROM listen_seasons ls JOIN users u ON u.id = ls.user_id
+        `SELECT ls.counted_seconds AS seconds, ${U_COLUMNS}, ${lookColumns('?3')} FROM listen_seasons ls JOIN users u ON u.id = ls.user_id
          WHERE ls.season = ?1 AND u.leaderboard = 1 AND ls.counted_seconds > 0
            AND (ls.user_id = ?2 OR ls.user_id IN (SELECT friend_id FROM friends WHERE user_id = ?2))
          ${order} LIMIT ${MAX_ENTRIES}`,
       )
-      .bind(season, me)
+      .bind(season, me, c.now)
       .all();
-    entries = results.map((row, i) => ({ rank: i + 1, user: compactFrom(row), seconds: row.seconds }));
+    entries = results.map((row, i) => ({ rank: i + 1, user: compactFrom(row), seconds: row.seconds, look: lookOf(row) }));
     const own = entries.find((entry) => entry.user.id === me);
     if (own) mine = { rank: own.rank, seconds: own.seconds };
   } else if (season < current) {
     const row = await c.db.prepare('SELECT results FROM seasons WHERE id = ?1').bind(season).first();
-    entries = await frozenEntries(c.db, me, row?.results);
+    entries = await frozenEntries(c.db, me, row?.results, c.now);
     const own = entries.find((entry) => entry.user.id === me);
     if (own) mine = { rank: own.rank, seconds: own.seconds };
   } else {
     // I primi 100 dal vivo. La posizione si conta prima di nascondere chi è bloccato: resta quella vera.
     const { results } = await c.db
       .prepare(
-        `SELECT ls.counted_seconds AS seconds, ${blockedSql('?2', 'u.id')} AS hidden, ${U_COLUMNS}
+        `SELECT ls.counted_seconds AS seconds, ${blockedSql('?2', 'u.id')} AS hidden, ${U_COLUMNS}, ${lookColumns('?3')}
          FROM listen_seasons ls JOIN users u ON u.id = ls.user_id
          WHERE ls.season = ?1 AND u.leaderboard = 1 AND ls.counted_seconds > 0
          ${order} LIMIT ${MAX_ENTRIES}`,
       )
-      .bind(season, me)
+      .bind(season, me, c.now)
       .all();
-    entries = results.map((row, i) => ({ rank: i + 1, user: compactFrom(row), seconds: row.seconds, hidden: row.hidden })).filter((entry) => !entry.hidden);
-    for (const entry of entries) delete entry.hidden;
+    entries = results
+      .map((row, i) => (row.hidden ? null : { rank: i + 1, user: compactFrom(row), seconds: row.seconds, look: lookOf(row) }))
+      .filter(Boolean);
     const own = entries.find((entry) => entry.user.id === me);
     if (own) {
       mine = { rank: own.rank, seconds: own.seconds };
@@ -175,7 +210,7 @@ export async function listSeasons(c) {
   const { items, next_cursor } = page(results, limit, (row) => [row.id]);
   const out = [];
   for (const row of items) {
-    const top = (await frozenEntries(c.db, c.me.id, row.results)).filter((entry) => entry.rank <= 10);
+    const top = (await frozenEntries(c.db, c.me.id, row.results, c.now)).filter((entry) => entry.rank <= 10);
     out.push({ ...seasonJson(row.id, current), closed_at: row.closed_at, champion: top.find((entry) => entry.rank === 1) ?? null, top });
   }
   return json({ items: out, next_cursor });

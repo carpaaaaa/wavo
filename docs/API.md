@@ -508,15 +508,26 @@ kept, never the track).
 - `/v1/users/:handle/stats` gives whole hours. With `leaderboard` off both numbers are null. Blocked pairs get `404`.
 - Leaderboard: `season` is `current` (default) or a past `YYYY-MM`; `scope` is `global` (default) or `friends`
   (the caller and their friends, ranked among themselves); `limit` is 1 to 100 (default 50). Order: counted
-  seconds, then who reached that total first. Entries are `{ rank, user, seconds }` with a compact user. Blocked
+  seconds, then who reached that total first. Entries are `{ rank, user, seconds, look }` with a compact user. Blocked
   users are hidden from each other and keep their real rank. `me` is `{ rank, seconds }` or null.
+- `look` is how the person dresses their profile, so a client can draw the entry like a small profile card:
+  `{ avatar_ring, name_effect, theme, plate, banner, member }`. The same rules as the profile apply, on today's badges
+  (also for closed seasons):
+  - `avatar_ring`, `name_effect` and `theme` (colours, angle, `font`, `mix`) are what the profile shows to everyone:
+    a decoration the person no longer unlocks is left out, a member ring style without the perks comes back as
+    `solid`, a stored `dither` reads as `neon`.
+  - `plate`, the member ring styles and `banner` need the member perks (an active membership or `founder`, see Member
+    perks). Without them `plate` and `banner` are null. `member` says whether the person has the perks.
+  - `banner` is the profile banner, `{ url, type, animated }`: the client draws it as the background of the entry
+    (cropped to fill, with a dark scrim), as a still frame in lists. Only the URL travels, never image data.
+  - The viewer's own row pinned outside the top 100 has no entry: the client takes the look from `/v1/me`.
 - `season` in the answer is `{ id, starts_at, ends_at, final }`. A past season returns the frozen result of its
   close (top 100).
 - Season close: on the first request after a month ends that touches profile, presence, stats, leaderboard or
   seasons, every unclosed past season is closed exactly once. The close freezes the top 100 among accounts with
   `leaderboard` on at that moment and awards season badges to ranks 1 to 10 that have at least 60 counted minutes.
 - `/v1/seasons` items are `{ id, starts_at, ends_at, final, closed_at, champion, top }`. `top` is the first 10
-  entries, `champion` the entry with rank 1 or null.
+  entries, `champion` the entry with rank 1 or null. Both carry `look` like the leaderboard.
 
 ## Year in music, shared
 
@@ -1065,7 +1076,25 @@ Leaderboard (`GET /v1/leaderboard`)
 {
   "season": { "id": "2031-03", "starts_at": 1930089600000, "ends_at": 1932768000000, "final": false },
   "entries": [
-    { "rank": 1, "user": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": null }, "seconds": 18000 }
+    {
+      "rank": 1,
+      "user": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": null },
+      "seconds": 18000,
+      "look": {
+        "avatar_ring": { "color": "#AA3355", "style": "neon", "decoration": "gems" },
+        "name_effect": "shimmer",
+        "theme": { "colors": ["#6E7FD8", "#D07AA8"], "angle": 135, "font": "serif" },
+        "plate": { "style": "neon" },
+        "banner": { "url": "/v1/media/banners/98aabc53.jpg", "type": "image/jpeg", "animated": false },
+        "member": true
+      }
+    },
+    {
+      "rank": 2,
+      "user": { "id": "1c396963-a02c-4b66-a467-c52f12d58872", "handle": "bruno", "display_name": "Bruno", "avatar": null, "accent": null },
+      "seconds": 14400,
+      "look": { "avatar_ring": null, "name_effect": "none", "theme": null, "plate": null, "banner": null, "member": false }
+    }
   ],
   "me": { "rank": 4, "seconds": 3600 }
 }
