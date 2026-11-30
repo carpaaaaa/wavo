@@ -96,6 +96,7 @@ struct PulsanteCoda: View {
         TastoConEsito(nome: "text.line.last.and.arrowtriangle.forward", etichetta: "Add to queue",
                       misura: misura, lato: lato, esito: conferma.esito, suCopertina: suCopertina) {
             app.lettore.accoda(brano)
+            // in una jam la spunta dice che la richiesta è partita: se accettarla lo decide la stanza
             conferma.mostra(.fatto, annuncio: "Added to queue")
         }
         .opacity(visibile || conferma.esito != nil ? 1 : 0)
@@ -366,10 +367,11 @@ struct MenuBrano: View {
 extension View {
     /// Solo nelle prove: `PROVA_SOPRA=<n>` (il posto nella lista, da 1) o `PROVA_SOPRA=<testo>` (un pezzo del titolo)
     /// fa come se il puntatore fosse sopra quel brano. La finestra degli scatti non riceve il mouse.
-    func sopraInProva(_ brano: Track, posto: Int?, _ sopra: Binding<Bool>) -> some View {
+    /// Il posto si chiede solo nelle prove: contarlo in una lista lunga a ogni disegno costerebbe anche nell'app vera.
+    func sopraInProva(_ brano: Track, posto: @autoclosure @escaping () -> Int?, _ sopra: Binding<Bool>) -> some View {
         onAppear {
             guard let prova = Prova.valore("PROVA_SOPRA") else { return }
-            if let numero = Int(prova) { if numero == posto { sopra.wrappedValue = true } }
+            if let numero = Int(prova) { if numero == posto() { sopra.wrappedValue = true } }
             else if brano.title.localizedCaseInsensitiveContains(prova) { sopra.wrappedValue = true }
         }
     }
