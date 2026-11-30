@@ -98,10 +98,10 @@
     "LEADERBOARD_DAILY_CAP_HOURS": "12",
     "BMC_TIERS": "{}"
   },
+  // Dal 30 novembre 2026 wavo.charstudio.app è il dominio personalizzato del sito (Worker «wavo-sito», in
+  // Char Studio/Wavo/Sito); il server risponde sullo stesso nome solo sotto /v1/, con una rotta che Cloudflare valuta prima
+  // del dominio personalizzato (come Charcal). Le pagine per Google (/, /privacy, /terms) le serve il sito.
   "routes": [
-    {
-      "pattern": "wavo.charstudio.app",
-      "custom_domain": true
-    }
+    { "pattern": "wavo.charstudio.app/v1/*", "zone_name": "charstudio.app" }
   ]
 }
