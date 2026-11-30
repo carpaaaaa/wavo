@@ -18,6 +18,8 @@ final class Scaffale {
     private(set) var cuori = 0
     /// La scheda aperta in Libreria: resta quella anche tornando indietro da un'altra pagina.
     var scheda: Scheda
+    /// Il selettore «Add to playlist» della barra del lettore è aperto: sta qui perché lo apre anche il menu Playback.
+    var sceltaNellaBarra = false
     /// L'ultima ricerca fatta, per ritrovarla tornando alla pagina.
     @ObservationIgnored var ultimaRicerca: (testo: String, risultati: RisultatiRicerca)?
 
@@ -28,8 +30,25 @@ final class Scaffale {
         scheda = Scheda(rawValue: ProcessInfo.processInfo.environment["SCATTO_SCHEDA"] ?? "") ?? .playlist
     }
 
-    /// Le playlist in cui posso mettere brani.
+    /// Le playlist che ho fatto io.
     var mie: [Raccolta] { playlist.filter(\.mia) }
+
+    /// Le playlist in cui posso mettere brani: le mie, e quelle a più mani di cui sono collaboratore (la stessa regola
+    /// del server, `canEditItems`: le altre seguite si leggono e basta).
+    func modificabili(io: String?) -> [Raccolta] {
+        playlist.filter { $0.mia || ($0.collaborativa && $0.collaboratori.contains { $0.id == io }) }
+    }
+
+    /// Vero se il brano sta già nella playlist. La stessa chiave con cui la libreria evita i doppioni.
+    func contiene(_ brano: Track, in lista: Raccolta) -> Bool {
+        lista.voci.contains { $0.brano.key == brano.key }
+    }
+
+    /// Rilegge le playlist senza avvisare le pagine aperte: per il selettore, che deve sapere dove il brano c'è già.
+    func rileggi(_ app: AppModel) async {
+        await prepara(app)
+        await leggi(app)
+    }
 
     /// La prima lettura: le playlist, e i brani col cuore che il lettore deve conoscere per disegnarlo pieno.
     /// Chi arriva mentre è in corso aspetta la stessa lettura.
@@ -88,10 +107,14 @@ final class Scaffale {
     }
 
     func aggiungi(_ brani: [Track], a id: String, in app: AppModel) {
-        Task {
-            try? await app.servizi.libreria.aggiungi(brani, a: id)
-            await cambiata(app)
-        }
+        Task { try? await aggiungiAdesso(brani, a: id, in: app) }
+    }
+
+    /// Come `aggiungi`, ma chi chiama sa se è andata: la conferma si mostra solo a brano aggiunto davvero. La rilettura
+    /// delle playlist va avanti dopo, senza far aspettare la conferma.
+    func aggiungiAdesso(_ brani: [Track], a id: String, in app: AppModel) async throws {
+        defer { Task { await cambiata(app) } }
+        try await app.servizi.libreria.aggiungi(brani, a: id)
     }
 
     /// Fa partire una lista: dal primo brano, o mescolata.

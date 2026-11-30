@@ -71,11 +71,16 @@ struct LettoreBarra: View {
                 }
                 .frame(maxWidth: 260, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                PulsanteIcona(nome: lettore.correntePreferito ? "heart.fill" : "heart",
-                              etichetta: lettore.correntePreferito ? "Unlike" : "Like",
-                              colore: lettore.correntePreferito ? aspetto.accentoTesto(schema) : Tema.inchiostro2) {
-                    // il cuore della barra vale come quello delle righe: arriva anche alla libreria
-                    if let brano = lettore.corrente { Scaffale.comune.alternaPreferito(brano, in: app) }
+                HStack(spacing: 0) {
+                    PulsanteIcona(nome: lettore.correntePreferito ? "heart.fill" : "heart",
+                                  etichetta: lettore.correntePreferito ? "Unlike" : "Like",
+                                  colore: lettore.correntePreferito ? aspetto.accentoTesto(schema) : Tema.inchiostro2) {
+                        // il cuore della barra vale come quello delle righe: arriva anche alla libreria
+                        if let brano = lettore.corrente { Scaffale.comune.alternaPreferito(brano, in: app) }
+                    }
+                    // accanto al cuore, il brano che suona in una playlist: c'è quando c'è il cuore
+                    PulsantePlaylist(brano: brano, aperto: Bindable(Scaffale.comune).sceltaNellaBarra,
+                                     misura: 14, verso: .top, chiaveProva: "barra")
                 }
                 ReazioniRicevuteChip()
             } else {

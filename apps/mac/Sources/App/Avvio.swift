@@ -62,6 +62,10 @@ struct PlayerApp: App {
                 Divider()
                 Toggle("Autoplay", isOn: Binding(get: { app.lettore.continua }, set: { app.lettore.continua = $0 }))
                 Button("Lyrics") { if app.lettore.haBrano { app.testoAperto.toggle() } }.keyboardShortcut("l", modifiers: .command)
+                // il selettore accanto al cuore, nella barra del lettore
+                Button("Add to Playlist…") { Scaffale.comune.sceltaNellaBarra.toggle() }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .disabled(app.lettore.corrente == nil)
             }
         }
     }
@@ -77,6 +81,10 @@ struct PlayerApp: App {
 /// `foglio:playlist:<id>`; `genere:<id>:<nome>` la pagina di un genere. Per la Home: `PROVA_NUOVO=1` è chi comincia adesso
 /// (niente cronologia), `SCATTO_PAUSA=<secondi>` aspetta più a lungo la rete, e una misura alta (`SCATTO_MISURA=1280x2700`)
 /// la mostra tutta in un colpo solo. `PROVA_ACCENTO=RRGGBB` disegna con un altro accento, senza salvarlo nelle preferenze.
+/// «Add to playlist» (Viste/AggiungiBrano.swift): `PROVA_SCELTA_PLAYLIST=barra` disegna aperto il selettore della barra,
+/// `PROVA_GIA_IN=<id playlist>` mette prima il brano che suona in quella playlist (le playlist di prova hanno per id il
+/// nome, per esempio `buonumore`), `PROVA_SOPRA=<n>|<testo>` fa come se il puntatore fosse sopra una riga (il posto, da 1)
+/// o un brano (un pezzo del titolo).
 @MainActor
 enum Scatto {
     static func esegui(percorso: String) {
@@ -266,6 +274,13 @@ enum Scatto {
                 try? JSONSerialization.data(withJSONObject: fatti, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: percorso + ".json"))
             }
             if !vero { modello.lettore.cerca(a: 4.6) }
+            #if DEBUG
+            // `PROVA_GIA_IN=<id>`: il brano che suona sta già in quella playlist (il selettore lo segna con la spunta)
+            if let id = ambiente["PROVA_GIA_IN"], let brano = modello.lettore.corrente {
+                try? await modello.servizi.libreria.aggiungi([brano], a: id)
+                await Scaffale.comune.cambiata(modello)
+            }
+            #endif
             if let ricerca = ambiente["SCATTO_RICERCA"] { modello.ricerca = ricerca }
             // col server `playlist:prova` e `persona:prova` sono la playlist e l'amico appena creati dalla prova
             let argomento = Server.scelto ? ProvaServer.creato(argomento) : argomento

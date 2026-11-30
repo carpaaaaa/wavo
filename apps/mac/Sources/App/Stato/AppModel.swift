@@ -45,6 +45,8 @@ final class AppModel {
     /// Quello che si apre sopra la finestra come foglio.
     enum Foglio: Identifiable, Hashable {
         case modificaProfilo, importa, nuovaPlaylist, modificaPlaylist(String)
+        /// Una playlist nuova che nasce con dentro un brano (dal selettore «Add to playlist»).
+        case nuovaPlaylistCon(Track)
         var id: Self { self }
     }
 

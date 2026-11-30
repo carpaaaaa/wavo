@@ -30,6 +30,8 @@ struct RigaBrano: View {
     @Environment(\.colorScheme) private var schema
     @State private var sopra = false
     @State private var sopraAlbum = false
+    /// Il selettore «Add to playlist» aperto da questa riga.
+    @State private var sceltaAperta = false
 
     private var inCorso: Bool { app.lettore.corrente?.key == brano.key }
     private var piace: Bool { app.lettore.preferiti.contains(brano.key) }
@@ -61,7 +63,7 @@ struct RigaBrano: View {
             if colonnaPersona {
                 chi.frame(width: 128, alignment: .leading)
             }
-            cuore
+            azioni
             Text((brano.duration ?? 0).comeTempo)
                 .carattere(12).monospacedDigit()
                 .foregroundStyle(Tema.inchiostro2)
@@ -72,11 +74,16 @@ struct RigaBrano: View {
         .background(sopra ? Tema.piano : .clear, in: .rect(cornerRadius: 10, style: .continuous))
         .contentShape(.rect)
         .onHover { sopra = $0 }
+        .sopraInProva(brano, posto: numero ?? coda.firstIndex(of: brano).map { $0 + 1 }, $sopra)
         .onTapGesture(count: 2) { suona() }
-        .contextMenu { menu }
+        .contextMenu { MenuBrano(brano: brano, suona: suona, togli: togli) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(brano.title), \(brano.artistLine)")
         .accessibilityAction(named: "Play") { suona() }
+        // i tasti che compaiono passando sopra, anche per chi non usa il puntatore
+        .accessibilityAction(named: "Add to queue") { app.lettore.accoda(brano) }
+        .accessibilityAction(named: "Play next") { app.lettore.riproduciDopo(brano) }
+        .accessibilityAction(named: "Add to playlist") { sceltaAperta = true }
     }
 
     // MARK: Pezzi
@@ -143,39 +150,17 @@ struct RigaBrano: View {
         }
     }
 
-    private var cuore: some View {
-        PulsanteIcona(nome: piace ? "heart.fill" : "heart", etichetta: piace ? "Unlike" : "Like",
-                      misura: 13, colore: piace ? accento : Tema.inchiostro2) {
-            Scaffale.comune.alternaPreferito(brano, in: app)
-        }
-        // si vede passando sopra, o sempre se il cuore c'è già; il posto resta suo, così le colonne non si spostano
-        .opacity(piace || sopra ? 1 : 0)
-    }
-
-    @ViewBuilder private var menu: some View {
-        Button("Play") { suona() }
-        Button("Play next") { app.lettore.riproduciDopo(brano) }
-        Button("Add to queue") { app.lettore.accoda(brano) }
-        Menu("Add to playlist") {
-            ForEach(Scaffale.comune.mie) { lista in
-                Button(lista.titolo) { Scaffale.comune.aggiungi([brano], a: lista.id, in: app) }
+    /// In coda, in una playlist, il cuore. Si vedono passando sopra (il cuore anche sempre, se c'è già); il posto resta
+    /// loro, così le colonne non si spostano quando compaiono.
+    private var azioni: some View {
+        HStack(spacing: 0) {
+            PulsanteCoda(brano: brano, visibile: sopra)
+            PulsantePlaylist(brano: brano, aperto: $sceltaAperta, visibile: sopra)
+            PulsanteIcona(nome: piace ? "heart.fill" : "heart", etichetta: piace ? "Unlike" : "Like",
+                          misura: 13, colore: piace ? accento : Tema.inchiostro2) {
+                Scaffale.comune.alternaPreferito(brano, in: app)
             }
-        }
-        .disabled(Scaffale.comune.mie.isEmpty)
-        Divider()
-        Button(piace ? "Unlike" : "Like") { Scaffale.comune.alternaPreferito(brano, in: app) }
-        Divider()
-        Button("Go to album") {
-            if let id = brano.album?.id { app.vai(.album(id)) }
-        }
-        .disabled(brano.album?.id == nil)
-        Button("Go to artist") {
-            if let id = brano.artists.first?.id { app.vai(.artista(id)) }
-        }
-        .disabled(brano.artists.first?.id == nil)
-        if let togli {
-            Divider()
-            Button("Remove from playlist", role: .destructive, action: togli)
+            .opacity(piace || sopra ? 1 : 0)
         }
     }
 

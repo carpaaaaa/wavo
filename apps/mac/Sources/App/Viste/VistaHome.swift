@@ -329,11 +329,14 @@ struct SchedaStanza: View {
     }
 }
 
-/// Una scheda: copertina grande, titolo e artista. Si preme per ascoltare.
+/// Una scheda: copertina grande, titolo e artista. Si preme per ascoltare; passando sopra, in alto a destra sulla
+/// copertina, i tasti per metterla in coda o in una playlist.
 struct SchedaBrano: View {
     let brano: Track
     let azione: () -> Void
+    @Environment(AppModel.self) private var app
     @State private var sopra = false
+    @State private var sceltaAperta = false
 
     var body: some View {
         Button(action: azione) {
@@ -354,9 +357,24 @@ struct SchedaBrano: View {
             .contentShape(.rect)
         }
         .buttonStyle(Premuto())
-        .onHover { sopra = $0 }
-        .animation(Tema.breve, value: sopra)
         .accessibilityLabel("\(brano.title), \(brano.artistLine)")
+        .accessibilityAction(named: "Add to queue") { app.lettore.accoda(brano) }
+        .accessibilityAction(named: "Play next") { app.lettore.riproduciDopo(brano) }
+        .accessibilityAction(named: "Add to playlist") { sceltaAperta = true }
+        // fuori dal tasto della scheda, sopra: un tasto dentro un altro non si preme. L'angolo in alto a destra della scheda
+        // è quello della copertina
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 6) {
+                PulsanteCoda(brano: brano, misura: 12, visibile: sopra, suCopertina: true)
+                PulsantePlaylist(brano: brano, aperto: $sceltaAperta, misura: 12, visibile: sopra, suCopertina: true)
+            }
+            .padding(8)
+            .offset(y: sopra || sceltaAperta ? 0 : -4)
+        }
+        .contextMenu { MenuBrano(brano: brano, suona: azione) }
+        .onHover { sopra = $0 }
+        .sopraInProva(brano, posto: nil, $sopra)
+        .animation(Tema.breve, value: sopra)
     }
 }
 

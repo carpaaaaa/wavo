@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct FoglioPlaylist: View {
     /// `nil` per crearne una nuova.
     let id: String?
+    /// I brani con cui nasce una playlist nuova (dal selettore «Add to playlist»).
+    var brani: [Track] = []
 
     @Environment(AppModel.self) private var app
     @Environment(Aspetto.self) private var aspetto
@@ -291,6 +293,7 @@ struct FoglioPlaylist: View {
         do {
             var raccolta: Raccolta
             if let originale { raccolta = originale } else { raccolta = try await libreria.crea(nome: nomePulito) }
+            if originale == nil, !brani.isEmpty { try await libreria.aggiungi(brani, a: raccolta.id) }
             raccolta.titolo = nomePulito
             raccolta.descrizione = descrizione.trimmingCharacters(in: .whitespacesAndNewlines)
             raccolta.visibilita = visibilita

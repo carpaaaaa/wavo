@@ -137,13 +137,19 @@ private struct RigaCoda<Coda: View>: View {
     @ViewBuilder var coda: Coda
 
     @State private var sopra = false
+    @State private var sceltaAperta = false
 
     var body: some View {
+        // col selettore aperto la riga resta com'è sotto il puntatore: il tasto da cui parte non si sposta
+        let acceso = sopra || sceltaAperta
         HStack(spacing: 10) {
             Copertina(url: brano.artwork?.ridotta(a: 250), raggio: 6).frame(width: 36, height: 36)
             DueRighe(sopra: brano.title, sotto: brano.artistLine)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let togli, sopra {
+            // in coda il brano c'è già: qui solo «Add to playlist», col suo posto fisso
+            PulsantePlaylist(brano: brano, aperto: $sceltaAperta, misura: 12, lato: 26, visibile: sopra)
+                .padding(.trailing, togli != nil && acceso ? -10 : 0)
+            if let togli, acceso {
                 // l'area da premere sporge un poco: la crocetta finisce sulla stessa linea di «Svuota»
                 PulsanteIcona(nome: "xmark", etichetta: "Remove from queue", misura: 10, lato: 26, azione: togli)
                     .padding(.trailing, -8)
@@ -155,11 +161,13 @@ private struct RigaCoda<Coda: View>: View {
         .background(sopra && premi != nil ? Tema.piano.opacity(0.7) : .clear, in: .rect(cornerRadius: 10, style: .continuous))
         .contentShape(.rect)
         .onHover { sopra = $0 }
+        .sopraInProva(brano, posto: nil, $sopra)
         .onTapGesture { premi?() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(brano.title), \(brano.artistLine)")
         .accessibilityAddTraits(premi == nil ? [] : .isButton)
         .accessibilityAction { premi?() }
+        .accessibilityAction(named: "Add to playlist") { sceltaAperta = true }
     }
 }
 

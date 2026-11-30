@@ -103,6 +103,7 @@ struct Finestra: View {
                 case .modificaProfilo: FoglioModificaProfilo()
                 case .importa: FoglioImporta()
                 case .nuovaPlaylist: FoglioPlaylist(id: nil)
+                case .nuovaPlaylistCon(let brano): FoglioPlaylist(id: nil, brani: [brano])
                 case .modificaPlaylist(let id): FoglioPlaylist(id: id)
                 }
             }
