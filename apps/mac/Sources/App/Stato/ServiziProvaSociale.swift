@@ -356,20 +356,12 @@ final class MondoProva {
         mio = profilo
     }
 
-    /// Il profilo di un'altra persona: inventato a partire dal suo posto nell'elenco, sempre uguale.
-    func profilo(di handle: String) async throws -> Profilo {
-        guard let posto = persone.firstIndex(where: { $0.handle == handle }) else { throw Avviso("Can't find anyone with this name.") }
+    /// Com'è vestito il profilo inventato di chi sta a quel posto dell'elenco: badge, tinte, banner, anello, decorazione,
+    /// nome e bordo. Sincrono, con le copertine già lette: lo usano il profilo e la classifica, che così mostrano la stessa
+    /// persona allo stesso modo.
+    func vestito(_ posto: Int, album: [Album]) -> Profilo {
         let persona = persone[posto]
-        let m = await materiale()
-        let album = m.album, brani = m.brani
-        let frasi = ["Whole records, closed headphones, no skipping.", "Four on the floor at night, pianos in the morning.",
-                     "I collect B-sides and train rides.", "Here for the Friday jams.", "More bass, please.",
-                     "I listen to everything, remember little, save it all.", "Crooked guitars and close voices.", "I make a playlist for every season."]
-        let citta = ["Bologna", "Torino", "Roma", "Napoli", "Bari", "Genova", "Firenze", "Padova"]
-        let nomiListe = ["domenica lenta", "in treno", "per cucinare", "solo bassi", "cassa dritta", "da leggere", "pioggia sui vetri", "prima di uscire"]
-        let voce = classifica(stagione: nil, soloAmici: false).voci.first { $0.persona.handle == handle }
         let scorsa = Self.stagione(mesiFa: 1)
-
         var badge: [Badge] = []
         if posto < 20 { badge.append(Badge(id: "early_supporter")) }
         if posto % 4 == 0 { badge.append(Badge(id: "season_podium", stagione: scorsa, posto: 2 + posto % 2, ottenuto: Self.fine(scorsa))) }
@@ -378,21 +370,84 @@ final class MondoProva {
         if posto % 5 == 0 { badge.append(Badge(id: "curator")) }
         if posto % 6 == 1 { badge.append(Badge(id: "member", livello: 1 + posto % 3)) }
 
-        func giro<T>(_ elenco: [T], da inizio: Int, _ quanti: Int) -> [T] {
-            guard !elenco.isEmpty else { return [] }
-            return (0..<min(quanti, elenco.count)).map { elenco[(inizio + $0) % elenco.count] }
-        }
-        var profilo = Profilo(nome: persona.nome, handle: persona.handle, bio: frasi[posto % frasi.count], foto: nil,
-                              banner: posto % 3 == 1 ? album[(posto + 5) % album.count].artwork : nil,
+        var profilo = Profilo(nome: persona.nome, handle: persona.handle, bio: "", foto: nil,
+                              banner: posto % 3 == 1 && !album.isEmpty ? album[(posto + 5) % album.count].artwork : nil,
                               sfumatura: [persona.colore, Self.tinte[(posto + 3) % Self.tinte.count]], verso: Double(100 + posto * 23 % 120),
-                              badge: badge, vetrina: giro(album, da: posto * 3, 3 + posto % 4), amici: 12 + posto * 3,
-                              oreStagione: (voce?.secondi ?? 0) / 3600, postoStagione: voce?.posto, giorniDiFila: 3 + posto * 5 % 60)
+                              badge: badge, vetrina: [], amici: 0, oreStagione: 0, postoStagione: nil, giorniDiFila: 0)
         profilo.id = persona.id
-        profilo.amicizia = amicizia(handle)
+        profilo.amicizia = amicizia(persona.handle)
         profilo.badgeOttenuti = badge
         // il diritto ai bonus degli altri si legge dai badge, come col server
         profilo.membro = Profilo.membro(badge)
         profilo.accento = persona.colore
+        // qualcuno si è sbizzarrito, per vedere ogni personalizzazione
+        switch posto {
+        case 0:
+            if !album.isEmpty { profilo.banner = album[6 % album.count].artwork }
+            profilo.effettoNome = .tinta
+            profilo.carattereNome = .grotesk
+            profilo.anello = Profilo.Anello(colore: persona.colore, doppio: true, linea: false, decorazione: "gems")
+        case 1:
+            // membro (livello 2): bordo Neon e anello Gold, per vedere i temi sul profilo di un altro
+            profilo.effettoNome = .luccichio
+            profilo.bordo = .neon
+            profilo.anello = Profilo.Anello(colore: persona.colore, tema: .oro)
+        case 2:
+            profilo.effettoNome = .sfumato
+            profilo.carattereNome = .serif
+        case 3:
+            profilo.effettoNome = .rilievo
+            profilo.carattereNome = .wide
+        // tre membri che nella classifica di prova stanno fra i primi quindici, uno per tema dell'anello
+        case 7:
+            // bordo e anello Shadow, con la decorazione nei colori del tema
+            profilo.bordo = .ombra
+            profilo.anello = Profilo.Anello(colore: persona.colore, decorazione: "rays", tema: .ombra)
+        case 19:
+            // anello Gold con i gioielli d'oro, bordo Gold
+            profilo.bordo = .oro
+            profilo.effettoNome = .sfumato
+            profilo.anello = Profilo.Anello(colore: persona.colore, decorazione: "gems", tema: .oro)
+        case 31:
+            // anello Neon con la decorazione accesa, bordo Neon
+            profilo.bordo = .neon
+            profilo.carattereNome = .serif
+            profilo.anello = Profilo.Anello(colore: persona.colore, decorazione: "gems", tema: .neon)
+        default: break
+        }
+        // le decorazioni degli altri, ognuna fra quelle che avrebbero sbloccato: chi è membro i gioielli, chi è stato sul podio
+        // l'alloro, qualcuno una delle libere
+        if profilo.anello == nil && posto > 3 {
+            let libere = ["stitch", "beads", "dial", "grooves"]
+            let scelta = posto % 6 == 1 ? "gems" : posto % 4 == 0 ? "laurel" : posto % 3 == 0 ? libere[posto % 4] : nil
+            if let scelta { profilo.anello = Profilo.Anello(colore: persona.colore, linea: posto % 2 == 0, decorazione: scelta) }
+        }
+        return profilo
+    }
+
+    /// Il profilo di un'altra persona: inventato a partire dal suo posto nell'elenco, sempre uguale.
+    func profilo(di handle: String) async throws -> Profilo {
+        guard let posto = persone.firstIndex(where: { $0.handle == handle }) else { throw Avviso("Can't find anyone with this name.") }
+        let m = await materiale()
+        let album = m.album, brani = m.brani
+        let frasi = ["Whole records, closed headphones, no skipping.", "Four on the floor at night, pianos in the morning.",
+                     "I collect B-sides and train rides.", "Here for the Friday jams.", "More bass, please.",
+                     "I listen to everything, remember little, save it all.", "Crooked guitars and close voices.", "I make a playlist for every season."]
+        let citta = ["Bologna", "Torino", "Roma", "Napoli", "Bari", "Genova", "Firenze", "Padova"]
+        let nomiListe = ["domenica lenta", "in treno", "per cucinare", "solo bassi", "cassa dritta", "da leggere", "pioggia sui vetri", "prima di uscire"]
+        let voce = classifica(stagione: nil, soloAmici: false).voci.first { $0.persona.handle == handle }
+
+        func giro<T>(_ elenco: [T], da inizio: Int, _ quanti: Int) -> [T] {
+            guard !elenco.isEmpty else { return [] }
+            return (0..<min(quanti, elenco.count)).map { elenco[(inizio + $0) % elenco.count] }
+        }
+        var profilo = vestito(posto, album: album)
+        profilo.bio = frasi[posto % frasi.count]
+        profilo.vetrina = giro(album, da: posto * 3, 3 + posto % 4)
+        profilo.amici = 12 + posto * 3
+        profilo.oreStagione = (voce?.secondi ?? 0) / 3600
+        profilo.postoStagione = voce?.posto
+        profilo.giorniDiFila = 3 + posto * 5 % 60
         if posto % 2 == 0 { profilo.luogo = citta[posto / 2 % citta.count] }
         if posto % 3 == 0 { profilo.pronomi = posto % 2 == 0 ? "she/her" : "he/him" }
         profilo.playlist = giro(Array(nomiListe.indices), da: posto, 2 + posto % 3).map {
@@ -408,45 +463,24 @@ final class MondoProva {
             profilo.vivo = vivoDi(handle)
             profilo.vivo.ascolto = ascoltoDi(handle, brani: brani)
         }
-        // qualcuno si è sbizzarrito, per vedere ogni personalizzazione
+        // il resto di chi si è sbizzarrito: l'immagine dietro la scheda, le canzoni, le visite, i link
         switch posto {
         case 0:
-            profilo.banner = album[6 % album.count].artwork
             profilo.sfondo = album[9 % album.count].artwork
             profilo.schedaOpacita = 0.78
             profilo.schedaSfocatura = 22
-            profilo.effettoNome = .tinta
-            profilo.carattereNome = .grotesk
-            profilo.anello = Profilo.Anello(colore: persona.colore, doppio: true)
             profilo.inno = brani.dropFirst(7).first
             profilo.visite = 1206
             profilo.legami = [Profilo.Legame(tipo: "sito", url: URL(string: "https://giulia.example.com")!, etichetta: nil),
                               Profilo.Legame(tipo: "video", url: URL(string: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")!, etichetta: nil)]
-            profilo.anello?.decorazione = "gems"
-            profilo.anello?.linea = false
         case 1:
-            // membro (livello 2): bordo Neon e anello Gold, per vedere i temi sul profilo di un altro
-            profilo.effettoNome = .luccichio
-            profilo.bordo = .neon
-            profilo.anello = Profilo.Anello(colore: persona.colore, tema: .oro)
             profilo.inno = brani.dropFirst(9).first
             profilo.visite = 418
         case 2:
-            profilo.effettoNome = .sfumato
-            profilo.carattereNome = .serif
             profilo.visite = 96
         case 3:
-            profilo.effettoNome = .rilievo
-            profilo.carattereNome = .wide
             profilo.inno = brani.dropFirst(11).first
         default: break
-        }
-        // le decorazioni degli altri, ognuna fra quelle che avrebbero sbloccato: chi è membro i gioielli, chi è stato sul podio
-        // l'alloro, qualcuno una delle libere
-        if profilo.anello?.decorazione == nil && posto > 3 {
-            let libere = ["stitch", "beads", "dial", "grooves"]
-            let scelta = posto % 6 == 1 ? "gems" : posto % 4 == 0 ? "laurel" : posto % 3 == 0 ? libere[posto % 4] : nil
-            if let scelta { profilo.anello = Profilo.Anello(colore: persona.colore, linea: posto % 2 == 0, decorazione: scelta) }
         }
         // qualche link in più per vedere le pillole: un social col suo nome, e il codice
         if posto > 3 {
@@ -455,6 +489,29 @@ final class MondoProva {
             if posto % 3 == 0 { profilo.legami.append(Profilo.Legame(tipo: "musica", url: URL(string: "https://soundcloud.com/\(handle.replacingOccurrences(of: ".", with: "-"))/mix-\(posto)")!, etichetta: nil)) }
         }
         return profilo
+    }
+
+    /// Com'è vestita ogni voce della classifica di prova: gli altri come i loro profili inventati, io come il mio. Il
+    /// banner solo per chi ha i bonus, come fa il server.
+    func vestiClassifica(_ tavola: Stagione) async -> Stagione {
+        let album = await materiale().album
+        var mio = await mioProfilo()
+        if !mio.membro { mio.banner = nil }
+        func veste(_ voce: VoceClassifica) -> VoceClassifica {
+            var voce = voce
+            if voce.persona.amicizia == .io {
+                voce.aspetto = mio
+            } else if let posto = persone.firstIndex(where: { $0.id == voce.persona.id }) {
+                var aspetto = vestito(posto, album: album)
+                if !aspetto.membro { aspetto.banner = nil }
+                voce.aspetto = aspetto
+            }
+            return voce
+        }
+        var vestita = tavola
+        vestita.voci = tavola.voci.map(veste)
+        vestita.io = tavola.io.map(veste)
+        return vestita
     }
 }
 
@@ -617,7 +674,7 @@ final class MondoProva {
     func salva(_ riservatezza: Riservatezza) async throws { mondo.riservatezza = riservatezza }
 
     func classifica(stagione: String?, soloAmici: Bool) async throws -> Stagione {
-        mondo.classifica(stagione: stagione, soloAmici: soloAmici)
+        await mondo.vestiClassifica(mondo.classifica(stagione: stagione, soloAmici: soloAmici))
     }
 
     func stagioniPassate() async throws -> [String] { [MondoProva.stagione(mesiFa: 1), MondoProva.stagione(mesiFa: 2)] }

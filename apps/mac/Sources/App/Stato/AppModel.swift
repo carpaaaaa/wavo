@@ -60,8 +60,14 @@ final class AppModel {
 
     /// La vista del brano in corso, col testo: si apre dal lettore e copre i contenuti.
     var testoAperto = false
-    /// La lastra degli amici sulla Home.
+    /// La lastra degli amici sulla Home (e accanto alla classifica, se c'è posto).
     var amiciAperti = true
+    /// Vero se la parte delle pagine (la finestra meno il binario) è larga abbastanza da tenere la lastra degli amici
+    /// accanto alla classifica e lasciarle almeno 720 punti. Con la finestra stretta la lastra lì non c'è.
+    var paginaLarga = false
+    static let larghezzaPerLastra: CGFloat = 1032
+    /// La lastra degli amici accanto alla classifica.
+    var amiciInClassifica: Bool { amiciAperti && paginaLarga }
     var ricerca = ""
 
     var riprendi: [Album] = []

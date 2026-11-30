@@ -242,13 +242,7 @@ final class ServerSociale: ServizioSociale {
         profilo.membro = u.hasMemberPerks
         profilo.effettoNome = Converti.effetto(u.nameEffect)
         profilo.carattereNome = u.theme?.font.flatMap(Profilo.CarattereNome.init(rawValue:)) ?? .jakarta
-        // l'anello con l'alone di prima diventa una linea semplice; senza linea (stile none) può restare la decorazione;
-        // gli stili dei membri sono temi (con la linea sotto, se il diritto non c'è più)
-        if let anello = u.avatarRing, anello.style != .none || anello.decoration != nil {
-            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double,
-                                            linea: anello.style != .none, decorazione: anello.decoration?.rawValue,
-                                            tema: TemaMembro(id: anello.style.rawValue))
-        }
+        profilo.anello = Converti.anello(u.avatarRing, tinta: profilo.tinta)
         profilo.inni = Array(u.anthems.prefix(3))
         profilo.luogo = u.location
         profilo.pronomi = u.pronouns
@@ -445,11 +439,21 @@ final class ServerSociale: ServizioSociale {
         let tavola = try await alServer { try await client.leaderboard(season: stagione, scope: soloAmici ? .friends : .global, limit: 100) }
         if quadro == nil { _ = try? await rileggiQuadro() }
         if io == nil { io = try? await client.me().user }
-        let voci = tavola.entries.map { VoceClassifica(posto: $0.rank, persona: persona($0.user), secondi: $0.seconds) }
+        let voci = tavola.entries.map {
+            VoceClassifica(posto: $0.rank, persona: persona($0.user), secondi: $0.seconds, aspetto: Converti.aspetto($0.look, $0.user, client))
+        }
         var mia: VoceClassifica?
         if let me = tavola.me {
+            // fuori dai primi cento la mia voce non c'è: l'aspetto viene dal mio profilo, con le stesse regole (il banner
+            // solo coi bonus, che per me dice il server)
             mia = voci.first { $0.persona.amicizia == .io }
-                ?? io.map { VoceClassifica(posto: me.rank, persona: Converti.persona($0.profile.compact, .io, client), secondi: me.seconds) }
+                ?? io.map { utente in
+                    var aspetto = base(utente.profile)
+                    aspetto.membro = perks?.member ?? utente.profile.hasMemberPerks
+                    if !aspetto.membro { aspetto.banner = nil }
+                    return VoceClassifica(posto: me.rank, persona: Converti.persona(utente.profile.compact, .io, client), secondi: me.seconds,
+                                          aspetto: aspetto)
+                }
         }
         return Stagione(id: tavola.season.id, fine: tavola.season.endsAt.date, definitiva: tavola.season.final, voci: voci, io: mia)
     }

@@ -80,6 +80,10 @@ struct VoceClassifica: Identifiable, Hashable {
     var persona: Persona
     /// Secondi di ascolto che contano per la stagione.
     var secondi: Int
+    /// Com'è vestito il profilo della persona, ridotto a quello che la classifica disegna: la foto con l'anello e la
+    /// decorazione, il nome col suo carattere e il suo effetto, per i membri il bordo e il banner (Viste/VistaClassifica.swift).
+    /// Nullo quando non si sa (un server di prima): la voce si disegna semplice.
+    var aspetto: Profilo? = nil
 }
 
 /// Una stagione della classifica: un mese. I badge dei primi dieci si danno solo quando finisce.

@@ -150,6 +150,34 @@ enum Converti {
         }
     }
 
+    /// L'anello del server com'è nell'app. Quello con l'alone di prima diventa una linea semplice; senza linea (stile none)
+    /// può restare la decorazione; gli stili dei membri sono temi (con la linea sotto, se il diritto non c'è più). Senza
+    /// colore vale `tinta`, la prima tinta del profilo.
+    static func anello(_ anello: AvatarRing?, tinta: UInt32) -> Profilo.Anello? {
+        guard let anello, anello.style != .none || anello.decoration != nil else { return nil }
+        return Profilo.Anello(colore: colore(anello.color) ?? tinta, doppio: anello.style == .double, linea: anello.style != .none,
+                              decorazione: anello.decoration?.rawValue, tema: TemaMembro(id: anello.style.rawValue))
+    }
+
+    /// L'aspetto di una voce della classifica (`look`) come un profilo ridotto: foto, tinte, anello, nome, e per chi ha i
+    /// bonus il bordo e il banner. Nullo da un server di prima, che non lo manda.
+    static func aspetto(_ look: LeaderboardLook?, _ utente: CompactUser, _ client: APIClient) -> Profilo? {
+        guard let look else { return nil }
+        var profilo = Profilo(nome: utente.displayName, handle: utente.handle, bio: "", foto: media(utente.avatar, client),
+                              banner: look.member ? media(look.banner, client) : nil,
+                              sfumatura: (look.theme?.colors ?? []).compactMap { colore($0) }, verso: Double(look.theme?.angle ?? 135),
+                              badge: [], vetrina: [], amici: 0, oreStagione: 0, postoStagione: nil, giorniDiFila: 0)
+        profilo.id = utente.id
+        profilo.accento = colore(utente.accent) ?? tinta(utente.id)
+        profilo.mix = look.theme?.effectiveMix ?? ProfileTheme.defaultMix
+        profilo.membro = look.member
+        profilo.bordo = look.plate.flatMap { TemaMembro(id: $0.style.rawValue) }
+        profilo.effettoNome = effetto(look.nameEffect)
+        profilo.carattereNome = look.theme?.font.flatMap(Profilo.CarattereNome.init(rawValue:)) ?? .jakarta
+        profilo.anello = anello(look.avatarRing, tinta: profilo.tinta)
+        return profilo
+    }
+
     // I legami: l'app ha tipi generici (sito, social, video, musica, codice, altro), il server tipi più precisi.
     // Verso il server si riconosce il sito dall'indirizzo; al ritorno il tipo preciso torna a quello generico.
     static func tipoServer(_ legame: Profilo.Legame) -> LinkKind {
