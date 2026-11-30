@@ -259,6 +259,32 @@ import PlayerModels
         #expect(try decodeFixture("seasons", as: Page<ClosedSeason>.self).items.isEmpty)
     }
 
+    @Test func aspettoDelleVoci() throws {
+        // `look` com'è nel server (src/seasons.js): un membro col banner animato, una persona senza niente, e una voce di
+        // un server di prima, senza `look`.
+        let json = """
+        {"season":{"id":"2031-03","starts_at":1930089600000,"ends_at":1932768000000,"final":false},"me":null,"entries":[
+          {"rank":1,"seconds":18000,"user":{"id":"u1","handle":"ada","display_name":"Ada","avatar":null,"accent":null},
+           "look":{"avatar_ring":{"color":"#AA3355","style":"dither","decoration":"gems"},"name_effect":"shimmer",
+                   "theme":{"colors":["#6E7FD8","#D07AA8"],"angle":135,"font":"serif"},"plate":{"style":"neon"},
+                   "banner":{"url":"/v1/media/b1","type":"image/gif","animated":true},"member":true}},
+          {"rank":2,"seconds":600,"user":{"id":"u2","handle":"bruno","display_name":"Bruno","avatar":null,"accent":null},
+           "look":{"avatar_ring":null,"name_effect":"none","theme":null,"plate":null,"banner":null,"member":false}},
+          {"rank":3,"seconds":60,"user":{"id":"u3","handle":"cara","display_name":"Cara","avatar":null,"accent":null}}]}
+        """
+        let board = try JSONDecoder().decode(Leaderboard.self, from: Data(json.utf8))
+        let ada = try #require(board.entries[0].look)
+        // dither, il nome di prima, si legge neon
+        #expect(ada.avatarRing == AvatarRing(color: "#AA3355", style: .neon, decoration: AvatarDecoration(rawValue: "gems")))
+        #expect(ada.nameEffect == .shimmer)
+        #expect(ada.theme?.font == "serif")
+        #expect(ada.plate?.style == .neon)
+        #expect(ada.banner == MediaImage(url: "/v1/media/b1", type: "image/gif", animated: true))
+        #expect(ada.member)
+        #expect(board.entries[1].look == LeaderboardLook())
+        #expect(board.entries[2].look == nil)
+    }
+
     @Test func stagioneChiusa() throws {
         // Un server appena nato non ha stagioni chiuse: questa è scritta a mano con la forma di `listSeasons`.
         let json = """
