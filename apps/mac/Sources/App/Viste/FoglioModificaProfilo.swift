@@ -12,7 +12,7 @@ struct FoglioModificaProfilo: View {
         var nome: String {
             switch self {
             case .identita: "Identity"
-            case .stato: "Status"
+            case .stato: "Note"
             case .aspetto: "Look"
             case .musica: "Music"
             case .badge: "Badges"
@@ -54,6 +54,12 @@ struct FoglioModificaProfilo: View {
     @State private var cercaDisco = ""
     @State private var dischi: [Album] = []
     @State private var indizio: String?
+    /// Il file appena scelto che si sta ritagliando (foto, banner o immagine della scheda).
+    @State private var daRitagliare: ImmagineDaRitagliare?
+    /// «Whole card» scelto ma senza immagine ancora: si vedono la scelta dell'immagine e i cursori.
+    @State private var interaScelta = false
+    /// Cosa dire a chi non è membro dopo aver toccato un bonus chiuso.
+    @State private var indizioMembri: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -69,7 +75,7 @@ struct FoglioModificaProfilo: View {
                         Group {
                             switch scheda {
                             case .identita: identita
-                            // stato scritto con l'emoji e nota veloce di 24 ore
+                            // la nota veloce di 24 ore (lo stato con l'emoji non c'è più)
                             case .stato: ModificaVivo(vivo: $bozza.vivo)
                             case .aspetto: aspettoScheda
                             case .musica: musica
@@ -83,11 +89,12 @@ struct FoglioModificaProfilo: View {
                         Color.clear.frame(height: 1).id("fondo")
                     }
                     .scrollIndicators(.never)
-                    // solo nelle prove (`PROVA_SCORRI=1`): il foglio si scorre fino in fondo, per vedere la parte che sta sotto
+                    // solo nelle prove (`PROVA_SCORRI=1`): il foglio si scorre fino in fondo, per vedere la parte che sta sotto;
+                    // `PROVA_SCORRI=membri` si ferma ai bonus dei membri (bordo, anello, immagine dietro la scheda)
                     .task {
-                        guard Prova.valore("PROVA_SCORRI") != nil else { return }
+                        guard let dove = Prova.valore("PROVA_SCORRI") else { return }
                         try? await Task.sleep(for: .seconds(1.2))
-                        riga.scrollTo("fondo", anchor: .bottom)
+                        if dove == "membri" { riga.scrollTo("membri", anchor: .top) } else { riga.scrollTo("fondo", anchor: .bottom) }
                     }
                 }
                 HStack(spacing: 8) {
@@ -103,19 +110,45 @@ struct FoglioModificaProfilo: View {
         }
         .frame(width: 880, height: 620)
         .background(Tema.fondo)
+        // il ritaglio sta sopra il foglio, dentro di lui: un foglio sopra un foglio non si vedrebbe nelle prove
+        .overlay {
+            if let daRitagliare {
+                RitaglioImmagine(immagine: daRitagliare, annulla: { self.daRitagliare = nil }) { file in
+                    switch daRitagliare.forma {
+                    case .foto: bozza.foto = file
+                    case .banner: bozza.banner = file
+                    case .scheda: bozza.sfondo = file
+                    }
+                    self.daRitagliare = nil
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(fermo ? nil : Tema.breve, value: daRitagliare?.id)
         // le immagini animate si fermano con il movimento ridotto, anche quelle dei selettori
         .environment(\.effettiSpenti, fermo || ridotti)
         .task { await carica() }
     }
 
+    /// Apre il ritaglio per un file appena scelto. Se il file non si legge come immagine, si usa così com'è.
+    private func ritaglia(_ file: URL, _ forma: FormaRitaglio) {
+        if let aperta = ImmagineDaRitagliare(file: file, forma: forma) { daRitagliare = aperta; return }
+        switch forma {
+        case .foto: bozza.foto = file
+        case .banner: bozza.banner = file
+        case .scheda: bozza.sfondo = file
+        }
+    }
+
     // MARK: Anteprima
 
-    /// La scheda dal vivo: quello che si cambia a destra si vede subito qui.
+    /// La scheda dal vivo: quello che si cambia a destra si vede subito qui. Il margine lascia posto all'aura del bordo.
     private var anteprima: some View {
         ScrollView {
-            SchedaProfilo(profilo: bozza, larghezza: 300, legamiVivi: false)
+            SchedaProfilo(profilo: bozza, larghezza: 290, legamiVivi: false)
                 .environment(\.anteprimaScheda, true)
-                .padding(18)
+                .padding(.horizontal, 23)
+                .padding(.vertical, 26)
         }
         .scrollIndicators(.never)
         .environment(\.effettiSpenti, fermo || ridotti)
@@ -127,9 +160,9 @@ struct FoglioModificaProfilo: View {
     private var identita: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                SceltaImmagine(titolo: "Photo", url: $bozza.foto, tonda: true)
+                SceltaImmagine(titolo: "Photo", url: $bozza.foto, tonda: true, ritaglia: { ritaglia($0, .foto) })
                     .frame(width: 96, alignment: .leading)
-                SceltaImmagine(titolo: "Banner", url: $bozza.banner)
+                SceltaImmagine(titolo: "Banner", url: $bozza.banner, ritaglia: { ritaglia($0, .banner) })
             }
             Text("Animated GIF, WebP and PNG work too. Photo up to 4 MB, banner up to 8 MB.")
                 .carattere(12).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
@@ -220,6 +253,7 @@ struct FoglioModificaProfilo: View {
                 }
                 rigaColore("From", 0)
                 rigaColore("To", 1)
+                rigaPeso
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -235,34 +269,155 @@ struct FoglioModificaProfilo: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                titoletto("Photo ring")
-                // lo stile e, accanto, il colore: su una riga sola
-                HStack(spacing: 10) {
-                    SegmentiPiano(voci: [(0, "None"), (1, "Line"), (2, "Double")], scelta: Binding(
-                        get: { guard let anello = bozza.anello, anello.linea else { return 0 }; return anello.doppio ? 2 : 1 },
-                        set: { modo in
-                            if modo == 0 {
-                                // senza linea, ma con una decorazione scelta, l'anello resta per il colore
-                                if bozza.anello?.decorazione != nil { bozza.anello?.linea = false } else { bozza.anello = nil }
-                            } else {
-                                var anello = bozza.anello ?? Profilo.Anello(colore: coloreAnelloProfilo)
-                                anello.linea = true
-                                anello.doppio = modo == 2
-                                bozza.anello = anello
-                            }
-                        }))
-                        .frame(width: 186)
-                    if bozza.anello != nil {
-                        SceltaAnello(hex: Binding(get: { bozza.anello?.colore ?? coloreAnelloProfilo },
-                                                  set: { nuovo in bozza.anello?.colore = nuovo }),
-                                     diProfilo: coloreAnelloProfilo)
+            bordoScheda.id("membri")
+            anelloFoto
+            sfondoScheda
+            decorazioniFoto
+        }
+        .animation(Tema.breve, value: indizioMembri)
+    }
+
+    // MARK: Bonus dei membri
+
+    /// Il bordo della scheda: None e i tre temi dei membri. Per chi non è membro i temi hanno il lucchetto.
+    private var bordoScheda: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            titoloMembri("Plate border")
+            HStack(spacing: 8) {
+                ChipScelta(titolo: "None", scelta: bozza.bordo == nil) { withAnimation(Tema.breve) { bozza.bordo = nil } }
+                ForEach(TemaMembro.allCases, id: \.self) { tema in
+                    ChipScelta(titolo: tema.nome, tema: tema, scelta: bozza.bordo == tema, chiusa: !bozza.membro) {
+                        guard soloMembri(tema.nome) else { return }
+                        withAnimation(Tema.breve) { bozza.bordo = tema }
                     }
                 }
             }
-
-            decorazioniFoto
         }
+    }
+
+    /// L'anello della foto: None, Line, Double col loro colore, e sotto i tre temi dei membri, scelti a parte dal bordo.
+    private var anelloFoto: some View {
+        let anello = bozza.anello
+        let modo = anello?.tema != nil ? -1 : (anello == nil || anello?.linea == false ? 0 : (anello?.doppio == true ? 2 : 1))
+        return VStack(alignment: .leading, spacing: 10) {
+            titoletto("Photo ring")
+            HStack(spacing: 8) {
+                ChipScelta(titolo: "None", scelta: modo == 0) { sceglieAnello(0) }
+                ChipScelta(titolo: "Line", scelta: modo == 1) { sceglieAnello(1) }
+                ChipScelta(titolo: "Double", scelta: modo == 2) { sceglieAnello(2) }
+                if modo > 0 {
+                    SceltaAnello(hex: Binding(get: { bozza.anello?.colore ?? coloreAnelloProfilo },
+                                              set: { nuovo in bozza.anello?.colore = nuovo }),
+                                 diProfilo: coloreAnelloProfilo)
+                        .padding(.leading, 4)
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(TemaMembro.allCases, id: \.self) { tema in
+                    ChipScelta(titolo: tema.nome, tema: tema, scelta: anello?.tema == tema, chiusa: !bozza.membro) {
+                        guard soloMembri(tema.nome) else { return }
+                        withAnimation(Tema.breve) {
+                            var nuovo = bozza.anello ?? Profilo.Anello(colore: coloreAnelloProfilo)
+                            nuovo.tema = tema
+                            nuovo.linea = true
+                            nuovo.doppio = false
+                            bozza.anello = nuovo
+                        }
+                    }
+                }
+                if !bozza.membro { CartellinoMembri() }
+            }
+        }
+    }
+
+    private func sceglieAnello(_ modo: Int) {
+        withAnimation(Tema.breve) {
+            if modo == 0 {
+                // senza linea, ma con una decorazione scelta, l'anello resta per il colore
+                if bozza.anello?.decorazione != nil { bozza.anello?.linea = false; bozza.anello?.tema = nil } else { bozza.anello = nil }
+            } else {
+                var anello = bozza.anello ?? Profilo.Anello(colore: coloreAnelloProfilo)
+                anello.tema = nil
+                anello.linea = true
+                anello.doppio = modo == 2
+                bozza.anello = anello
+            }
+        }
+    }
+
+    /// L'immagine dietro tutta la scheda: «Banner only» (com'è oggi) o «Whole card», con l'immagine, il velo e la sfocatura.
+    private var sfondoScheda: some View {
+        let intera = interaScelta || bozza.sfondo != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            titoloMembri("Background")
+            HStack(spacing: 8) {
+                ChipScelta(titolo: "Banner only", scelta: !intera) {
+                    withAnimation(Tema.breve) { interaScelta = false; bozza.sfondo = nil }
+                }
+                ChipScelta(titolo: "Whole card", scelta: intera, chiusa: !bozza.membro) {
+                    guard soloMembri("The whole card image") else { return }
+                    withAnimation(Tema.breve) {
+                        interaScelta = true
+                        if bozza.sfondo == nil, bozza.schedaOpacita >= 0.99 { bozza.schedaOpacita = SfondoIntero.veloDiBase }
+                    }
+                }
+            }
+            if intera, bozza.membro {
+                HStack(alignment: .top, spacing: 14) {
+                    SceltaImmagine(titolo: "Image", url: $bozza.sfondo, altezza: 112, ritaglia: { ritaglia($0, .scheda) })
+                        .frame(width: 112)
+                    VStack(alignment: .leading, spacing: 12) {
+                        rigaCursore("Veil", valore: $bozza.schedaOpacita, in: 0.2...1, testo: "\(Int((bozza.schedaOpacita * 100).rounded()))%")
+                        rigaCursore("Blur", valore: $bozza.schedaSfocatura, in: 0...40, testo: "\(Int(bozza.schedaSfocatura.rounded()))")
+                        Text(bozza.sfondo == nil ? "Choose an image: it covers the whole card. Animated GIF and WebP work too, up to 8 MB."
+                                                 : "The veil keeps your name and bio easy to read.")
+                            .carattere(12).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .transition(.opacity)
+            }
+            notaMembri
+        }
+    }
+
+    /// Una riga con un nome, il cursore piatto e il valore.
+    private func rigaCursore(_ titolo: String, valore: Binding<Double>, in intervallo: ClosedRange<Double>, testo: String) -> some View {
+        HStack(spacing: 10) {
+            Text(titolo).carattere(12.5).foregroundStyle(Tema.inchiostro2).frame(width: 40, alignment: .leading)
+            CursorePiatto(valore: valore, intervallo: intervallo, etichetta: titolo)
+            Text(testo).carattere(12, .semi).monospacedDigit().foregroundStyle(Tema.inchiostro2).frame(width: 38, alignment: .trailing)
+        }
+    }
+
+    /// Un titolo di sezione con, per chi non è membro, il cartellino «Members».
+    private func titoloMembri(_ testo: String) -> some View {
+        HStack(spacing: 8) {
+            titoletto(testo)
+            if !bozza.membro { CartellinoMembri() }
+        }
+    }
+
+    /// Sotto i bonus: per chi li ha da dove vengono, per chi non li ha come averli (Buy Me a Coffee).
+    @ViewBuilder private var notaMembri: some View {
+        if bozza.membro {
+            Text(bozza.badgeOttenuti.contains { $0.id == "founder" } ? "Unlocked: you're a founder." : "Unlocked with your membership. Thank you.")
+                .carattere(12.5, .semi).foregroundStyle(CartellinoMembri.oro)
+        } else {
+            HStack(alignment: .center, spacing: 10) {
+                Text(indizioMembri ?? "Borders, ring themes and the whole card image come with a Buy Me a Coffee membership, any tier.")
+                    .carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Pillola(titolo: "Become a member", quieta: true) { NSWorkspace.shared.open(TestiMembri.pagina) }
+            }
+        }
+    }
+
+    /// Vero se si può scegliere un bonus; se no lo dice e apre Buy Me a Coffee.
+    private func soloMembri(_ cosa: String) -> Bool {
+        guard !bozza.membro else { return true }
+        indizioMembri = "\(cosa) is for members. Opening Buy Me a Coffee."
+        if Prova.valore("PROVA_SCHEDA") == nil { NSWorkspace.shared.open(TestiMembri.pagina) }
+        return false
     }
 
     // MARK: Decorazioni
@@ -322,18 +477,45 @@ struct FoglioModificaProfilo: View {
     private func rigaColore(_ titolo: String, _ posto: Int) -> some View {
         let attuale = bozza.sfumatura.indices.contains(posto) ? Oklch(hex: bozza.sfumatura[posto]) : nil
         let neutro = attuale.map(TintaProfilo.neutro) ?? false
-        return HStack(spacing: 8) {
+        return HStack(spacing: 12) {
             CursoreTinta(titolo: titolo, tinta: tintaScelta(posto), spento: neutro)
-            CampioneNeutro(bianco: true, scelto: neutro && (attuale?.l ?? 0) >= 0.5) { imposta(0xFFFFFF, posto) }
-            CampioneNeutro(bianco: false, scelto: neutro && (attuale?.l ?? 1) < 0.5) { imposta(0x000000, posto) }
+            // accanto alla tinta i grigi: dal bianco al nero, passando per tutti quelli in mezzo
+            CursoreGrigio(titolo: titolo, grigio: grigioScelto(posto), spento: !neutro)
+                .frame(width: 124)
         }
     }
 
-    private func imposta(_ colore: UInt32, _ posto: Int) {
+    /// Il grigio di uno dei due colori, da 0 (bianco) a 1 (nero), per il cursore dei grigi.
+    private func grigioScelto(_ posto: Int) -> Binding<Double> {
+        Binding(
+            get: {
+                guard bozza.sfumatura.indices.contains(posto) else { return 0 }
+                let hex = bozza.sfumatura[posto]
+                return 1 - Double((hex >> 8) & 0xFF) / 255
+            },
+            set: { posizione in
+                let v = UInt32((min(1, max(0, 1 - posizione)) * 255).rounded())
+                imposta((v << 16) | (v << 8) | v, posto, anima: false)
+            })
+    }
+
+    /// Il peso dei due colori: quanta parte della scheda copre il primo (`theme.mix`).
+    private var rigaPeso: some View {
+        let tinta = TintaProfilo(bozza, schema, seguiNeutri: false)
+        let colori = [tinta.fondo.first?.color ?? .clear, tinta.fondo.last?.color ?? .clear]
+        return HStack(spacing: 12) {
+            Text("Balance").carattere(12.5).foregroundStyle(Tema.inchiostro2).frame(width: 52, alignment: .leading)
+            CursorePeso(mix: $bozza.mix, colori: colori)
+            Text("\(bozza.mix) / \(100 - bozza.mix)").carattere(12, .semi).monospacedDigit().foregroundStyle(Tema.inchiostro2)
+                .frame(width: 58, alignment: .trailing)
+        }
+    }
+
+    private func imposta(_ colore: UInt32, _ posto: Int, anima: Bool = true) {
         var colori = bozza.sfumatura
         while colori.count < 2 { colori.append(colori.last ?? Coppia.tutte[0].tinte[0]) }
         colori[posto] = colore
-        withAnimation(Tema.breve) { bozza.sfumatura = Array(colori.prefix(2)) }
+        withAnimation(anima ? Tema.breve : nil) { bozza.sfumatura = Array(colori.prefix(2)) }
     }
 
     /// La tinta di uno dei due colori, per i cursori: girandola si sceglie un colore a mano.
@@ -607,6 +789,12 @@ struct FoglioModificaProfilo: View {
         pronto = true
         // solo nelle prove: `PROVA_INDIZIO=<id>` fa come se si toccasse quella decorazione
         if let id = Prova.valore("PROVA_INDIZIO") { sceglieDecorazione(AvatarDecoration(rawValue: id)) }
+        // `PROVA_RITAGLIO=<file>` apre il ritaglio su quel file (`PROVA_RITAGLIO_FORMA=foto|banner|scheda`)
+        if let file = Prova.valore("PROVA_RITAGLIO") {
+            ritaglia(URL(fileURLWithPath: file), FormaRitaglio(rawValue: Prova.valore("PROVA_RITAGLIO_FORMA") ?? "") ?? .foto)
+        }
+        // `PROVA_INTERA=1`: «Whole card» scelto, anche senza immagine (si vedono i cursori)
+        if Prova.valore("PROVA_INTERA") != nil { interaScelta = true }
     }
 
     private func prepara(_ profilo: Profilo) {
@@ -616,6 +804,7 @@ struct FoglioModificaProfilo: View {
         bozza.sfumatura = profilo.tinteScheda
         legami = profilo.legami.map { LegameBozza(tipo: $0.tipo, testo: $0.url.absoluteString) }
         discord = profilo.discord ?? ""
+        interaScelta = profilo.schedaIntera
     }
 
     private func controllaHandle() async {
@@ -649,9 +838,12 @@ struct FoglioModificaProfilo: View {
         // un'immagine nuova è un file del disco; se prima c'era e ora non c'è più, va tolta
         if bozza.foto != originale.foto { modifica.nuovaFoto = bozza.foto; modifica.togliFoto = bozza.foto == nil }
         if bozza.banner != originale.banner { modifica.nuovoBanner = bozza.banner; modifica.togliBanner = bozza.banner == nil }
-        // lo sfondo della pagina non si cambia più da qui: resta com'è sul server
+        // l'immagine dietro tutta la scheda (membri): un file nuovo la carica, «Banner only» la toglie
+        if bozza.sfondo != originale.sfondo { modifica.nuovoSfondo = bozza.sfondo; modifica.togliSfondo = bozza.sfondo == nil }
         modifica.schedaOpacita = bozza.schedaOpacita
         modifica.schedaSfocatura = bozza.schedaSfocatura
+        modifica.mix = bozza.mix
+        modifica.bordo = bozza.bordo
         modifica.effettoNome = bozza.effettoNome
         modifica.carattereNome = bozza.carattereNome
         modifica.anello = bozza.anello
@@ -669,7 +861,7 @@ struct FoglioModificaProfilo: View {
                 try await app.servizi.sociale.salva(scelte)
                 await app.gusti.impostato(scelte.condividiGusti, app)
                 var salvato = try await app.servizi.sociale.salva(modifica)
-                // stato scritto e nota veloce solo se sono cambiati: così le loro scadenze non ripartono a ogni salvataggio
+                // la nota veloce solo se è cambiata: così le sue 24 ore non ripartono a ogni salvataggio
                 if try await ModificaVivo.salva(da: vivoPrima, a: vivoDopo, servizio: app.servizi.sociale),
                    let nuovo = try? await app.servizi.sociale.profilo(handle: nil) { salvato = nuovo }
                 app.profilo = salvato
@@ -715,6 +907,8 @@ struct SceltaImmagine: View {
     @Binding var url: URL?
     var tonda = false
     var altezza: CGFloat = 64
+    /// Se c'è, il file scelto passa da qui (il ritaglio) invece di finire subito in `url`.
+    var ritaglia: ((URL) -> Void)? = nil
 
     @Environment(Aspetto.self) private var aspetto
     @Environment(\.colorScheme) private var schema
@@ -752,7 +946,7 @@ struct SceltaImmagine: View {
                 guard let primo = arrivi.first else { return false }
                 _ = primo.loadObject(ofClass: URL.self) { file, _ in
                     guard let file, UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true else { return }
-                    Task { @MainActor in url = file }
+                    Task { @MainActor in usa(file) }
                 }
                 return true
             }
@@ -775,7 +969,11 @@ struct SceltaImmagine: View {
         pannello.allowsMultipleSelection = false
         pannello.canChooseDirectories = false
         pannello.prompt = "Choose"
-        if pannello.runModal() == .OK, let scelto = pannello.url { url = scelto }
+        if pannello.runModal() == .OK, let scelto = pannello.url { usa(scelto) }
+    }
+
+    private func usa(_ file: URL) {
+        if let ritaglia { ritaglia(file) } else { url = file }
     }
 }
 
@@ -898,26 +1096,183 @@ private struct TesseraEffetto: View {
     }
 }
 
-/// Il bianco o il nero accanto al cursore della tinta. Scelto, ha un filo d'inchiostro attorno a 3 punti.
-private struct CampioneNeutro: View {
-    let bianco: Bool
-    let scelto: Bool
+/// Il cursore dei grigi accanto a quello della tinta: dal bianco (a sinistra) al nero, con tutti i grigi in mezzo.
+/// Quando il colore è una tinta il pallino si sbiadisce; toccando la guida il colore diventa quel grigio.
+private struct CursoreGrigio: View {
+    let titolo: String
+    /// Da 0 (bianco) a 1 (nero).
+    @Binding var grigio: Double
+    var spento = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let largo = max(1, geo.size.width - 18)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(LinearGradient(colors: [.white, .black], startPoint: .leading, endPoint: .trailing))
+                    .overlay { Capsule().strokeBorder(Tema.filo, lineWidth: 1) }
+                    .frame(height: 14)
+                Circle().fill(Color(white: 1 - grigio))
+                    .frame(width: 18, height: 18)
+                    .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
+                    .overlay { Circle().strokeBorder(.black.opacity(0.25), lineWidth: 1).padding(-0.5) }
+                    .opacity(spento ? 0.35 : 1)
+                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                    .offset(x: largo * grigio)
+            }
+            .frame(height: geo.size.height)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { tocco in
+                grigio = min(1, max(0, (tocco.location.x - 9) / largo))
+            })
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(titolo) gray")
+        .accessibilityValue(grigio < 0.01 ? "White" : grigio > 0.99 ? "Black" : "\(Int((grigio * 100).rounded())) percent dark")
+        .accessibilityAdjustableAction { verso in
+            switch verso {
+            case .increment: grigio = min(1, grigio + 0.1)
+            case .decrement: grigio = max(0, grigio - 0.1)
+            @unknown default: break
+            }
+        }
+        .help("White, black and every gray in between")
+    }
+}
+
+/// Il peso dei due colori: la guida mostra la sfumatura com'è sulla scheda, il pallino dice dove passa da un colore
+/// all'altro. A sinistra il primo copre poco, a destra quasi tutto.
+private struct CursorePeso: View {
+    @Binding var mix: Int
+    /// Il primo e il secondo colore della scheda.
+    let colori: [Color]
+
+    var body: some View {
+        GeometryReader { geo in
+            let largo = max(1, geo.size.width - 18)
+            let m = Double(mix) / 100
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(LinearGradient(stops: (0...10).map { passo in
+                        let p = Double(passo) / 10
+                        // come sulla scheda: il primo colore a sinistra, il secondo a destra, il passaggio dove sta il pallino
+                        let t = TintaProfilo.parteDelSecondo(p, mix: m)
+                        return Gradient.Stop(color: colori.count > 1 ? colori[0].mix(with: colori[1], by: t) : .clear, location: p)
+                    }, startPoint: .leading, endPoint: .trailing))
+                    .overlay { Capsule().strokeBorder(Tema.filo, lineWidth: 1) }
+                    .frame(height: 14)
+                Circle().fill(.white)
+                    .frame(width: 18, height: 18)
+                    .overlay { Circle().strokeBorder(.black.opacity(0.18), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                    .offset(x: largo * m)
+            }
+            .frame(height: geo.size.height)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { tocco in
+                mix = Int((min(1, max(0, (tocco.location.x - 9) / largo)) * 100).rounded())
+            })
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Balance of the two colors")
+        .accessibilityValue("First color \(mix) percent")
+        .accessibilityAdjustableAction { verso in
+            switch verso {
+            case .increment: mix = min(100, mix + 5)
+            case .decrement: mix = max(0, mix - 5)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// Una scelta a pillola come sulla tavola: il piano rialzato, il campione del tema se c'è, un filo d'inchiostro attorno
+/// quando è scelta, il lucchetto quando è chiusa (bonus dei membri). Raggio 15, alta 30.
+struct ChipScelta: View {
+    let titolo: String
+    var tema: TemaMembro? = nil
+    let scelta: Bool
+    var chiusa = false
     let azione: () -> Void
 
     var body: some View {
         Button(action: azione) {
-            Circle()
-                .fill(bianco ? Color.white : Color(hex: 0x111111))
-                .overlay { Circle().strokeBorder(Tema.filo, lineWidth: 1) }
-                .frame(width: 20, height: 20)
-                .padding(3)
-                .overlay { Circle().strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelto ? 1 : 0) }
-                .contentShape(.circle)
+            HStack(spacing: 7) {
+                if let tema { CampioneTema(tema: tema).opacity(chiusa ? 0.55 : 1) }
+                Text(titolo).carattere(12.5, .grassetto)
+                    .foregroundStyle(chiusa ? Tema.inchiostro2 : Tema.inchiostro)
+                if chiusa { Icona("lock.fill", misura: 9, peso: .semibold).foregroundStyle(Tema.inchiostro3) }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Tema.piano, in: .capsule)
+            .overlay { RoundedRectangle(cornerRadius: 15, style: .circular).strokeBorder(Tema.inchiostro, lineWidth: 1.5).opacity(scelta ? 1 : 0) }
+            .contentShape(.capsule)
         }
         .buttonStyle(Premuto())
-        .accessibilityLabel(bianco ? "White" : "Black")
-        .accessibilityAddTraits(scelto ? .isSelected : [])
-        .help(bianco ? "White" : "Black")
+        .accessibilityLabel(titolo + (chiusa ? ", for members" : ""))
+        .accessibilityAddTraits(scelta ? .isSelected : [])
+        .help(chiusa ? "\(titolo) is for members" : titolo)
+    }
+}
+
+/// Il cartellino «Members» accanto ai bonus, per chi non li ha: oro tenue, come sulla tavola.
+struct CartellinoMembri: View {
+    /// L'oro del testo: quello della tavola sullo scuro, più scuro sul chiaro perché si legga.
+    static let oro = Color.dinamico(chiaro: 0x8A5E08, scuro: 0xF2CF74)
+
+    var body: some View {
+        Text("Members")
+            .carattere(11, .grassetto)
+            .foregroundStyle(Self.oro)
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(Color(hex: 0xE6B646, alfa: 0.16), in: .capsule)
+            .accessibilityLabel("For members")
+    }
+}
+
+/// Un cursore piatto, senza vetro: guida sul piano rialzato, la parte scelta d'inchiostro, il pallino bianco.
+struct CursorePiatto: View {
+    @Binding var valore: Double
+    let intervallo: ClosedRange<Double>
+    var etichetta = ""
+
+    var body: some View {
+        GeometryReader { geo in
+            let largo = max(1, geo.size.width - 16)
+            let k = (min(intervallo.upperBound, max(intervallo.lowerBound, valore)) - intervallo.lowerBound)
+                / max(0.0001, intervallo.upperBound - intervallo.lowerBound)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tema.piano).frame(height: 6)
+                Capsule().fill(Tema.inchiostro).frame(width: 8 + largo * k, height: 6)
+                Circle().fill(.white)
+                    .frame(width: 16, height: 16)
+                    .overlay { Circle().strokeBorder(.black.opacity(0.18), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                    .offset(x: largo * k)
+            }
+            .frame(height: geo.size.height)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { tocco in
+                let t = min(1, max(0, (tocco.location.x - 8) / largo))
+                valore = intervallo.lowerBound + t * (intervallo.upperBound - intervallo.lowerBound)
+            })
+        }
+        .frame(height: 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(etichetta)
+        .accessibilityValue("\(valore.formatted(.number.precision(.fractionLength(0...2))))")
+        .accessibilityAdjustableAction { verso in
+            let passo = (intervallo.upperBound - intervallo.lowerBound) / 20
+            switch verso {
+            case .increment: valore = min(intervallo.upperBound, valore + passo)
+            case .decrement: valore = max(intervallo.lowerBound, valore - passo)
+            @unknown default: break
+            }
+        }
     }
 }
 

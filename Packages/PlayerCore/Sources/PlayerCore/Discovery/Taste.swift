@@ -54,6 +54,27 @@ public enum Taste {
             .map { $0 }
     }
 
+    /// Quanto un artista pesa nei gusti: il peso di quell'artista fra quelli che contano (`topArtists`), 0 se non c'è.
+    /// Basta il nome come lo scrive chi lo manda («A & B» vale «A»), senza maiuscole né accenti.
+    public static func affinity(artist line: String, taste: [Weighted]) -> Double {
+        let key = Normalize.fold(Normalize.firstArtist(line))
+        guard !key.isEmpty else { return 0 }
+        return taste.first { Normalize.fold(Normalize.firstArtist($0.artist.name)) == key }?.weight ?? 0
+    }
+
+    /// Mette in ordine sui gusti delle cose che suonano qualcosa (le stanze pubbliche della Home): prima quelle il cui
+    /// brano è di un artista che la persona ascolta, il più pesante per primo; a pari peso resta l'ordine di partenza
+    /// (quello del server, le più piene prima). Chi non suona niente, o suona un artista che non conta, va dopo.
+    public static func rankedByTaste<Item>(_ items: [Item], artist: (Item) -> String?, taste: [Weighted]) -> [Item] {
+        var pesati: [(posto: Int, item: Item, peso: Double)] = []
+        for (posto, item) in items.enumerated() {
+            let peso: Double = artist(item).map { affinity(artist: $0, taste: taste) } ?? 0
+            pesati.append((posto, item, peso))
+        }
+        pesati.sort { $0.peso != $1.peso ? $0.peso > $1.peso : $0.posto < $1.posto }
+        return pesati.map(\.item)
+    }
+
     /// I generi che contano di più: ogni voce porta il peso del brano da cui viene e i generi del suo album.
     public static func topGenres(_ items: [(weight: Double, genres: [Genre])], limit: Int = 4) -> [Genre] {
         weightedGenres(items, limit: limit).map(\.genre)

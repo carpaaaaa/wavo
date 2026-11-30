@@ -47,6 +47,13 @@ struct DisegnoBadge: View {
         .frame(width: lato + bordo * 2, height: lato + bordo * 2)
         .allowsHitTesting(false)
         .frame(width: lato, height: lato)
+        // il primo posto del mese ha l'aura «Raggi» (scelta di carpa, 30 novembre): sempre, dove si vede il badge
+        .background {
+            if id == "season_champion" {
+                // `fermo` del badge vale anche per i raggi
+                RaggiCoppa(lato: lato).transformEnvironment(\.effettiSpenti) { $0 = $0 || fermo }
+            }
+        }
         .contentShape(Rectangle())
         .onChange(of: attivo, initial: true) { _, acceso in
             // Come sulla tavola: si riparte da capo a ogni passaggio, e quando il puntatore esce si torna a riposo.

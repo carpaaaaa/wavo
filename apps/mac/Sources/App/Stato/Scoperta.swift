@@ -11,6 +11,8 @@ struct SezioneHome: Identifiable {
         case artisti([Artist])
         case playlist([Raccolta])
         case generi([Genre])
+        /// Le stanze pubbliche, ordinate sui gusti («Rooms for you»).
+        case stanze([StanzaPubblica])
     }
 
     let id: String
@@ -82,6 +84,18 @@ final class Scoperta {
         let gusti = Taste.topArtists(plays: app.cronologia.ascolti, hearts: preferiti, followed: seguiti, albums: salvati, limit: 8)
         let riferimenti = gusti.map(\.artist)
         if fermato() { return }
+
+        // le stanze pubbliche degli altri: una richiesta al server di Wavo per lettura della Home (al massimo ogni dieci
+        // minuti, come il resto), poi in ordine sui gusti: prima quelle che suonano gli artisti che ascolto
+        let stanze = (try? await app.servizi.jam.stanzePubbliche()) ?? []
+        if fermato() { return }
+        if stanze.isEmpty {
+            parti["stanze"] = nil
+        } else {
+            let pesi = Taste.topArtists(plays: app.cronologia.ascolti, hearts: preferiti, followed: seguiti, albums: salvati, limit: 40)
+            let ordinate = Taste.rankedByTaste(stanze, artist: \.artista, taste: pesi)
+            metti(SezioneHome(id: "stanze", posto: 5, titolo: "Rooms for you", contenuto: .stanze(ordinate)))
+        }
 
         // il genere dei dischi dei cuori e degli album salvati, se ancora non si sa (pochi, e si ricorda su disco)
         await app.cronologia.completaGeneri(per: preferiti.prefix(8).compactMap { $0.album?.id } + salvati.prefix(4).map(\.id))

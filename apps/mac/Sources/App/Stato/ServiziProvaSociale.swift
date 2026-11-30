@@ -147,25 +147,18 @@ final class MondoProva {
         return persona
     }
 
-    /// Stato scritto e nota veloce inventati per qualche amico (con scadenze da qui a poche ore), e per due di loro cosa
-    /// ascoltano e, per una, la stanza che ospita: così profili ed elenchi si vedono vivi.
+    /// Note veloci inventate per qualche amico (con scadenze da qui a poche ore), e per due di loro cosa ascoltano e, per
+    /// una, la stanza che ospita: così profili ed elenchi si vedono vivi. Lo stato scritto non si mostra più: qui non c'è.
     func vivoDi(_ handle: String) -> Vivo {
         let ora = Date()
         func dopo(_ ore: Double) -> Date { ora.addingTimeInterval(ore * 3600) }
         switch handle {
         case "giuli":
-            return Vivo(stato: StatoScritto(emoji: "📚", testo: "studying until 6", scade: dopo(3)),
-                        nota: NotaVeloce(testo: "new Khruangbin on repeat", scade: dopo(21)))
-        case "tommi.wav":
-            return Vivo(stato: StatoScritto(emoji: "🎸", testo: "rehearsal, back later", scade: dopo(2)))
+            return Vivo(nota: NotaVeloce(testo: "new Khruangbin on repeat", scade: dopo(21)))
         case "sarabanda":
             return Vivo(nota: NotaVeloce(testo: "anyone up for a jam tonight?", scade: dopo(12)), stanza: "K7RM2X")
-        case "leo_nardo":
-            return Vivo(stato: StatoScritto(emoji: "🌴", testo: "offline until Monday", scade: dopo(60)))
         case "martaviola":
             return Vivo(nota: NotaVeloce(testo: "back from Lisbon, send me your fado", scade: dopo(9)))
-        case "nico.fm":
-            return Vivo(stato: StatoScritto(emoji: "🏃", testo: "running", scade: nil))
         case "elenoir":
             return Vivo(nota: NotaVeloce(testo: "on a diet of only B-sides", scade: dopo(4)))
         default:
@@ -285,15 +278,22 @@ final class MondoProva {
         // i numeri dell'avanzamento, coerenti coi badge qui sopra: 10k minuti verso i 100k, 30 giorni verso i 100,
         // curatore verso i 100 follower, host già preso
         profilo.progressi = Profilo.Progressi(minuti: 14_820, serie: 41, follower: 64, stanze: 12)
-        profilo.sfondo = album.dropFirst(4).first?.artwork
-        profilo.schedaOpacita = 0.82
-        profilo.schedaSfocatura = 18
+        // founder: i bonus dei membri sono tutti aperti. Di base bordo Gold e anello Shadow, come sulla tavola; si cambiano
+        // con `PROVA_BORDO=gold|shadow|dither|none` e `PROVA_ANELLO=gold|shadow|dither|line|double|none`. L'immagine dietro
+        // tutta la scheda solo con `PROVA_SFONDO=1` (o `PROVA_GIF`), così le prove delle tinte si vedono.
+        profilo.membro = Profilo.membro(ottenuti)
+        profilo.bordo = Prova.valore("PROVA_BORDO").map { TemaMembro(rawValue: $0) } ?? (profilo.membro ? .oro : nil)
+        if Prova.valore("PROVA_SFONDO") != nil { profilo.sfondo = album.dropFirst(4).first?.artwork }
+        profilo.schedaOpacita = Double(Prova.valore("PROVA_VELO") ?? "") ?? SfondoIntero.veloDiBase
+        profilo.schedaSfocatura = Double(Prova.valore("PROVA_SFOCATURA") ?? "") ?? 0
+        profilo.mix = Int(Prova.valore("PROVA_MIX") ?? "") ?? 50
         profilo.accento = 0x6E7FD8
         profilo.effettoNome = .nessuno
-        // la decorazione si cambia con `PROVA_DECORAZIONE=<id>` (`none` la toglie) e la linea con `PROVA_ANELLO=none|line|double`
+        // la decorazione si cambia con `PROVA_DECORAZIONE=<id>` (`none` la toglie)
         let decorazione = Prova.valore("PROVA_DECORAZIONE").map { $0 == "none" ? nil : $0 } ?? (pochi ? nil : "laurel")
-        let anello = Prova.valore("PROVA_ANELLO") ?? "line"
-        profilo.anello = Profilo.Anello(colore: 0x6E7FD8, doppio: anello == "double", linea: anello != "none", decorazione: decorazione)
+        let anello = Prova.valore("PROVA_ANELLO") ?? (pochi ? "line" : "shadow")
+        profilo.anello = Profilo.Anello(colore: 0x6E7FD8, doppio: anello == "double", linea: anello != "none", decorazione: decorazione,
+                                        tema: TemaMembro(rawValue: anello))
         profilo.inni = Array(brani.dropFirst(2).prefix(3))
         profilo.luogo = "Milano"
         profilo.pronomi = "he/him"
@@ -309,8 +309,7 @@ final class MondoProva {
         profilo.visite = riservatezza.mostraVisite ? 2418 : nil
         profilo.discord = "carpa"
         // `PROVA_SENZA_NOTA=1`: il mio profilo senza la nota (si vede il segno per scriverne una)
-        profilo.vivo = Vivo(stato: StatoScritto(emoji: "🎧", testo: "headphones on, door closed"),
-                            nota: Prova.valore("PROVA_SENZA_NOTA") == nil
+        profilo.vivo = Vivo(nota: Prova.valore("PROVA_SENZA_NOTA") == nil
                                 ? NotaVeloce(testo: "slow records only today", scade: Date().addingTimeInterval(19 * 3600)) : nil)
         profilo.playlist = zip(["notti in tangenziale", "buonumore", "da corsa"], album.dropFirst(2))
             .map { Profilo.Lista(id: $0.0, nome: $0.0, copertina: $0.1.artwork) }
@@ -376,6 +375,8 @@ final class MondoProva {
         profilo.id = persona.id
         profilo.amicizia = amicizia(handle)
         profilo.badgeOttenuti = badge
+        // il diritto ai bonus degli altri si legge dai badge, come col server
+        profilo.membro = Profilo.membro(badge)
         profilo.accento = persona.colore
         if posto % 2 == 0 { profilo.luogo = citta[posto / 2 % citta.count] }
         if posto % 3 == 0 { profilo.pronomi = posto % 2 == 0 ? "she/her" : "he/him" }
@@ -409,8 +410,10 @@ final class MondoProva {
             profilo.anello?.decorazione = "gems"
             profilo.anello?.linea = false
         case 1:
+            // membro (livello 2): bordo Dither e anello Gold, per vedere i temi sul profilo di un altro
             profilo.effettoNome = .luccichio
-            profilo.anello = Profilo.Anello(colore: persona.colore)
+            profilo.bordo = .retino
+            profilo.anello = Profilo.Anello(colore: persona.colore, tema: .oro)
             profilo.inno = brani.dropFirst(9).first
             profilo.visite = 418
         case 2:
@@ -538,6 +541,10 @@ final class MondoProva {
             throw Avviso("Up to six links, each starting with https.")
         }
         if let id = modifica.anello?.decorazione, !profilo.puoUsare(id: id) { throw Avviso("That photo decoration isn't unlocked yet. Pick another one.") }
+        // come il server: i bonus dei membri senza il diritto rispondono «members_only»
+        if !profilo.membro, modifica.bordo != nil || modifica.anello?.tema != nil || modifica.nuovoSfondo != nil {
+            throw Avviso(TestiMembri.soloMembri)
+        }
         profilo.nome = nome
         profilo.handle = modifica.handle
         profilo.bio = modifica.bio
@@ -551,7 +558,9 @@ final class MondoProva {
         if modifica.togliBanner { profilo.banner = nil } else if let file = modifica.nuovoBanner { profilo.banner = file }
         if modifica.togliSfondo { profilo.sfondo = nil } else if let file = modifica.nuovoSfondo { profilo.sfondo = file }
         profilo.schedaOpacita = min(1, max(0.2, modifica.schedaOpacita))
-        profilo.schedaSfocatura = min(30, max(0, modifica.schedaSfocatura))
+        profilo.schedaSfocatura = min(40, max(0, modifica.schedaSfocatura))
+        profilo.mix = min(100, max(0, modifica.mix))
+        profilo.bordo = modifica.bordo
         profilo.effettoNome = modifica.effettoNome
         profilo.carattereNome = modifica.carattereNome
         profilo.anello = modifica.anello
@@ -711,10 +720,48 @@ final class MondoProva {
         }
     }
 
-    func apri() async throws {
+    func apri() async throws { try await apri(annuncio: AnnuncioStanza()) }
+
+    func apri(annuncio: AnnuncioStanza) async throws {
+        // come il server: titolo, riga e pubblica sono dei membri
+        if !annuncio.vuoto, !(await mondo.mioProfilo().membro) { throw Avviso(TestiMembri.soloMembri) }
         try await Task.sleep(for: .milliseconds(250))
         let codice = String((0..<6).map { _ in Self.alfabeto.randomElement()! })
-        stato = StatoJam(codice: codice, padrone: mondo.io, persone: [mondo.io], coda: [], corrente: nil, sonoIlPadrone: true)
+        var nuova = StatoJam(codice: codice, padrone: mondo.io, persone: [mondo.io], coda: [], corrente: nil, sonoIlPadrone: true)
+        nuova.annuncio = Self.pulito(annuncio)
+        stato = nuova
+    }
+
+    func imposta(annuncio: AnnuncioStanza) async throws {
+        guard stato?.sonoIlPadrone == true else { throw Avviso("Only the host can change the room.") }
+        if !annuncio.vuoto, !(await mondo.mioProfilo().membro) { throw Avviso(TestiMembri.soloMembri) }
+        stato?.annuncio = Self.pulito(annuncio)
+    }
+
+    /// Senza titolo una stanza non è pubblica, come sul server.
+    private static func pulito(_ a: AnnuncioStanza) -> AnnuncioStanza {
+        let titolo = String(a.titolo.trimmingCharacters(in: .whitespaces).prefix(AnnuncioStanza.massimoTitolo))
+        return AnnuncioStanza(titolo: titolo, riga: String(a.riga.prefix(AnnuncioStanza.massimoRiga)), pubblica: a.pubblica && !titolo.isEmpty)
+    }
+
+    /// Tre stanze pubbliche inventate, con le copertine del mondo di prova (la terza senza: si vede il riempimento).
+    /// `PROVA_STANZE=nessuna` non ne dà nessuna (la fila sparisce dalla Home).
+    func stanzePubbliche() async throws -> [StanzaPubblica] {
+        if Prova.valore("PROVA_STANZE") == "nessuna" { return [] }
+        let brani = await mondo.materiale().brani
+        let ospiti = ["martaviola", "pietro_b", "elenoir", "dario.exe"].compactMap(mondo.persona)
+        let righe = [("Late night synths", "Slow and shiny, for after midnight", 14), ("Sunday cleaning", "", 6),
+                     ("Rainy desk", "Lo-fi and jazz to work to", 23), ("Gym hour", "Loud, fast, no ballads", 9)]
+        let codici = ["TQ4WPN", "H8VZRD", "M3KXFA", "Y6CJBE"]
+        let stanze = zip(ospiti, righe).enumerated().map { posto, coppia in
+            let (ospite, riga) = coppia
+            let brano = brani.dropFirst(posto * 3 + 1).first
+            return StanzaPubblica(codice: codici[posto], titolo: riga.0, riga: riga.1, ospite: ospite,
+                                  ascoltano: riga.2, brano: brano?.title, artista: brano?.artists.first?.name,
+                                  copertina: posto == 2 ? nil : brano?.artwork)
+        }
+        ultimeStanze = stanze
+        return stanze
     }
 
     func entra(codice scritto: String) async throws {
@@ -780,9 +827,21 @@ final class MondoProva {
         let coda = brani.dropFirst(5).prefix(5).enumerated().map { posto, brano in
             VoceRaccolta(id: "jam\(posto)", brano: brano, aggiuntoDa: gente[posto % gente.count], aggiuntoIl: Date())
         }
-        stato = StatoJam(codice: codice, padrone: mia ? mondo.io : amica, persone: gente, coda: coda, corrente: coda.first?.brano,
-                         ospitiAggiungono: true, ospitiControllano: false, sonoIlPadrone: mia)
+        var nuova = StatoJam(codice: codice, padrone: mia ? mondo.io : amica, persone: gente, coda: coda, corrente: coda.first?.brano,
+                             ospitiAggiungono: true, ospitiControllano: false, sonoIlPadrone: mia)
+        // `PROVA_JAM=titolo`: la mia stanza col titolo e pubblica; entrando da «Rooms for you» la stanza ha il suo
+        if mia, Prova.valore("PROVA_JAM") == "titolo" {
+            nuova.annuncio = AnnuncioStanza(titolo: "Late night synths", riga: "Slow and shiny, for after midnight", pubblica: true)
+        } else if let pubblica = ultimeStanze.first(where: { $0.codice == codice }) {
+            nuova.annuncio = AnnuncioStanza(titolo: pubblica.titolo, riga: pubblica.riga, pubblica: true)
+            nuova.padrone = pubblica.ospite
+            nuova.persone[0] = pubblica.ospite
+        }
+        stato = nuova
     }
+
+    /// Le ultime stanze pubbliche date alla Home: entrando in una, la stanza ha il suo titolo e il suo ospite.
+    @ObservationIgnored private var ultimeStanze: [StanzaPubblica] = []
 }
 
 // MARK: - Impostazioni e importazione

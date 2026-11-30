@@ -14,6 +14,9 @@ struct PannelloJam: View {
     @State private var copiato = false
     @State private var invita = false
     @State private var amici: [Persona] = []
+    /// Titolo, riga e pubblica della stanza che si apre (o che si sta cambiando).
+    @State private var annuncio = AnnuncioStanza()
+    @State private var cambiaAnnuncio = false
 
     var body: some View {
         Lastra(raggio: 22, galleggia: true) {
@@ -28,6 +31,9 @@ struct PannelloJam: View {
 
     // MARK: Fuori da una jam
 
+    /// Vero se ho i bonus dei membri: la stanza può avere un titolo e stare in «Rooms for you».
+    private var membro: Bool { app.profilo?.membro ?? false }
+
     private var fuori: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
@@ -35,7 +41,27 @@ struct PannelloJam: View {
                 Text("The same music at the same time, with a queue you fill together.")
                     .carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
             }
-            PillolaLarga(titolo: "Start a jam", attesa: attesa) { fai { try await app.servizi.jam.apri() } }
+            if membro {
+                // come sulla tavola: titolo, una riga e se compare nei consigliati degli altri
+                CampiAnnuncio(annuncio: $annuncio)
+                PillolaLarga(titolo: annuncio.vuoto ? "Start a jam" : "Start room", attesa: attesa) {
+                    let voluto = annuncio
+                    fai { try await app.servizi.jam.apri(annuncio: voluto) }
+                }
+            } else {
+                PillolaLarga(titolo: "Start a jam", attesa: attesa) { fai { try await app.servizi.jam.apri() } }
+                Button { NSWorkspace.shared.open(TestiMembri.pagina) } label: {
+                    HStack(spacing: 8) {
+                        Text("Name your room and show it in Rooms for you").carattere(12).foregroundStyle(Tema.inchiostro2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        CartellinoMembri()
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Premuto())
+                .help("Rooms with a title are for members: opens Buy Me a Coffee")
+            }
             Rectangle().fill(Tema.filo).frame(height: 1)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Join with a code").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
@@ -69,14 +95,53 @@ struct PannelloJam: View {
             // il codice, grande: si copia con un tocco
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(jam.sonoIlPadrone ? "Your jam" : "\(jam.padrone.nome)'s jam").carattere(13, .semi).foregroundStyle(Tema.inchiostro2)
+                    let titolo = jam.annuncio.titolo.trimmingCharacters(in: .whitespaces)
+                    Text(titolo.isEmpty ? (jam.sonoIlPadrone ? "Your jam" : "\(jam.padrone.nome)'s jam") : titolo)
+                        .carattere(13, .semi).foregroundStyle(titolo.isEmpty ? Tema.inchiostro2 : Tema.inchiostro).lineLimit(1)
                     Text(jam.codice).carattere(28, .extra, stretto: 0.08).monospacedDigit().foregroundStyle(Tema.inchiostro)
                         .textSelection(.enabled)
                         .accessibilityLabel("Code \(jam.codice.map(String.init).joined(separator: " "))")
                 }
                 Spacer(minLength: 0)
+                // chi ospita ed è membro può dare o cambiare titolo, riga e pubblica
+                if jam.sonoIlPadrone, membro {
+                    PulsanteIcona(nome: cambiaAnnuncio ? "xmark" : "pencil", etichetta: cambiaAnnuncio ? "Close" : "Name the room") {
+                        withAnimation(Tema.molla) {
+                            cambiaAnnuncio.toggle()
+                            if cambiaAnnuncio { annuncio = jam.annuncio }
+                        }
+                    }
+                }
                 PulsanteIcona(nome: copiato ? "checkmark" : "doc.on.doc", etichetta: copiato ? "Copied" : "Copy the code",
                               colore: copiato ? aspetto.accentoTesto(schema) : Tema.inchiostro2) { copia(jam.codice) }
+            }
+            if !jam.annuncio.riga.isEmpty, !cambiaAnnuncio {
+                Text(jam.annuncio.riga).carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, -8)
+            }
+            if jam.annuncio.pubblica, !cambiaAnnuncio {
+                HStack(spacing: 6) {
+                    Icona("globe", misura: 11)
+                    Text("Shown in Rooms for you").carattere(12, .semi)
+                }
+                .foregroundStyle(Tema.inchiostro2)
+                .padding(.top, -8)
+            }
+            if cambiaAnnuncio {
+                VStack(alignment: .leading, spacing: 10) {
+                    CampiAnnuncio(annuncio: $annuncio)
+                    HStack {
+                        Spacer(minLength: 0)
+                        pulsante("Save") {
+                            let voluto = annuncio
+                            fai {
+                                try await app.servizi.jam.imposta(annuncio: voluto)
+                                withAnimation(Tema.molla) { cambiaAnnuncio = false }
+                            }
+                        }
+                    }
+                }
+                .transition(.opacity)
             }
             persone(jam)
             if jam.sonoIlPadrone {
@@ -233,7 +298,7 @@ struct PannelloJam: View {
         }
     }
 
-    private func fai(_ azione: @escaping @MainActor () async throws -> Void) {
+    fileprivate func fai(_ azione: @escaping @MainActor () async throws -> Void) {
         guard !attesa else { return }
         attesa = true
         avviso = nil
@@ -242,4 +307,36 @@ struct PannelloJam: View {
             attesa = false
         }
     }
+}
+
+/// Titolo, riga e «Show in Rooms for you» di una stanza, come sulla tavola. Solo per i membri. Senza titolo
+/// l'interruttore non si accende: nei consigliati una stanza si riconosce dal titolo.
+struct CampiAnnuncio: View {
+    @Binding var annuncio: AnnuncioStanza
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Title").carattere(12, .semi).foregroundStyle(Tema.inchiostro2)
+            Campo(titolo: "Late night synths", testo: $annuncio.titolo, fondo: Tema.filo, altezza: 34)
+            Text("A line about it").carattere(12, .semi).foregroundStyle(Tema.inchiostro2).padding(.top, 2)
+            Campo(titolo: "Optional", testo: $annuncio.riga, fondo: Tema.filo, altezza: 34)
+            RigaInterruttore(titolo: "Show in Rooms for you", sotto: "People who like the same music can find it",
+                             valore: Binding(get: { annuncio.pubblica && !senzaTitolo },
+                                             set: { annuncio.pubblica = $0 && !senzaTitolo }))
+                .disabled(senzaTitolo)
+                .opacity(senzaTitolo ? 0.55 : 1)
+                .padding(.top, 4)
+        }
+        .onChange(of: annuncio.titolo) { _, nuovo in
+            let pulito = String(nuovo.replacingOccurrences(of: "\n", with: " ").prefix(AnnuncioStanza.massimoTitolo))
+            if pulito != nuovo { annuncio.titolo = pulito }
+            if senzaTitolo { annuncio.pubblica = false }
+        }
+        .onChange(of: annuncio.riga) { _, nuova in
+            let pulita = String(nuova.replacingOccurrences(of: "\n", with: " ").prefix(AnnuncioStanza.massimoRiga))
+            if pulita != nuova { annuncio.riga = pulita }
+        }
+    }
+
+    private var senzaTitolo: Bool { annuncio.titolo.trimmingCharacters(in: .whitespaces).isEmpty }
 }

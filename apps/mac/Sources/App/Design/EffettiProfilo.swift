@@ -123,36 +123,61 @@ struct TintaProfilo {
     let anello: Color
     let lampo: Color
 
-    /// Sotto questa croma un colore è bianco, nero o grigio: conta solo se è chiaro o scuro.
+    /// Sotto questa croma un colore è bianco, nero o un grigio: conta solo quanto è chiaro.
     static func neutro(_ colore: Oklch) -> Bool { colore.c < 0.03 }
     static func neutro(_ hex: UInt32) -> Bool { neutro(Oklch(hex: hex)) }
 
-    /// `seguiNeutri` falso tiene il tema dell'app anche col bianco e col nero: per le anteprime sul fondo del foglio.
-    init(_ profilo: Profilo, _ schema: ColorScheme, seguiNeutri: Bool = true) {
-        self.init(colori: profilo.tinteScheda, verso: profilo.verso, schema: schema, seguiNeutri: seguiNeutri)
+    /// Da questa luce in su un grigio (o il bianco) fa la scheda chiara; sotto, scura.
+    static let sogliaGrigi = 0.6
+    /// Le fasce di luce dei grigi sulla scheda scura e su quella chiara: dentro, l'inchiostro del tema si legge (ai bordi
+    /// delle fasce, misurato: testo 8,2 e 8,7 a 1, secondario 3,7 e 3,0 a 1). Un grigio fuori fascia va al bordo della fascia.
+    static let grigiScuri = 0.13...0.40
+    static let grigiChiari = 0.76...0.975
+
+    /// Quanto della scheda copre il primo colore lungo il verso della sfumatura (`mix`, da 0 a 1): la parte del secondo
+    /// in un punto `p` (da 0 all'inizio a 1 alla fine). Il passaggio dura metà scheda a 0,5 e si stringe verso i bordi,
+    /// così a 0 c'è solo il secondo colore e a 1 solo il primo; il primo copre circa `mix` della scheda.
+    static func parteDelSecondo(_ p: Double, mix: Double) -> Double {
+        let m = min(1, max(0, mix))
+        let largo = min(0.5, 2 * m, 2 * (1 - m))
+        guard largo > 0.001 else { return p < m ? 0 : 1 }
+        let x = min(1, max(0, (p - (m - largo / 2)) / largo))
+        return x * x * (3 - 2 * x)
     }
 
-    init(colori: [UInt32], verso: Double, schema temaApp: ColorScheme, seguiNeutri: Bool = true) {
+    /// `seguiNeutri` falso tiene il tema dell'app anche col bianco e col nero: per le anteprime sul fondo del foglio.
+    init(_ profilo: Profilo, _ schema: ColorScheme, seguiNeutri: Bool = true) {
+        self.init(colori: profilo.tinteScheda, verso: profilo.verso, schema: schema, seguiNeutri: seguiNeutri, mix: Double(profilo.mix) / 100)
+    }
+
+    init(colori: [UInt32], verso: Double, schema temaApp: ColorScheme, seguiNeutri: Bool = true, mix: Double = 0.5) {
         let primo = Oklch(hex: colori.first ?? Profilo.tinteDiBase[0])
         var secondo = colori.count > 1 ? Oklch(hex: colori[1]) : primo
         if colori.count < 2 { secondo.h = (primo.h + 28).truncatingRemainder(dividingBy: 360) }
         let n1 = Self.neutro(primo), n2 = Self.neutro(secondo)
 
-        // il tema della scheda: lo decide il primo colore neutro, se c'è
+        // il tema della scheda: lo decide il primo colore neutro, se c'è (un grigio chiaro fa la scheda chiara, uno scuro scura)
         var tema = temaApp
         if seguiNeutri {
-            if n1 { tema = primo.l < 0.5 ? .dark : .light } else if n2 { tema = secondo.l < 0.5 ? .dark : .light }
+            if n1 { tema = primo.l < Self.sogliaGrigi ? .dark : .light } else if n2 { tema = secondo.l < Self.sogliaGrigi ? .dark : .light }
         }
         schema = tema
         let scuro = tema == .dark
+        // un colore accanto a un grigio (rosso e bianco, per esempio) tiene più croma: con le luci tenui delle due tinte
+        // sarebbe un rosa quasi bianco e la scheda sembrerebbe tutta bianca
+        let forte = n1 != n2
 
-        /// Un colore del fondo nella fascia di luce del tema. Il nero sulla scheda chiara e il bianco su quella scura
-        /// diventano grigi, abbastanza lontani dall'inchiostro da lasciarlo leggere.
+        /// Un colore del fondo nella fascia di luce del tema. I grigi restano il grigio scelto, dentro la fascia del tema:
+        /// il nero sulla scheda chiara e il bianco su quella scura diventano grigi che lasciano leggere l'inchiostro.
         func diFondo(_ c: Oklch, primo: Bool) -> Oklch {
             if Self.neutro(c) {
-                let nero = c.l < 0.5
-                let luce = scuro ? (nero ? (primo ? 0.17 : 0.13) : 0.42) : (nero ? 0.72 : (primo ? 0.975 : 0.935))
-                return Oklch(l: luce, c: 0, h: c.h)
+                let fascia = scuro ? Self.grigiScuri : Self.grigiChiari
+                return Oklch(l: min(fascia.upperBound, max(fascia.lowerBound, c.l)), c: 0, h: c.h)
+            }
+            if forte {
+                // luce 0,78 sul chiaro e 0,42 sullo scuro: il colore si riconosce (un rosso resta rosso, non un rosa quasi
+                // bianco). Misurato sul rosso F71735: testo 8,8 a 1 e testo secondario 3,1 a 1 sul chiaro, 8,2 e 3,7 sullo scuro
+                return c.dentro(luce: scuro ? 0.42 : 0.78, croma: 0.16)
             }
             return c.dentro(luce: scuro ? (primo ? 0.33 : 0.24) : (primo ? 0.91 : 0.85), croma: scuro ? (primo ? 0.10 : 0.09) : (primo ? 0.055 : 0.07))
         }
@@ -165,10 +190,11 @@ struct TintaProfilo {
         }
 
         let (da, a) = accoppia(diFondo(primo, primo: true), diFondo(secondo, primo: false))
-        fondo = (0...7).map { passo in
-            let t = Double(passo) / 7
-            let punto = da.verso(a, t)
-            return Gradient.Stop(color: punto.dentro(luce: punto.l, croma: punto.c).colore, location: t)
+        // sedici fermate: il passaggio è morbido anche quando il peso lo stringe verso un bordo
+        fondo = (0...15).map { passo in
+            let p = Double(passo) / 15
+            let punto = da.verso(a, Self.parteDelSecondo(p, mix: mix))
+            return Gradient.Stop(color: punto.dentro(luce: punto.l, croma: punto.c).colore, location: p)
         }
         // come nel CSS: 0 gradi va verso l'alto, 90 verso destra, 180 verso il basso
         let radianti = verso * .pi / 180
@@ -178,7 +204,7 @@ struct TintaProfilo {
         // dove cade sulla sfumatura il centro della foto, a circa un quinto dell'altezza della scheda
         let lungo = (2 * dx) * (2 * dx) + (2 * dy) * (2 * dy)
         let t = lungo > 0 ? min(1, max(0, ((0.5 - inizio.x) * 2 * dx + (0.22 - inizio.y) * 2 * dy) / lungo)) : 0
-        let alto = da.verso(a, t)
+        let alto = da.verso(a, Self.parteDelSecondo(t, mix: mix))
         bordo = alto.dentro(luce: alto.l, croma: alto.c).colore
 
         // nome, anello e lampi prendono il colore che ha una tinta; se sono tutti e due neutri, l'inchiostro
@@ -209,6 +235,39 @@ struct FondoScheda: View {
                     .blendMode(.overlay)
                     .opacity(0.32)
             }
+            .accessibilityHidden(true)
+    }
+}
+
+/// L'immagine dietro tutta la scheda (solo membri, «Whole card»): copre la scheda come il banner copre il suo posto, con
+/// un velo scuro dall'alto in basso perché il testo chiaro si legga. `opacita` (da 0,2 a 1, `card.opacity` del server)
+/// è quanto è scuro il velo: in alto 0,45 × opacità, al 12% dell'altezza 0,8 ×, al 30% 0,9 ×, in fondo 0,95 ×, colore 0C0A10.
+/// `sfocatura` (da 0 a 40, `card.blur`) diventa una sfocatura di metà di quei punti, già dentro l'immagine decodificata.
+struct SfondoIntero: View {
+    let url: URL
+    let opacita: Double
+    let sfocatura: Double
+
+    @Environment(\.effettiSpenti) private var spenti
+
+    static let colore: UInt32 = 0x0C0A10
+    /// Il velo di partenza, quando chi è membro sceglie «Whole card» la prima volta: scuro abbastanza anche per
+    /// un'immagine chiara (il testo secondario resta leggibile), poi lo si schiarisce col cursore.
+    static let veloDiBase = 0.9
+
+    static func velo(_ opacita: Double) -> [Gradient.Stop] {
+        let o = min(1, max(0.2, opacita))
+        // le schede sono alte (canzoni, legami): nome e @nome stanno nel primo quinto, quindi il velo si fa scuro presto
+        return [.init(color: Color(hex: colore, alfa: 0.45 * o), location: 0),
+                .init(color: Color(hex: colore, alfa: 0.8 * o), location: 0.12),
+                .init(color: Color(hex: colore, alfa: 0.9 * o), location: 0.3),
+                .init(color: Color(hex: colore, alfa: 0.95 * o), location: 1)]
+    }
+
+    var body: some View {
+        Color(hex: Self.colore)
+            .overlay { Immagine(url: url, anima: !spenti, sfocatura: CGFloat(min(40, max(0, sfocatura)) / 2)) }
+            .overlay { LinearGradient(stops: Self.velo(opacita), startPoint: .top, endPoint: .bottom) }
             .accessibilityHidden(true)
     }
 }
@@ -256,6 +315,8 @@ struct FotoProfilo: View {
             }
         }
         .frame(width: lato, height: lato)
+        // il tema dei membri sta dietro: la foto e il suo bordo lo coprono vicino al centro
+        .background { if let tema = profilo.temaAnelloVisibile { AnelloTema(tema: tema, lato: lato) } }
         .overlay { anelli }
         .overlay {
             if let id = profilo.anello?.decorazione {
@@ -265,20 +326,29 @@ struct FotoProfilo: View {
         .accessibilityLabel("Photo of \(profilo.nome)")
     }
 
+    /// Il bordo fra la foto e quello che c'è dietro: il colore della scheda dove sta la foto, o, con l'immagine dietro
+    /// tutta la scheda, un quasi nero del velo.
+    private var bordo: Color { profilo.schedaIntera ? Color(hex: SfondoIntero.colore, alfa: 0.9) : tinta.bordo }
+    /// Vero se dietro la foto c'è un'immagine (il banner o quella di tutta la scheda): allora serve il bordo.
+    private var suImmagine: Bool { profilo.banner != nil || profilo.schedaIntera }
+
     /// Bande attorno alla foto, dall'interno verso l'esterno: (colore, da quanti punti, spessore).
     @ViewBuilder private var anelli: some View {
         switch profilo.anello {
         case nil:
             // il bordo serve a staccare la foto dal banner; senza banner la foto sta sulla scheda e basta
-            if profilo.banner != nil { banda(tinta.bordo, 5, 5) }
+            if suImmagine { banda(bordo, 5, 5) }
+        case _? where profilo.temaAnelloVisibile != nil:
+            // un tema dei membri: il bordo di 4 punti, poi il tema (dietro, in `AnelloTema`)
+            banda(bordo, 4, 4)
         case let anello? where !anello.linea:
             // solo la decorazione: la foto ha il suo bordo, senza la linea colorata
-            if profilo.banner != nil { banda(tinta.bordo, 5, 5) }
+            if suImmagine { banda(bordo, 5, 5) }
         case let anello? where anello.doppio:
             let colore = Color(hex: anello.colore)
-            banda(tinta.bordo, 3, 3); banda(colore, 4.5, 1.5); banda(tinta.bordo, 7, 2.5); banda(colore, 8.5, 1.5)
+            banda(bordo, 3, 3); banda(colore, 4.5, 1.5); banda(bordo, 7, 2.5); banda(colore, 8.5, 1.5)
         case let anello?:
-            banda(tinta.bordo, 4, 4); banda(Color(hex: anello.colore), 6.5, 2.5)
+            banda(bordo, 4, 4); banda(Color(hex: anello.colore), 6.5, 2.5)
         }
     }
 

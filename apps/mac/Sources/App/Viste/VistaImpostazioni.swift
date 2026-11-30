@@ -8,6 +8,8 @@ struct VistaImpostazioni: View {
     @Environment(\.colorScheme) private var schema
 
     @AppStorage("riduciEffettiProfili") private var riduciEffetti = false
+    /// Sul mio profilo, senza nota, niente fumetto «Add a note» (solo su questo Mac).
+    @AppStorage(NotaVuota.chiave) private var nascondiAggiungiNota = false
     @AppStorage("server") private var server = Marchio.server
     @State private var sorgenti: [VoceSorgente] = []
     /// La sorgente che si sta trascinando.
@@ -61,6 +63,8 @@ struct VistaImpostazioni: View {
             }
             RigaInterruttore(titolo: "Reduce profile effects",
                              sotto: "Backgrounds, animated names and moving images stay still", valore: $riduciEffetti)
+            RigaInterruttore(titolo: "Hide \u{201C}Add a note\u{201D} on my profile",
+                             sotto: "Your note still shows when you write one", valore: $nascondiAggiungiNota)
         }
     }
 

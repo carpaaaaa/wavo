@@ -132,6 +132,10 @@ struct ModificaProfilo: Hashable {
     var togliSfondo = false
     var schedaOpacita: Double = 1
     var schedaSfocatura: Double = 0
+    /// Quanta parte della scheda copre la prima tinta, da 0 a 100.
+    var mix: Int = 50
+    /// Il bordo della scheda dei membri, o nulla.
+    var bordo: TemaMembro?
     var effettoNome: Profilo.EffettoNome = .nessuno
     var carattereNome: Profilo.CarattereNome = .jakarta
     var anello: Profilo.Anello?
@@ -203,6 +207,36 @@ struct StatoJam: Hashable {
     var sonoIlPadrone = false
     /// Gli amici a cui è già partito l'invito.
     var invitati: Set<String> = []
+    /// Il titolo, la riga e se sta fra le stanze pubbliche (bonus dei membri).
+    var annuncio = AnnuncioStanza()
+}
+
+/// Il titolo di una stanza (da 1 a 40 caratteri), una riga (fino a 80) e se compare in «Rooms for you» nella Home degli
+/// altri. Sceglierli è dei membri; una stanza pubblica ha sempre un titolo.
+struct AnnuncioStanza: Hashable {
+    static let massimoTitolo = 40
+    static let massimoRiga = 80
+
+    var titolo = ""
+    var riga = ""
+    var pubblica = false
+
+    var vuoto: Bool { titolo.trimmingCharacters(in: .whitespaces).isEmpty && riga.trimmingCharacters(in: .whitespaces).isEmpty && !pubblica }
+}
+
+/// Una stanza pubblica nella fila «Rooms for you» della Home: chi la ospita, quanti ci sono e cosa suona.
+struct StanzaPubblica: Identifiable, Hashable {
+    var codice: String
+    var titolo: String
+    var riga: String
+    var ospite: Persona
+    var ascoltano: Int
+    /// Cosa suona: titolo, primo artista e copertina se c'è.
+    var brano: String?
+    var artista: String?
+    var copertina: URL?
+
+    var id: String { codice }
 }
 
 /// Una sorgente da cui può arrivare l'audio, com'è elencata nelle Impostazioni.
@@ -411,6 +445,12 @@ extension ServizioLibreria {
 @MainActor protocol ServizioJam {
     var stato: StatoJam? { get }
     func apri() async throws
+    /// Apre una stanza col suo titolo, la sua riga e, se pubblica, nei consigliati (membri: senza il diritto «members_only»).
+    func apri(annuncio: AnnuncioStanza) async throws
+    /// Cambia titolo, riga e pubblica della stanza che ospito.
+    func imposta(annuncio: AnnuncioStanza) async throws
+    /// Le stanze pubbliche degli altri (al massimo 20, le più piene prima). Una richiesta: si chiede con la Home.
+    func stanzePubbliche() async throws -> [StanzaPubblica]
     func entra(codice: String) async throws
     func esci() async
     func aggiungi(_ brani: [Track]) async throws

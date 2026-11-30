@@ -19,6 +19,8 @@ final class JamVera: ServizioJam {
     @ObservationIgnored private var ultimo: JamState?
     @ObservationIgnored private var mioID: String?
     @ObservationIgnored private var codice = ""
+    /// Il titolo, la riga e se è pubblica: non passano dal WebSocket, si tengono qui e si rimettono in ogni stato.
+    @ObservationIgnored private var annuncio = AnnuncioStanza()
     /// Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), da mostrare una volta.
     private(set) var rifiuto: String?
 
@@ -30,15 +32,66 @@ final class JamVera: ServizioJam {
     // MARK: ServizioJam
 
     func apri() async throws {
+        try await apri(annuncio: AnnuncioStanza())
+    }
+
+    func apri(annuncio: AnnuncioStanza) async throws {
         let nuova = try await prepara()
+        let voluto = Self.listing(annuncio)
+        var rientrata = false
         do {
-            try await nuova.open()
+            let creata = try await nuova.open(listing: voluto.isEmpty ? nil : voluto)
+            self.annuncio = Self.annuncio(creata.listing)
         } catch let errore as APIError {
             // se ne ospito già una, ci rientro
             guard let codice = errore.hostedJamCode else { throw Avviso(TestiJam.frase(errore)) }
             try await nuova.join(code: codice)
+            rientrata = true
         }
         await partito(nuova)
+        // nella stanza di prima si mette il titolo appena scritto; senza titolo si tiene il suo
+        if rientrata {
+            if voluto.isEmpty { await leggiAnnuncio() } else { try await imposta(annuncio: annuncio) }
+        }
+    }
+
+    func imposta(annuncio nuovo: AnnuncioStanza) async throws {
+        guard !codice.isEmpty else { return }
+        do {
+            let aggiornata = try await client.updateJam(code: codice, listing: Self.listing(nuovo))
+            annuncio = Self.annuncio(aggiornata.listing)
+            stato?.annuncio = annuncio
+        } catch {
+            throw Testi.avviso(error)
+        }
+    }
+
+    func stanzePubbliche() async throws -> [StanzaPubblica] {
+        let client = self.client
+        return try await alServer { try await client.publicRooms() }.map { stanza in
+            StanzaPubblica(codice: stanza.code, titolo: stanza.title, riga: stanza.description,
+                           ospite: Converti.persona(stanza.host, .nessuno, client), ascoltano: stanza.listeners,
+                           brano: stanza.nowPlaying?.title, artista: stanza.nowPlaying?.artist,
+                           copertina: stanza.nowPlaying?.artwork.flatMap(URL.init(string:)))
+        }
+    }
+
+    /// Il titolo e la riga della stanza in cui sono: il WebSocket non li porta, si leggono una volta entrati.
+    private func leggiAnnuncio() async {
+        guard !codice.isEmpty, let info = try? await client.jam(code: codice) else { return }
+        annuncio = Self.annuncio(info.listing)
+        stato?.annuncio = annuncio
+    }
+
+    private static func listing(_ a: AnnuncioStanza) -> JamListing {
+        let titolo = String(a.titolo.trimmingCharacters(in: .whitespacesAndNewlines).prefix(AnnuncioStanza.massimoTitolo))
+        let riga = String(a.riga.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(AnnuncioStanza.massimoRiga))
+        // una stanza pubblica senza titolo il server non la vuole: senza titolo non è pubblica
+        return JamListing(title: titolo.isEmpty ? nil : titolo, description: riga, isPublic: a.pubblica && !titolo.isEmpty)
+    }
+
+    private static func annuncio(_ l: JamListing) -> AnnuncioStanza {
+        AnnuncioStanza(titolo: l.title ?? "", riga: l.description, pubblica: l.isPublic)
     }
 
     func entra(codice: String) async throws {
@@ -49,6 +102,7 @@ final class JamVera: ServizioJam {
             throw Avviso(TestiJam.frase(errore))
         }
         await partito(nuova)
+        await leggiAnnuncio()
     }
 
     func esci() async {
@@ -153,6 +207,7 @@ final class JamVera: ServizioJam {
         ultimo = nil
         stato = nil
         codice = ""
+        annuncio = AnnuncioStanza()
         if lettore?.stanza === self { lettore?.stanza = nil }
     }
 
@@ -168,7 +223,7 @@ final class JamVera: ServizioJam {
         stato = StatoJam(codice: codice, padrone: padrone, persone: nuovo.people.compactMap { persone[$0.userID] },
                          coda: coda, corrente: corrente,
                          ospitiAggiungono: nuovo.settings.guestsCanAdd, ospitiControllano: nuovo.settings.guestsCanControl,
-                         sonoIlPadrone: nuovo.hostID == mioID, invitati: stato?.invitati ?? [])
+                         sonoIlPadrone: nuovo.hostID == mioID, invitati: stato?.invitati ?? [], annuncio: annuncio)
         Task { [weak self] in await self?.allinea() }
     }
 

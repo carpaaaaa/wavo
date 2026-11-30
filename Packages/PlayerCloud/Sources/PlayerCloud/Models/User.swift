@@ -23,6 +23,27 @@ public struct RingStyle: OpenValue {
     public static let solid = RingStyle(rawValue: "solid")
     public static let glow = RingStyle(rawValue: "glow")
     public static let double = RingStyle(rawValue: "double")
+    /// I tre temi dei membri, uguali a quelli del bordo della scheda (`PlateStyle`).
+    public static let gold = RingStyle(rawValue: "gold")
+    public static let shadow = RingStyle(rawValue: "shadow")
+    public static let dither = RingStyle(rawValue: "dither")
+
+    /// Vero per gli stili riservati ai membri (il server risponde 403 `members_only` a chi non ha il diritto).
+    public var isMembersOnly: Bool { PlateStyle.memberStyles.contains(rawValue) }
+}
+
+/// Il tema del bordo della scheda del profilo: solo per i membri.
+public struct PlateStyle: OpenValue {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let gold = PlateStyle(rawValue: "gold")
+    public static let shadow = PlateStyle(rawValue: "shadow")
+    public static let dither = PlateStyle(rawValue: "dither")
+
+    /// Gli stili dei membri, uguali per il bordo e per l'anello.
+    public static let memberStyles: Set<String> = ["gold", "shadow", "dither"]
+    /// Falso per uno stile arrivato da un server più nuovo di questo client.
+    public var isKnown: Bool { Self.memberStyles.contains(rawValue) }
 }
 
 public struct ShowcaseKind: OpenValue {
@@ -86,16 +107,63 @@ public struct Relation: OpenValue {
 
 // MARK: - I pezzi del profilo
 
-/// La sfumatura della scheda: da 1 a 3 colori `#RRGGBB`, un angolo in gradi interi da 0 a 360 e, facoltativo,
-/// il carattere del nome (`jakarta`, `grotesk`, `serif`, `wide`).
+/// La sfumatura della scheda: da 1 a 3 colori `#RRGGBB`, un angolo in gradi interi da 0 a 360, facoltativo il carattere
+/// del nome (`jakarta`, `grotesk`, `serif`, `wide`) e, facoltativo, `mix`: quanta parte della scheda (da 0 a 100) copre
+/// il primo colore. Senza `mix` vale 50, e un server di prima non lo conosce: per questo a 50 non si manda.
 public struct ProfileTheme: Codable, Hashable, Sendable {
+    public static let defaultMix = 50
+
     public var colors: [String]
     public var angle: Int
     public var font: String?
+    public var mix: Int?
 
-    public init(colors: [String], angle: Int = 135, font: String? = nil) {
+    public init(colors: [String], angle: Int = 135, font: String? = nil, mix: Int? = nil) {
         self.colors = colors; self.angle = angle; self.font = font
+        // 50 è il valore di base: non si scrive, così un server che non conosce `mix` accetta lo stesso il tema
+        self.mix = mix.map { min(100, max(0, $0)) }.flatMap { $0 == Self.defaultMix ? nil : $0 }
     }
+
+    enum CodingKeys: String, CodingKey { case colors, angle, font, mix }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        colors = try c.decodeIfPresent([String].self, forKey: .colors) ?? []
+        angle = try c.decodeIfPresent(Int.self, forKey: .angle) ?? 135
+        font = try c.decodeIfPresent(String.self, forKey: .font)
+        mix = try c.decodeIfPresent(Int.self, forKey: .mix).map { min(100, max(0, $0)) }
+    }
+
+    /// La parte della scheda coperta dal primo colore, da 0 a 100: 50 quando manca.
+    public var effectiveMix: Int { mix ?? Self.defaultMix }
+}
+
+/// Il bordo della scheda del profilo, uno dei tre temi dei membri. Nullo se non c'è o se chi lo ha non ha più il diritto
+/// (il server allora non lo manda).
+public struct ProfilePlate: Codable, Hashable, Sendable {
+    public var style: PlateStyle
+
+    public init(style: PlateStyle) { self.style = style }
+}
+
+/// I bonus dell'account: `member` vero per la membership di Buy Me a Coffee (qualsiasi livello) o il badge founder.
+public struct Perks: Codable, Hashable, Sendable {
+    public var member: Bool
+
+    public init(member: Bool) { self.member = member }
+
+    enum CodingKeys: String, CodingKey { case member }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        member = try c.decodeIfPresent(Bool.self, forKey: .member) ?? false
+    }
+
+    /// I badge che danno i bonus; ne basta uno. Per i profili degli altri il client decide da qui.
+    public static let badges: Set<BadgeID> = [.member, .founder]
+
+    /// Il diritto letto dai badge, quando il server non dice `perks` (i profili degli altri, un server di prima).
+    public static func fromBadges(_ owned: [Badge]) -> Perks { Perks(member: owned.contains { badges.contains($0.id) }) }
 }
 
 /// Come la scheda del profilo sta sopra lo sfondo: opacità da 0,2 a 1, sfocatura da 0 a 40.
@@ -290,10 +358,12 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var bannerColor: String?
     public var avatar: MediaImage?
     public var banner: MediaImage?
-    /// L'immagine dietro a tutta la pagina del profilo.
+    /// L'immagine dietro a tutta la scheda del profilo (solo membri: il server la manda solo a chi ha il diritto).
     public var background: MediaImage?
     public var theme: ProfileTheme?
     public var card: ProfileCard?
+    /// Il bordo della scheda (solo membri): nullo se non c'è.
+    public var plate: ProfilePlate?
     public var nameEffect: NameEffect
     public var avatarRing: AvatarRing?
     public var status: ProfileStatus?
@@ -314,7 +384,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, handle, bio, pronouns, location, accent, avatar, banner, background, theme, card, status, showcase, anthem, anthems, links, badges, taste
-        case note
+        case note, plate
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -338,6 +408,8 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         background = try c.decodeIfPresent(MediaImage.self, forKey: .background)
         theme = try c.decodeIfPresent(ProfileTheme.self, forKey: .theme)
         card = try c.decodeIfPresent(ProfileCard.self, forKey: .card)
+        // un tema che questo client non conosce vale come nessun bordo
+        plate = try c.decodeIfPresent(ProfilePlate.self, forKey: .plate).flatMap { $0.style.isKnown ? $0 : nil }
         nameEffect = try c.decodeIfPresent(NameEffect.self, forKey: .nameEffect) ?? .none
         avatarRing = try c.decodeIfPresent(AvatarRing.self, forKey: .avatarRing)
         status = try c.decodeIfPresent(ProfileStatus.self, forKey: .status)
@@ -351,6 +423,9 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         taste = try c.decodeIfPresent(TasteSummary.self, forKey: .taste)
         createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
     }
+
+    /// Vero se dai badge risulta il diritto ai bonus dei membri (member o founder).
+    public var hasMemberPerks: Bool { Perks.fromBadges(badges).member }
 
     /// Lo stesso utente com'è dentro agli elenchi.
     public var compact: CompactUser {
@@ -521,11 +596,24 @@ public struct Me: Codable, Hashable, Sendable {
     public var counts: MeCounts
     /// Quanti cambi di handle restano nella finestra di 14 giorni.
     public var handleChangesLeft: Int
+    /// I bonus dei membri come li dice il server; nullo per un server di prima (allora si leggono dai badge).
+    public var perks: Perks?
 
     enum CodingKeys: String, CodingKey {
-        case user, counts
+        case user, counts, perks
         case handleChangesLeft = "handle_changes_left"
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        user = try c.decode(PrivateUser.self, forKey: .user)
+        counts = try c.decode(MeCounts.self, forKey: .counts)
+        handleChangesLeft = try c.decode(Int.self, forKey: .handleChangesLeft)
+        perks = try c.decodeIfPresent(Perks.self, forKey: .perks)
+    }
+
+    /// Vero se ho i bonus dei membri: quello che dice il server, se no i miei badge.
+    public var isMember: Bool { perks?.member ?? user.profile.hasMemberPerks }
 }
 
 // MARK: - Account
