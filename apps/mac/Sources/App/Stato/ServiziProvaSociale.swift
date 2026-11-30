@@ -130,7 +130,7 @@ final class MondoProva {
 
     var io: Persona {
         Persona(id: "io", handle: conto?.account?.handle ?? mio?.handle ?? "carpa", nome: mio?.nome ?? conto?.account?.nome ?? "carpa",
-                foto: mio?.foto, colore: mio?.sfumatura.first ?? Tema.accentoBase, amicizia: .io)
+                foto: mio?.foto, colore: mio?.sfumatura.first ?? Tema.accentoScelto, amicizia: .io)
     }
 
     func amicizia(_ handle: String) -> StatoAmicizia {

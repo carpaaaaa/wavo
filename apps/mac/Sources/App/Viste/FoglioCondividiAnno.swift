@@ -112,7 +112,7 @@ struct FoglioCondividiAnno: View {
         let scala: CGFloat = 0.22
         return Group {
             if let scheda, RiepilogoCondiviso.haQualcosa(scheda) {
-                SchedaAnno(dati: RiepilogoCondiviso.dati(scheda), stile: schema == .dark ? .scuro : .chiaro)
+                SchedaAnno(dati: RiepilogoCondiviso.dati(scheda), stile: schema == .dark ? .scuro : .chiaro, accento: app.aspetto.accentoHex)
                     .frame(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
                     .scaleEffect(scala, anchor: .topLeading)
                     .frame(width: SchedaAnno.larghezza * scala, height: SchedaAnno.altezza * scala, alignment: .topLeading)
@@ -185,7 +185,7 @@ struct FoglioCondividiAnno: View {
         do {
             let fatta = try await app.servizi.riepilogo.condividi(scheda, visibilita: visibilita, avvisaAmici: avvisa)
             // con «Everyone» anche l'immagine per l'anteprima del link; se non parte la pagina funziona lo stesso
-            if visibilita == .everyone, let png = EsportaScheda.png(RiepilogoCondiviso.dati(fatta.recap), stile: .scuro) {
+            if visibilita == .everyone, let png = EsportaScheda.png(RiepilogoCondiviso.dati(fatta.recap), stile: .scuro, accento: app.aspetto.accentoHex) {
                 try? await app.servizi.riepilogo.caricaImmagine(png: png)
             }
             fatto(fatta, avvisa)

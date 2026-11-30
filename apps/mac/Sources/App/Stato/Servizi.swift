@@ -14,8 +14,8 @@ struct Persona: Identifiable, Hashable {
     var handle: String
     var nome: String
     var foto: URL?
-    /// Il colore piatto dietro l'iniziale quando non c'è la foto.
-    var colore: UInt32 = Tema.accentoBase
+    /// Il colore piatto dietro l'iniziale quando non c'è la foto. Di riserva (chi non ne ha uno suo) l'accento scelto.
+    var colore: UInt32 = Tema.accentoScelto
     var amicizia: StatoAmicizia = .nessuno
     /// Stato scritto e nota veloce (negli elenchi di amici); vuoto per chi non li ha.
     var vivo = Vivo()

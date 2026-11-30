@@ -243,7 +243,7 @@ struct BarraAlta: View {
                 Spacer()
                 Button { app.vai(.profilo) } label: {
                     HStack(spacing: 8) {
-                        Avatar(url: app.profilo?.foto, nome: app.profilo?.nome ?? "", lato: 28, colore: Color(hex: Tema.accentoBase))
+                        Avatar(url: app.profilo?.foto, nome: app.profilo?.nome ?? "", lato: 28, colore: app.aspetto.accento)
                         Text(app.profilo?.nome ?? "Profile").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
                     }
                     .padding(.leading, 3).padding(.trailing, 12)

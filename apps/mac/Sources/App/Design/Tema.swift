@@ -17,8 +17,28 @@ enum Tema {
     /// Il testo scuro che sta sopra i colori tenui (badge, iniziali sugli avatar), in tutti e due i temi.
     static let sopraAccento = Color(hex: 0x161412)
 
-    /// L'accento di base: rosso fragola, lo stesso dell'icona.
+    /// L'accento di base: rosso fragola, lo stesso dell'icona. Nelle pagine si usa sempre quello scelto (`Aspetto`).
     static let accentoBase: UInt32 = 0xF71735
+
+    /// L'accento scelto da chi usa l'app, letto dalle preferenze: per i colori di riserva dei dati, che non vedono
+    /// `Aspetto`. Nelle prove `PROVA_ACCENTO=RRGGBB` lo sostituisce senza scriverlo nelle preferenze.
+    static var accentoScelto: UInt32 {
+        if let prova = Prova.valore("PROVA_ACCENTO"), let hex = UInt32(prova.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), radix: 16) {
+            return hex & 0xFFFFFF
+        }
+        return (UserDefaults.standard.object(forKey: "accento") as? Int).map { UInt32($0) & 0xFFFFFF } ?? accentoBase
+    }
+
+    /// Un accento per testi e linee: com'è sullo scuro, scurito (stessa tinta) sul chiaro quando è troppo tenue.
+    /// Tenue vuol dire chiaro alla misura del contrasto, non alla luminosità: il rosso pieno resta com'è.
+    static func accentoTesto(_ hex: UInt32, _ schema: ColorScheme) -> Color {
+        guard schema == .light, luminanza(hex) > 0.4 else { return Color(hex: hex) }
+        let colore = NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        var tinta: CGFloat = 0, saturazione: CGFloat = 0, luce: CGFloat = 0, alfa: CGFloat = 0
+        colore.getHue(&tinta, saturation: &saturazione, brightness: &luce, alpha: &alfa)
+        return Color(hue: tinta, saturation: min(0.7, max(0.45, saturazione * 1.6)), brightness: 0.42)
+    }
 
     /// La luminanza relativa di un colore `RRGGBB` (da 0, nero, a 1, bianco), come la misurano le regole di contrasto.
     static func luminanza(_ hex: UInt32) -> Double {
@@ -83,8 +103,8 @@ final class Aspetto {
     var modo: Modo { didSet { UserDefaults.standard.set(modo.rawValue, forKey: "tema") } }
 
     init() {
-        let salvato = UserDefaults.standard.object(forKey: "accento") as? Int
-        accentoHex = salvato.map(UInt32.init) ?? Tema.accentoBase
+        // dentro init `didSet` non parte: l'accento delle prove (`PROVA_ACCENTO`) non finisce nelle preferenze
+        accentoHex = Tema.accentoScelto
         modo = Modo(rawValue: UserDefaults.standard.string(forKey: "tema") ?? "") ?? .sistema
     }
 
@@ -98,15 +118,21 @@ final class Aspetto {
     }
 
     /// L'accento per testi e linee: com'è sullo scuro, scurito (stessa tinta) sul chiaro quando è troppo tenue.
-    /// Tenue vuol dire chiaro alla misura del contrasto, non alla luminosità: il rosso pieno resta com'è.
-    func accentoTesto(_ schema: ColorScheme) -> Color {
-        guard schema == .light, Tema.luminanza(accentoHex) > 0.4 else { return accento }
-        let colore = NSColor(srgbRed: CGFloat((accentoHex >> 16) & 0xFF) / 255, green: CGFloat((accentoHex >> 8) & 0xFF) / 255,
-                             blue: CGFloat(accentoHex & 0xFF) / 255, alpha: 1)
-        var tinta: CGFloat = 0, saturazione: CGFloat = 0, luce: CGFloat = 0, alfa: CGFloat = 0
-        colore.getHue(&tinta, saturation: &saturazione, brightness: &luce, alpha: &alfa)
-        return Color(hue: tinta, saturation: min(0.7, max(0.45, saturazione * 1.6)), brightness: 0.42)
-    }
+    func accentoTesto(_ schema: ColorScheme) -> Color { Tema.accentoTesto(accentoHex, schema) }
+}
+
+/// I controlli di sistema senza un colore loro (il cursore del testo, per esempio) prendono l'accento scelto, non il
+/// rosso dell'icona scritto nel pacchetto (`AccentColor`), che non può cambiare mentre l'app gira.
+private struct TintaAccento: ViewModifier {
+    @Environment(Aspetto.self) private var aspetto
+    @Environment(\.colorScheme) private var schema
+
+    func body(content: Content) -> some View { content.tint(aspetto.accentoTesto(schema)) }
+}
+
+extension View {
+    /// L'accento scelto come tinta di tutto quello che sta dentro (`TintaAccento`). Va messo sotto `.environment(aspetto)`.
+    func tintaAccento() -> some View { modifier(TintaAccento()) }
 }
 
 /// I pesi di Plus Jakarta Sans inclusi nell'app.

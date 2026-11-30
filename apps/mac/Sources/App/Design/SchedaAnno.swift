@@ -3,12 +3,13 @@ import PlayerCore
 import SwiftUI
 
 /// La scheda «Year in music»: un'immagine quadrata in 3:4 (1080 per 1440) da salvare o copiare. Piatta e quieta: un
-/// neutro caldo, il rosso fragola dell'app per il numero grande e per il primo posto, Plus Jakarta Sans, niente
+/// neutro caldo, l'accento scelto nell'app per il numero grande e per il primo posto, Plus Jakarta Sans, niente
 /// aloni né sfumature. Angoli concentrici: il pannello ha raggio 44, il primo posto sta in un riquadro a 18 dal bordo
 /// con raggio 26.
 ///
 /// I colori sono fissi (non seguono il tema dell'app) perché l'immagine esce uguale a come si vede, anche quando la
-/// disegna `ImageRenderer`. Dentro non c'è nessuna immagine presa dalla rete: solo testo.
+/// disegna `ImageRenderer`; l'accento arriva da chi la disegna (`accento`), perché `ImageRenderer` non vede l'ambiente.
+/// Dentro non c'è nessuna immagine presa dalla rete: solo testo.
 struct SchedaAnno: View {
     /// Quello che la scheda mostra, già in parole.
     struct Dati: Equatable {
@@ -41,12 +42,14 @@ struct SchedaAnno: View {
 
     let dati: Dati
     var stile: Stile = .chiaro
+    /// L'accento scelto nell'app (`Aspetto.accentoHex`): sulla scheda chiara un accento tenue si scurisce per leggersi.
+    let accento: UInt32
 
     private struct Colori {
         var fondo: UInt32, pannello: UInt32, inchiostro: UInt32, inchiostro2: UInt32, inchiostro3: UInt32
     }
 
-    private static let accento: UInt32 = 0xF71735
+    private var coloreAccento: Color { Tema.accentoTesto(accento, stile == .chiaro ? .light : .dark) }
     private var c: Colori {
         stile == .chiaro
             ? Colori(fondo: 0xF4F2ED, pannello: 0xE9E6DF, inchiostro: 0x131312, inchiostro2: 0x5F5E5A, inchiostro3: 0x9C9A95)
@@ -106,7 +109,7 @@ struct SchedaAnno: View {
             // le ore possono mancare in una scheda condivisa (spente nel foglio, o fuori dalla classifica)
             if !dati.numero.isEmpty {
                 HStack(alignment: .lastTextBaseline, spacing: 22) {
-                    Text(dati.numero).carattere(214, .extra, stretto: -0.05).foregroundStyle(Color(hex: Self.accento))
+                    Text(dati.numero).carattere(214, .extra, stretto: -0.05).foregroundStyle(coloreAccento)
                         .lineLimit(1).minimumScaleFactor(0.5)
                     Text(dati.unita).carattere(46, .semi).foregroundStyle(Color(hex: c.inchiostro))
                         .fixedSize()
@@ -131,7 +134,7 @@ struct SchedaAnno: View {
             ForEach(Array(righe.prefix(5).enumerated()), id: \.element.id) { posto, riga in
                 HStack(alignment: .center, spacing: 16) {
                     Text("\(posto + 1)").carattere(30, .extra).monospacedDigit()
-                        .foregroundStyle(posto == 0 ? Color(hex: Self.accento) : Color(hex: c.inchiostro3))
+                        .foregroundStyle(posto == 0 ? coloreAccento : Color(hex: c.inchiostro3))
                         .frame(width: 30, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(riga.titolo).carattere(conSotto ? (posto == 0 ? 31 : 29) : (posto == 0 ? 33 : 30), posto == 0 ? .grassetto : .semi)
@@ -185,8 +188,8 @@ struct SchedaAnno: View {
 /// Da una scheda a un file: PNG di 1080 per 1440 pixel.
 @MainActor
 enum EsportaScheda {
-    static func png(_ dati: SchedaAnno.Dati, stile: SchedaAnno.Stile) -> Data? {
-        let renderer = ImageRenderer(content: SchedaAnno(dati: dati, stile: stile))
+    static func png(_ dati: SchedaAnno.Dati, stile: SchedaAnno.Stile, accento: UInt32) -> Data? {
+        let renderer = ImageRenderer(content: SchedaAnno(dati: dati, stile: stile, accento: accento))
         renderer.scale = 1
         renderer.proposedSize = ProposedViewSize(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
         guard let cg = renderer.cgImage else { return nil }

@@ -38,10 +38,11 @@ enum Reazione: String, CaseIterable, Hashable, Identifiable {
         }
     }
 
-    /// Un colore piatto a segno: pochi, sobri, leggibili sul piano chiaro e su quello scuro.
-    var colore: Color {
+    /// Un colore piatto a segno: pochi, sobri, leggibili sul piano chiaro e su quello scuro. Il cuore ha l'accento scelto
+    /// nell'app (`accento`, già pronto per il testo: `Aspetto.accentoTesto`), gli altri segni il loro colore.
+    func colore(accento: Color) -> Color {
         switch self {
-        case .love: Color(hex: 0xF71735)
+        case .love: accento
         case .fire: Color(hex: 0xF0701A)
         case .bolt: Color(hex: 0xE5B000)
         case .clap: Color(hex: 0xC9843A)

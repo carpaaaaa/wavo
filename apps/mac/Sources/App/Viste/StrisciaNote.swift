@@ -18,7 +18,7 @@ struct StrisciaNote: View {
                 TitoloSezione("Notes")
                 ScrollView(.horizontal) {
                     HStack(alignment: .bottom, spacing: 12) {
-                        persona(etichetta: "You", nome: app.profilo?.nome ?? "", foto: app.profilo?.foto, colore: app.profilo?.tinta ?? Tema.accentoBase,
+                        persona(etichetta: "You", nome: app.profilo?.nome ?? "", foto: app.profilo?.foto, colore: app.profilo?.tinta ?? app.aspetto.accentoHex,
                                 nota: mia?.testo, segno: mia == nil) { apertaLaMia = true }
                             .popover(isPresented: $apertaLaMia, arrowEdge: .bottom) {
                                 NotaRapida(attuale: mia?.testo ?? "") { apertaLaMia = false }

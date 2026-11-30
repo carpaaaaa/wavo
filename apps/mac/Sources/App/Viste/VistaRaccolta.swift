@@ -108,7 +108,7 @@ struct VistaRaccolta: View {
                 if let handle = autore?.handle { app.vai(.persona(handle)) }
             } label: {
                 HStack(spacing: 8) {
-                    Avatar(url: autore?.foto, nome: raccolta.sottotitolo, lato: 22, colore: Color(hex: autore?.colore ?? Tema.accentoBase))
+                    Avatar(url: autore?.foto, nome: raccolta.sottotitolo, lato: 22, colore: Color(hex: autore?.colore ?? aspetto.accentoHex))
                     Text(raccolta.sottotitolo).carattere(15, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
                 }
                 .contentShape(.rect)

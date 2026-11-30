@@ -368,7 +368,7 @@ enum ProvaServer {
             let scheda = ProvaRiepilogo.esempio
             let fatta = try await riepilogo.condividi(scheda, visibilita: .everyone, avvisaAmici: true)
             var immagineOk = false
-            if let png = EsportaScheda.png(RiepilogoCondiviso.dati(fatta.recap), stile: .scuro) {
+            if let png = EsportaScheda.png(RiepilogoCondiviso.dati(fatta.recap), stile: .scuro, accento: app.aspetto.accentoHex) {
                 do { try await riepilogo.caricaImmagine(png: png); immagineOk = true } catch {}
             }
             let mia = await SezioneAnnoCondiviso.leggi(try await sociale.profilo(handle: nil), app)

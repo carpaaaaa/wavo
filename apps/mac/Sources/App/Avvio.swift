@@ -33,6 +33,8 @@ struct PlayerApp: App {
     var body: some Scene {
         WindowGroup {
             Finestra()
+                // l'accento scelto anche per i controlli di sistema, fogli compresi
+                .tintaAccento()
                 .environment(app)
                 .environment(app.aspetto)
                 .preferredColorScheme(app.aspetto.schema)
@@ -74,7 +76,7 @@ struct PlayerApp: App {
 /// `foglio:badge:<handle>`, `foglio:seguaci`, `foglio:seguiti`,
 /// `foglio:playlist:<id>`; `genere:<id>:<nome>` la pagina di un genere. Per la Home: `PROVA_NUOVO=1` è chi comincia adesso
 /// (niente cronologia), `SCATTO_PAUSA=<secondi>` aspetta più a lungo la rete, e una misura alta (`SCATTO_MISURA=1280x2700`)
-/// la mostra tutta in un colpo solo.
+/// la mostra tutta in un colpo solo. `PROVA_ACCENTO=RRGGBB` disegna con un altro accento, senza salvarlo nelle preferenze.
 @MainActor
 enum Scatto {
     static func esegui(percorso: String) {
@@ -126,6 +128,7 @@ enum Scatto {
                 Finestra()
             }
         }
+        .tintaAccento()
         .environment(modello)
         .environment(modello.aspetto)
         .environment(\.colorScheme, scuro ? .dark : .light))
