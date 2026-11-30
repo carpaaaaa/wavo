@@ -49,6 +49,19 @@ import PlayerModels
         #expect(ordina([], mio: mio).isEmpty)
     }
 
+    @Test func iGeneriChenonSiSannoValgonoZeroNonFannoSaltareAvanti() {
+        // gli stessi artisti in comune: quella coi generi noti (vicini in parte) non va dietro a quella coi generi non
+        // ancora cercati, e trovare i generi può solo far salire una stanza
+        let sconosciuti = Stanza(nome: "generi da cercare", artisti: [("Justice", 2), ("Bonobo", 2)])
+        let noti = Stanza(nome: "generi noti", artisti: [("Justice", 2), ("Bonobo", 2)], generi: [("Electro", 1), ("Jazz", 1)])
+        #expect(ordina([sconosciuti, noti], mio: mio) == ["generi noti", "generi da cercare"])
+        let punti = { (s: Stanza) in RoomCloseness.score(mine: self.mio, room: RoomCloseness.summary(artists: s.artisti, genres: s.generi)) }
+        #expect(punti(noti) > punti(sconosciuti))
+        // e coi generi lontani pari a quella che non li ha: lo zero è lo stesso
+        let lontani = Stanza(nome: "generi lontani", artisti: [("Justice", 2), ("Bonobo", 2)], generi: [("Jazz", 1)])
+        #expect(punti(lontani) == punti(sconosciuti))
+    }
+
     @Test func lArtistaScrittoInUnAltroModoContaLoStesso() {
         let room = RoomCloseness.summary(artists: [("daft punk", 2), ("DAFT PUNK", 1)])
         #expect(room.topArtists.count == 1)

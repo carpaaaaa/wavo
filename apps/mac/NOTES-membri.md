@@ -261,7 +261,9 @@ lucchetto quando chiusa):
   mia: artisti pesati per quanti brani hanno, generi dagli album che il Mac conosce (`Cronologia.generi`; di quelli che
   non conosce ne chiede al catalogo al massimo 6 per lettura, e li ricorda). La confronta con la mia sintesi
   (`TasteProfile.summary`, la stessa di «Share my taste» e della compatibilità con gli amici; rifatta al più ogni 10
-  minuti o dopo 3 ascolti nuovi) con `TasteCompatibility.compare`: da 0 a 100. Prima le più vicine; a pari punteggio,
+  minuti o dopo 3 ascolti nuovi) come fa `TasteCompatibility` (coseni, 65% artisti e 35% generi, radice 0,6), ma col peso
+  sempre fisso: i generi che una stanza non ha ancora (album non cercati) valgono zero, così trovarli può solo farla
+  salire e una stanza coi generi sconosciuti non passa davanti a una coi generi noti. Da 0 a 100. Prima le più vicine; a pari punteggio,
   anche a zero o senza gusti miei, l'ordine del server: più persone dentro, poi le più nuove. Lo stesso ordine nella
   Home e nella pagina. Windows: stessa sintesi, stesso confronto (65% artisti e 35% generi, radice 0,6), stesso ordine.
 - Home (`Viste/VistaHome.swift`): sezione «Rooms for you» subito dopo «Recently played», solo se c'è almeno una stanza,
@@ -314,7 +316,8 @@ suo profilo, a tutti quelli nella stanza.
   della lastra); oltre sei persone cinque foto e il «+N». Con almeno una decorazione 6 punti d'aria sopra la fila e 9
   fra foto e nome (invece di 5): le figure escono dal tondo fino a circa 0,4 volte il lato per parte. «You» e la corona
   restano come prima.
-- Coda: la foto di chi ha messo il brano, 20 punti, la stessa `FotoPersona`, con 4 punti d'aria ai lati se ha un anello.
+- Coda: la foto di chi ha messo il brano, 20 punti, la stessa `FotoPersona`, con 4 punti d'aria ai lati se ha un anello,
+  ma ferma (`effettiSpenti`: la coda arriva a 200 righe; fermo il Neon è tutto acceso, i temi al loro angolo).
 - Tutto si muove e si ferma come sul profilo (temi che girano, Neon col suo ritmo, fermi con «Reduce motion», «Reduce
   profile effects» e la finestra non attiva).
 
@@ -390,7 +393,7 @@ si lascia cadere un file.
   `jams_public.json`, `jam_get_listing.json`); PlayerCore 257 → 259 (`TasteTests`: affinità e ordine delle stanze).
   Dopo la revisione PlayerCloud 261: `PATCH` della stanza coi soli campi dati e il taglio in code point. Con le stanze
   per chi dona (30 novembre): PlayerCloud 269 (`perks.rooms` e il ripiego su `member`, `supporters_only`, `music`,
-  `avatar_ring` delle persone), PlayerCore 264 (`RoomClosenessTests`). Catture: `SCATTO_VISTA=stanze` (la pagina
+  `avatar_ring` delle persone), PlayerCore 265 (`RoomClosenessTests`). Catture: `SCATTO_VISTA=stanze` (la pagina
   Rooms), `PROVA_STANZE=una` (una sola stanza, la più lontana dai gusti di prova: si consiglia lo stesso),
   `PROVA_SOSTEGNO=caffe` (il mio profilo con supporter e basta: stanze pubbliche sì, temi del profilo no),
   `PROVA_JAM_GENTE=<n>` (quanti amici nella jam di prova, di base 5; ognuno con l'anello del suo profilo di prova).

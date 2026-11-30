@@ -43,8 +43,11 @@ final class JamVera: ServizioJam {
             let creata = try await nuova.open(listing: voluto.isEmpty ? nil : voluto)
             self.annuncio = Self.annuncio(creata.listing)
         } catch let errore as APIError {
-            // se ne ospito già una, ci rientro
-            guard let codice = errore.hostedJamCode else { throw Avviso(TestiJam.frase(errore)) }
+            // se ne ospito già una, ci rientro. Un titolo senza il diritto alle stanze pubbliche dice il suo perché
+            // (`supporters_only`), non «You can't join this jam.»
+            guard let codice = errore.hostedJamCode else {
+                throw errore.isSupportersOnly || errore.isMembersOnly ? Testi.avviso(errore) : Avviso(TestiJam.frase(errore))
+            }
             try await nuova.join(code: codice)
             rientrata = true
         }

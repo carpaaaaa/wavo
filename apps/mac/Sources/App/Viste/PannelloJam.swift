@@ -310,8 +310,11 @@ struct PannelloJam: View {
                                 RigaBranoBreve(brano: voce.brano, lato: 36, raggio: 6)
                                 if voce.brano == jam.corrente { Barre(colore: aspetto.accentoTesto(schema)) }
                                 if let chi = voce.aggiuntoDa {
-                                    // la stessa foto della fila sopra, piccola: decorazione e tema in proporzione
+                                    // la stessa foto della fila sopra, piccola: decorazione e tema in proporzione, ma
+                                    // ferma (la coda arriva a 200 righe: un tema che gira per riga costerebbe troppo;
+                                    // fermo il Neon è tutto acceso, i temi al loro angolo di partenza)
                                     FotoPersona(persona: chi, lato: 20)
+                                        .environment(\.effettiSpenti, true)
                                         .padding(.horizontal, chi.anello == nil ? 0 : 4)
                                         .help("Added by \(chi.nome)")
                                         .accessibilityElement(children: .ignore)
