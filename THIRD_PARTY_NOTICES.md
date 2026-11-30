@@ -29,6 +29,18 @@ started from the lyrics code of Charland, by the same author, released under the
 Parts of `Packages/PlayerWeb` are adapted from the Search browser by Office Commun, released under the MIT licence.
 The full notice is in `Packages/PlayerWeb/THIRD_PARTY_NOTICES.md`.
 
+## Sparkle
+
+The Mac app downloaded from the website updates itself with Sparkle (https://sparkle-project.org), by the Sparkle
+Project contributors, released under the MIT licence. It is linked as a Swift package (`apps/mac/project.yml`); the
+licence and notices travel inside `Sparkle.framework`.
+
+## Velopack
+
+The Windows client is installed and updated by Velopack (https://velopack.io), by Velopack Ltd. and contributors,
+released under the MIT licence (NuGet package `Velopack` in `apps/windows/src/App/App.csproj`, and the `vpk` tool in
+`apps/windows/Scripts/pacchetto.sh`).
+
 ## Services
 
 The app talks to public services run by others (music catalogues, lyrics databases, open music archives). Their

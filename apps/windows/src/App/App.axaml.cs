@@ -66,5 +66,8 @@ public partial class App : Application
         Server.Comune.PortaDavanti = finestra.Activate;
         finestra.Activated += (_, _) => { if (Server.Scelto) Server.Comune.AppTornataDavanti(); };
         Lavori.Avvia(() => Server.Scelto ? Server.Comune.Avvia(modello) : Dimostrazione.Carica(modello));
+        // gli aggiornamenti (solo l'app installata dal Setup): «Restart to update» chiude l'app come la chiude chi la usa,
+        // con la cronologia salvata (desktop.Exit qui sopra), poi l'installatore aggiorna e la riapre
+        Aggiornamenti.Avvia(() => (Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown());
     }
 }

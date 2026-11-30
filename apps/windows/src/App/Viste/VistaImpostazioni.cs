@@ -45,6 +45,7 @@ public sealed class VistaImpostazioni : UserControl
         Disegna();
         if (app.Servizi.Account is System.ComponentModel.INotifyPropertyChanged conto) this.Osserva(conto, Disegna, nameof(IServizioAccount.Account));
         this.Osserva(app.Aspetto, Disegna);
+        this.Osserva(Aggiornamenti.Comune, Disegna);
         Lavori.Avvia(async () =>
         {
             IReadOnlyList<VoceSorgente> lette = [];
@@ -56,7 +57,7 @@ public sealed class VistaImpostazioni : UserControl
     void Disegna()
     {
         var sinistra = Pila(20, SezioneAspetto(), SezioneSorgenti());
-        var destra = Pila(20, SezioneDiscord(), SezioneImporta(), SezioneAccount(), SezioneAvanzate());
+        var destra = Pila(20, SezioneDiscord(), SezioneImporta(), SezioneAccount(), SezioneAggiornamenti(), SezioneAvanzate());
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 20 };
         g.Children.Add(sinistra);
         Grid.SetColumn(destra, 1);
@@ -297,6 +298,36 @@ public sealed class VistaImpostazioni : UserControl
         var b = Premi(new Border { Height = 32, Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(16), Child = t }.Fondo("Fondo"), azione);
         b.VerticalAlignment = VerticalAlignment.Center;
         return b;
+    }
+
+    // MARK: Aggiornamenti
+
+    /// <summary>
+    /// Solo nell'app installata dal Setup (sul Mac lo fa «Check for Updates…» nel menu): la versione, il controllo a
+    /// mano e, quando la versione nuova è scaricata, «Restart to update».
+    /// </summary>
+    Control? SezioneAggiornamenti()
+    {
+        var a = Aggiornamenti.Comune;
+        if (a.Stato == Aggiornamenti.Fase.Spenti) return null;
+        var nuova = a.VersioneNuova ?? "";
+        Control destra = a.Stato switch
+        {
+            Aggiornamenti.Fase.Cerca => Testo("Checking", 13, Peso.Medio, "Inchiostro2"),
+            Aggiornamenti.Fase.Scarica => Testo($"Downloading {nuova}", 13, Peso.Medio, "Inchiostro2"),
+            Aggiornamenti.Fase.Pronto => new Pillola("Restart to update", a.Riavvia),
+            _ => Pulsante("Check for updates", () => Lavori.Avvia(() => a.CercaOra())),
+        };
+        destra.VerticalAlignment = VerticalAlignment.Center;
+        var spiega = a.Stato switch
+        {
+            Aggiornamenti.Fase.Pronto => $"Version {nuova} is ready. It also installs the next time you open the app.",
+            Aggiornamenti.Fase.Errore => "Couldn't check right now. It tries again in a few hours.",
+            _ => "New versions download on their own and install the next time you open the app.",
+        };
+        return Tessera(10, TitoloTessera("Updates"),
+            FilaLarga(12, Testo($"Version {Aggiornamenti.VersioneInstallata}", 13, Peso.Semi).Allinea(v: VerticalAlignment.Center).Allarga(), destra),
+            Testo(spiega, 12, Peso.Medio, "Inchiostro2", righe: 3));
     }
 
     // MARK: Avanzate
