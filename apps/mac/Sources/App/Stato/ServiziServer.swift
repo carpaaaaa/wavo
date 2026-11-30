@@ -66,6 +66,8 @@ enum Testi {
         case "not_public": return "Only public playlists can be followed."
         case "own_playlist": return "This playlist is yours."
         case "decoration_locked": return "That photo decoration isn't unlocked yet. Pick another one."
+        case "members_only": return TestiMembri.soloMembri
+        case "not_host": return "Only the host can change the room."
         case "forbidden": return "You can't do that here."
         case "not_found": return nome.map { "Can't find anyone called \($0)." } ?? "This isn't here anymore."
         default:

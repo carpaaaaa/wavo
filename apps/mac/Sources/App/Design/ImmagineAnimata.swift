@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import ImageIO
 import SwiftUI
 
@@ -29,6 +30,10 @@ final class SequenzaImmagine: @unchecked Sendable {
 
     private let sorgente: CGImageSource
     private let opzioni: CFDictionary
+    /// La sfocatura già dentro i fotogrammi, in pixel dell'immagine decodificata (0 senza): si fa una volta quando si
+    /// decodifica, mai a ogni fotogramma sullo schermo (l'immagine dietro la scheda dei membri).
+    private let sfocaturaPixel: Double
+    private static let contestoCI = CIContext(options: [.cacheIntermediates: false])
     private let costoFotogramma: Int
     private let tuttiInMemoria: Bool
     private let serratura = NSLock()
@@ -42,7 +47,8 @@ final class SequenzaImmagine: @unchecked Sendable {
     /// - Parameters:
     ///   - destinazione: la misura in punti a cui si disegna (con il ritaglio che riempie).
     ///   - scala: i pixel per punto dello schermo.
-    init?(dati: Data, destinazione: CGSize, scala: CGFloat, tetto: Int = SequenzaImmagine.tetto) {
+    ///   - sfocatura: quanto sfocare, in punti dello schermo (0 niente).
+    init?(dati: Data, destinazione: CGSize, scala: CGFloat, sfocatura: CGFloat = 0, tetto: Int = SequenzaImmagine.tetto) {
         guard let sorgente = CGImageSourceCreateWithData(dati as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let numero = CGImageSourceGetCount(sorgente)
         guard numero > 0,
@@ -56,6 +62,8 @@ final class SequenzaImmagine: @unchecked Sendable {
         let costoFotogramma = Int((larghezza * fattore).rounded(.up) * (altezza * fattore).rounded(.up)) * 4
         self.sorgente = sorgente
         self.numero = numero
+        // un punto sullo schermo vale `fattore / riempie` pixel dell'immagine decodificata
+        self.sfocaturaPixel = sfocatura > 0 ? Double(sfocatura) * fattore / max(0.0001, riempie) : 0
         self.costoFotogramma = costoFotogramma
         self.tuttiInMemoria = costoFotogramma * numero <= tetto
         self.costo = tuttiInMemoria ? costoFotogramma * numero : costoFotogramma * 3
@@ -70,7 +78,9 @@ final class SequenzaImmagine: @unchecked Sendable {
         self.durataTotale = durate.reduce(0, +)
     }
 
-    var animata: Bool { numero > 1 }
+    /// Vero se si anima. Un'animazione sfocata troppo grande per stare in memoria resta sul primo fotogramma: se no ogni
+    /// fotogramma andrebbe sfocato mentre suona, cioè a ogni fotogramma sullo schermo.
+    var animata: Bool { numero > 1 && !(sfocaturaPixel > 0.5 && !tuttiInMemoria) }
 
     /// Il ritardo di un fotogramma, com'è nei metadati di GIF, WebP o APNG; i troppo brevi valgono 0,1 s come nei browser.
     private static func ritardo(_ sorgente: CGImageSource, _ indice: Int) -> Double {
@@ -102,7 +112,13 @@ final class SequenzaImmagine: @unchecked Sendable {
         decodifica.lock()
         defer { decodifica.unlock() }
         if let fatto = inMemoria(indice) { return fatto }
-        guard let immagine = CGImageSourceCreateThumbnailAtIndex(sorgente, indice, opzioni) else { return nil }
+        guard var immagine = CGImageSourceCreateThumbnailAtIndex(sorgente, indice, opzioni) else { return nil }
+        if sfocaturaPixel > 0.5 {
+            // i bordi si allungano prima di sfocare, così ai lati non entra il trasparente
+            let base = CIImage(cgImage: immagine)
+            let sfocata = base.clampedToExtent().applyingGaussianBlur(sigma: sfocaturaPixel).cropped(to: base.extent)
+            if let fatta = Self.contestoCI.createCGImage(sfocata, from: base.extent) { immagine = fatta }
+        }
         serratura.lock()
         fotogrammi[indice] = immagine
         if !tuttiInMemoria {
@@ -148,8 +164,10 @@ final class DepositoSequenze {
         [256, 512, 768, 1024, 1536, 2048].first { CGFloat($0) >= lungo } ?? 2048
     }
 
-    func sequenza(per url: URL, destinazione: CGSize, scala: CGFloat) async -> SequenzaImmagine? {
-        let chiave = "\(url.absoluteString)#\(Self.gradino(max(destinazione.width, destinazione.height) * scala))"
+    func sequenza(per url: URL, destinazione: CGSize, scala: CGFloat, sfocatura: CGFloat = 0) async -> SequenzaImmagine? {
+        // la sfocatura a gradini di un punto: il cursore del foglio non rifà la stessa immagine a ogni pixel
+        let sfocatura = sfocatura.rounded()
+        let chiave = "\(url.absoluteString)#\(Self.gradino(max(destinazione.width, destinazione.height) * scala))#\(Int(sfocatura))"
         if let fatta = pronte[chiave] {
             ordine.removeAll { $0 == chiave }
             ordine.append(chiave)
@@ -158,7 +176,7 @@ final class DepositoSequenze {
         if let lavoro = inCorso[chiave] { return await lavoro.value }
         let lavoro = Task.detached(priority: .userInitiated) { () -> SequenzaImmagine? in
             guard let dati = await Self.leggi(url),
-                  let sequenza = SequenzaImmagine(dati: dati, destinazione: destinazione, scala: scala) else { return nil }
+                  let sequenza = SequenzaImmagine(dati: dati, destinazione: destinazione, scala: scala, sfocatura: sfocatura) else { return nil }
             _ = sequenza.fotogramma(0)
             if sequenza.animata {
                 // il resto in secondo piano: il primo fotogramma è già pronto e si può disegnare
@@ -209,6 +227,21 @@ final class VistaAnimata: NSView {
     var inVista = true { didSet { if oldValue != inVista { rivaluta() } } }
     /// Chiamata quando arriva il primo fotogramma.
     var quandoPronta: (() -> Void)?
+    /// Quanto sfocare, in punti (0 niente): si rilegge l'immagine con la sfocatura già dentro. Mentre il cursore del
+    /// foglio si muove si aspetta che si fermi (un quarto di secondo): una GIF non si rifà sfocata a ogni punto.
+    var sfocatura: CGFloat = 0 {
+        didSet {
+            guard oldValue.rounded() != sfocatura.rounded(), url != nil else { return }
+            attesaSfocatura?.cancel()
+            attesaSfocatura = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self else { return }
+                self.gradinoCaricato = 0
+                self.carica()
+            }
+        }
+    }
+    private var attesaSfocatura: Task<Void, Never>?
 
     private let strato = CALayer()
     private var url: URL?
@@ -267,9 +300,10 @@ final class VistaAnimata: NSView {
         guard gradino != gradinoCaricato else { return }
         gradinoCaricato = gradino
         let destinazione = bounds.size
+        let sfocatura = self.sfocatura
         compito?.cancel()
         compito = Task { [weak self] in
-            let trovata = await DepositoSequenze.comune.sequenza(per: url, destinazione: destinazione, scala: scala)
+            let trovata = await DepositoSequenze.comune.sequenza(per: url, destinazione: destinazione, scala: scala, sfocatura: sfocatura)
             guard !Task.isCancelled, let self, self.url == url, let trovata else { return }
             self.arriva(trovata)
         }
@@ -424,6 +458,7 @@ struct ImmagineMossa: NSViewRepresentable {
     var raggio: CGFloat = 0
     var anima = true
     var inVista = true
+    var sfocatura: CGFloat = 0
     var quandoPronta: () -> Void = {}
 
     func makeNSView(context: Context) -> VistaAnimata { VistaAnimata() }
@@ -433,6 +468,8 @@ struct ImmagineMossa: NSViewRepresentable {
         vista.anima = anima
         vista.inVista = inVista
         vista.quandoPronta = quandoPronta
+        // prima la sfocatura: la prima lettura la porta già dentro
+        vista.sfocatura = sfocatura
         vista.mostra(url)
     }
 }
@@ -444,6 +481,8 @@ struct Immagine: View {
     var raggio: CGFloat = 0
     /// Falso tiene ferme le immagini animate.
     var anima = true
+    /// Quanto sfocarla, in punti: la sfocatura sta già nei fotogrammi decodificati (niente filtri sullo schermo).
+    var sfocatura: CGFloat = 0
 
     @Environment(\.effettiSpenti) private var spenti
     @State private var pronta = false
@@ -452,7 +491,7 @@ struct Immagine: View {
     var body: some View {
         if let url {
             ZStack {
-                ImmagineMossa(url: url, raggio: raggio, anima: anima && !spenti, inVista: inVista) { pronta = true }
+                ImmagineMossa(url: url, raggio: raggio, anima: anima && !spenti, inVista: inVista, sfocatura: sfocatura) { pronta = true }
                 // il piano grigio sta lì finché l'immagine non c'è
                 Tema.piano.opacity(pronta ? 0 : 1).allowsHitTesting(false)
             }

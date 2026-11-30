@@ -96,8 +96,9 @@ struct Profilo: Hashable {
     enum EffettoNome: String, CaseIterable, Hashable { case nessuno, tinta, sfumato, onda, luccichio, macchina, rilievo }
     enum CarattereNome: String, CaseIterable, Hashable { case jakarta, grotesk, serif, wide }
 
-    /// L'anello attorno alla foto: una linea, oppure due, e la decorazione scelta (si disegna nello stesso colore).
-    /// Il colore di partenza lo dà la prima tinta del profilo.
+    /// L'anello attorno alla foto: una linea, oppure due, oppure uno dei tre temi dei membri, e la decorazione scelta
+    /// (si disegna nello stesso colore). Il colore di partenza lo dà la prima tinta del profilo; con un tema il colore
+    /// resta salvato ma non si vede.
     struct Anello: Hashable {
         var colore: UInt32
         var doppio = false
@@ -105,9 +106,11 @@ struct Profilo: Hashable {
         var linea = true
         /// La decorazione scelta (l'id di `AvatarDecoration`, vedi DecorazioniFoto.swift), o nulla.
         var decorazione: String?
+        /// Il tema dei membri al posto della linea (Gold, Shadow, Dither), o nulla.
+        var tema: TemaMembro?
 
-        init(colore: UInt32, doppio: Bool = false, linea: Bool = true, decorazione: String? = nil) {
-            self.colore = colore; self.doppio = doppio; self.linea = linea; self.decorazione = decorazione
+        init(colore: UInt32, doppio: Bool = false, linea: Bool = true, decorazione: String? = nil, tema: TemaMembro? = nil) {
+            self.colore = colore; self.doppio = doppio; self.linea = linea; self.decorazione = decorazione; self.tema = tema
         }
         /// Il nome di quando l'anello poteva avere l'alone: l'alone non c'è più, resta l'anello semplice.
         init(colore: UInt32, alone: Bool) { self.init(colore: colore) }
@@ -116,11 +119,19 @@ struct Profilo: Hashable {
 
     struct Legame: Identifiable, Hashable { var id: String { url.absoluteString }; var tipo: String; var url: URL; var etichetta: String? }
 
-    /// Un'immagine dietro alla pagina e quanto la scheda la lascia vedere. Il server li conserva ancora, ma il profilo
-    /// ora vive tutto nella scheda, come su Discord: l'app non li mostra e non li cambia.
+    /// L'immagine dietro tutta la scheda (non la pagina: il profilo resta dentro la scheda, come su Discord), solo per i
+    /// membri. `schedaOpacita` (da 0,2 a 1) è quanto è scuro il velo sopra l'immagine, `schedaSfocatura` (da 0 a 40)
+    /// quanto è sfocata; vedi `SfondoIntero`.
     var sfondo: URL? = nil
     var schedaOpacita: Double = 1
     var schedaSfocatura: Double = 0
+    /// Quanta parte della scheda copre la prima tinta, da 0 a 100 (`theme.mix`).
+    var mix: Int = 50
+    /// Il bordo della scheda in uno dei temi dei membri, o nulla.
+    var bordo: TemaMembro? = nil
+    /// Vero se chi ha questo profilo ha i bonus dei membri (membership o founder): solo allora bordo, anello dei temi e
+    /// immagine dietro la scheda si vedono. Il mio lo dice il server (`perks.member`), quello degli altri i badge.
+    var membro = false
     var effettoNome: EffettoNome = .nessuno
     var carattereNome: CarattereNome = .jakarta
     var anello: Anello? = nil
@@ -159,6 +170,16 @@ struct Profilo: Hashable {
     var gusti: TasteSummary? = nil
 
     var tinta: UInt32 { tinteScheda[0] }
+
+    /// Il bordo che si vede: solo se chi ha il profilo ha ancora il diritto.
+    var bordoVisibile: TemaMembro? { membro ? bordo : nil }
+    /// Il tema dell'anello che si vede; senza il diritto l'anello torna una linea semplice nel suo colore.
+    var temaAnelloVisibile: TemaMembro? { membro ? anello?.tema : nil }
+    /// Vero se l'immagine sta dietro tutta la scheda («Whole card»): c'è un'immagine e chi ha il profilo è membro.
+    var schedaIntera: Bool { membro && sfondo != nil }
+
+    /// Vero se i badge danno i bonus dei membri (member o founder): per i profili degli altri e per i dati di prova.
+    static func membro(_ badge: [Badge]) -> Bool { badge.contains { $0.id == "member" || $0.id == "founder" } }
 }
 
 /// Il mio profilo: la scheda, la stagione in corso, la vetrina e le playlist pubbliche.
@@ -225,7 +246,8 @@ struct PaginaProfilo<Azioni: View>: View {
                 }
             }
             .padding(.horizontal, Tema.margine)
-            .padding(.top, 14)
+            // l'aura del bordo Shadow esce di una ventina di punti: in cima le si lascia posto
+            .padding(.top, profilo.bordoVisibile == .ombra ? 26 : 14)
             .padding(.bottom, Tema.sottoLettore)
         }
         .scrollIndicators(.never)
@@ -396,7 +418,9 @@ struct SchedaProfilo<Azioni: View>: View {
     private let raggio: CGFloat = 22
 
     var body: some View {
-        let tinta = TintaProfilo(profilo, schema)
+        // con l'immagine dietro tutta la scheda la scheda è scura (testo chiaro sul velo), qualunque siano le tinte
+        let intera = profilo.schedaIntera
+        let tinta = TintaProfilo(profilo, intera ? .dark : schema, seguiNeutri: !intera)
         VStack(spacing: 0) {
             banner
             VStack(spacing: 12) {
@@ -411,7 +435,6 @@ struct SchedaProfilo<Azioni: View>: View {
                     chiSono
                     RigaSeguaci(profilo: profilo).padding(.top, 4)
                 }
-                StatoSullaScheda(profilo: profilo, larghezza: larghezza - 40)
                 if !profilo.badge.isEmpty {
                     StrisciaBadge(badge: profilo.badge, margine: larghezza / 2 - 10, apri: apriBadge)
                 }
@@ -430,16 +453,26 @@ struct SchedaProfilo<Azioni: View>: View {
             .padding(.bottom, 20)
         }
         .frame(width: larghezza)
-        .background { FondoScheda(tinta: tinta) }
+        .background {
+            if intera, let sfondo = profilo.sfondo {
+                SfondoIntero(url: sfondo, opacita: profilo.schedaOpacita, sfocatura: profilo.schedaSfocatura)
+            } else {
+                FondoScheda(tinta: tinta)
+            }
+        }
         .clipShape(.rect(cornerRadius: raggio, style: .continuous))
+        // il bordo dei membri sta tutto fuori dalla scheda (dietro), con un filo dentro per Gold (sopra)
+        .overlay { if let bordo = profilo.bordoVisibile { BordoSchedaSopra(tema: bordo, raggio: raggio) } }
+        .background { if let bordo = profilo.bordoVisibile { BordoScheda(tema: bordo, raggio: raggio) } }
         // con il bianco o il nero la scheda può avere il tema opposto a quello dell'app: l'inchiostro lo segue
-        .environment(\.colorScheme, tinta.schema)
+        .environment(\.colorScheme, intera ? .dark : tinta.schema)
     }
 
-    /// Il banner: un'immagine (anche animata) o, senza, le tinte da sole. In alto a destra le visite.
+    /// Il banner: un'immagine (anche animata) o, senza, le tinte da sole. Con l'immagine dietro tutta la scheda il banner
+    /// non si disegna: resta il suo posto, e lì si vede l'immagine. In alto a destra le visite.
     private var banner: some View {
         ZStack(alignment: .topTrailing) {
-            if let banner = profilo.banner { Immagine(url: banner, anima: !spenti) } else { Color.clear }
+            if let banner = profilo.banner, !profilo.schedaIntera { Immagine(url: banner, anima: !spenti) } else { Color.clear }
             if let visite = profilo.visite {
                 // a 10 dal bordo di una scheda con raggio 22: pillola alta 24, raggio 12
                 HStack(spacing: 5) {
@@ -456,7 +489,7 @@ struct SchedaProfilo<Azioni: View>: View {
                 .help("Profile views")
             }
         }
-        .frame(height: (profilo.banner == nil ? 96 : 118) + profilo.altezzaNota)
+        .frame(height: (profilo.banner == nil && !profilo.schedaIntera ? 96 : 118) + profilo.altezzaNota)
         .frame(maxWidth: .infinity)
         .clipped()
     }

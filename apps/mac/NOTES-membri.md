@@ -1,0 +1,196 @@
+# Bonus dei membri e ritocchi al profilo: note per il client Windows
+
+Scelte di carpa del 30 novembre 2026, sulla tavola `design/tavola-membri/` (`index.html`, `tavola.css`, scatto
+`tavola-2026-11-30.png`). Contratto del server in `docs/API.md` (sezioni «Member perks» e «Public rooms», scritte dalla
+sessione del server). Qui: cosa fa l'app Mac, dove sta, misure e colori, così che `apps/windows` faccia lo stesso.
+
+## Il diritto (chi ha i bonus)
+
+- Ha i bonus chi ha il badge `member` (qualsiasi livello, finché la membership dura) o il badge `founder`. Gli altri
+  badge (`supporter`, `founder_friend`, ...) no.
+- Il mio diritto: `perks.member` di `GET /v1/me` e di `PATCH /v1/me`. Sta ACCANTO a `user`, non dentro. Se manca (server
+  di prima) si legge dai miei badge. Codice: `Me.isMember`, `Perks` in `Packages/PlayerCloud/Sources/PlayerCloud/Models/User.swift`.
+- Il diritto degli altri: dai loro badge (`UserProfile.hasMemberPerks`, `Profilo.membro` nell'app).
+- Il server toglie già i bonus a chi non ha più il diritto: `plate`, `background`, `card` arrivano `null` e gli anelli
+  `gold`/`shadow`/`dither` arrivano `solid` col colore di prima. L'app disegna quello che arriva; in più non mostra i
+  temi se `membro` è falso (`Profilo.bordoVisibile`, `temaAnelloVisibile`, `schedaIntera`).
+- Scegliere un bonus senza diritto: 403 `{ "error": "members_only" }` (tutto il `PATCH` rifiutato). Testo per chi usa
+  l'app: «That's for members. Support Wavo on Buy Me a Coffee to unlock it.» (`TestiMembri.soloMembri`). Toglierli si
+  può sempre (`plate: null`, anello semplice, `DELETE /v1/me/background`, titolo vuoto, `public: false`).
+- Dove si diventa membri: https://buymeacoffee.com/charstudio (`TestiMembri.pagina`). Nel foglio del profilo i temi
+  chiusi hanno il lucchetto e il cartellino «Members» (oro F2CF74 sullo scuro, 8A5E08 sul chiaro, fondo E6B646 al 16%);
+  toccandoli si apre quella pagina. Per chi ha il diritto niente lucchetti, e sotto «Unlocked: you're a founder.» o
+  «Unlocked with your membership. Thank you.».
+- Salvataggio (`ServerSociale.salva`): `plate` parte solo se è cambiato; `card` solo se è cambiato; un anello coi temi
+  senza più diritto parte come `solid` (se no il server rifiuterebbe tutto il salvataggio).
+
+## A1. Bordo della scheda (`plate`)
+
+Campo `plate: { "style": "gold" | "shadow" | "dither" }` o `null`. Codice: `Design/TemiMembri.swift` (`BordoScheda`,
+`BordoSchedaSopra`), messo in `SchedaProfilo` (`Viste/VistaProfilo.swift`) dietro la scheda, fuori dal suo ritaglio.
+Scheda: raggio 22 punti. Tutto sta fuori dal bordo della scheda.
+
+- **Gold**: filo di 3 punti fuori dalla scheda (raggio 25), sfumatura conica d'oro che fa un giro in 9 secondi, più un
+  filo di 1 punto appena dentro la scheda, FFECB4 al 22%. Fermate (dall'alto, in senso orario): 8A6418 0%, E9C66A 12%,
+  FFF3C4 18%, E9C66A 24%, A9801F 40%, F2CF74 60%, 8A6418 75%, D9B24E 88%, 8A6418 100%.
+- **Shadow**: aura nera e viola fino a circa 26 punti fuori (la scheda allargata di 6 punti, sfumata di 20), opacità
+  0,95, giro in 8 secondi; fermate 000000 0%, 6D28D9 18%, 0B0414 34%, A855F7 52%, 000000 68%, 4C1D95 84%, 000000.
+  Più un filo di 2 punti che gira al contrario in 8 secondi: 0B0414, 8B5CF6 25%, 0B0414 50%, 6D28D9 75%, 0B0414.
+  La pagina del profilo lascia 26 punti in cima (invece di 14) quando il bordo è Shadow.
+- **Dither**: filo pieno F71735 di 1,5 punti, e fuori quadrati F71735 di 2 punti su una griglia di 2 (pixel netti),
+  accesi con una matrice di Bayer 4x4 e una densità che parte da 0,6 sul bordo e scende a zero a 12 punti
+  (densità = 0,6 × (1 - d/12)^1,5). Due fasce: da 0 a 6 punti respira fra opacità 0,55 e 1, da 6 a 12 fra 0,4 e 0,85,
+  in controfase, 3,2 secondi avanti e indietro.
+
+## A2. Anello della foto coi temi
+
+`avatar_ring.style` accetta anche `gold`, `shadow`, `dither`, scelto a parte dal bordo (bordo Gold con anello Shadow va
+bene). Il colore resta salvato ma non si vede; la decorazione resta e si disegna sopra come prima. Codice: `AnelloTema`
+in `TemiMembri.swift`, dietro la foto in `FotoProfilo` (`Design/EffettiProfilo.swift`). Foto di 88 punti; fra foto e
+tema c'è sempre il bordo di 4 punti nel colore della scheda.
+
+- **Gold**: fascia d'oro da 4 a 7 punti fuori dalla foto, stesse fermate del bordo, giro in 6 secondi.
+- **Shadow**: aura da 4,5 punti fuori che sfuma (opacità 0,95 × e^-(x/6,5)²) fino a circa 16 punti, colori 000000,
+  7C3AED, 0B0414, A855F7, 000000, giro in 5 secondi; più un filo da 4 a 5,5 punti, 0B0414, A78BFA, 0B0414, 7C3AED,
+  0B0414, che gira al contrario.
+- **Dither**: i quadrati fragola da 4 a 14 punti fuori, densità da 0,6 a zero in 14 punti, due fasce (4-9 e 9-14) che
+  respirano come il bordo.
+
+## Prestazioni (le regole di questo Mac, da tenere anche su Windows)
+
+- Nessuna sfumatura conica o radiale ridisegnata a ogni fotogramma: i colori stanno in immagini disegnate una volta
+  (`TelaTemi`: ruote di 384 pixel, anelli alla misura della foto) che ruotano con una trasformazione.
+- Attorno alla foto (cerchio) anello, sfumatura e aura sono già dentro l'immagine: niente maschere. Solo il bordo della
+  scheda gira dentro una maschera ferma ad anello, grande quanto la scheda.
+- Nessuna sfocatura sopra qualcosa che gira: l'alone di Shadow è un'immagine sfumata fatta una volta per misura.
+- Il retino si disegna una volta per misura; si muove solo l'opacità.
+- Tutto fermo con «Reduce motion» del sistema o «Reduce profile effects» dell'app.
+
+## A3. Immagine dietro tutta la scheda (`background` + `card`)
+
+- «Whole card» vuol dire: c'è `background` e chi ha il profilo è membro. Il banner allora non si disegna (resta il suo
+  posto alto 118 punti, più la nota), l'immagine copre tutta la scheda (non la pagina) e la scheda è sempre scura.
+- Velo (colore 0C0A10, dall'alto in basso): 0,45 × opacità in alto, 0,8 × al 12% dell'altezza, 0,9 × al 30%, 0,95 × in
+  fondo, con opacità = `card.opacity` (da 0,2 a 1; di partenza 0,9): le schede sono alte e il nome sta nel primo quinto.
+  Sfocatura: `card.blur` (da 0 a 40) diventa una sfocatura
+  gaussiana di metà di quei punti, fatta UNA VOLTA quando l'immagine si decodifica (`SequenzaImmagine` in
+  `Design/ImmagineAnimata.swift`), anche per ogni fotogramma delle GIF: niente filtri sullo schermo. Un'animazione
+  sfocata che non sta nei 40 MB di fotogrammi in memoria resta sul primo fotogramma (se no si sfocherebbe mentre
+  suona). Il cursore «Blur» rilegge l'immagine solo quando si ferma (un quarto di secondo).
+- Il bordo fra la foto e l'immagine è 0C0A10 al 90%.
+- Caricamento: `PUT /v1/me/background` (8 MB, membri; oltre 8 MB 413 prima del controllo del diritto). «Banner only»
+  lo toglie con `DELETE`.
+
+## A4. Foglio del profilo (`Viste/FoglioModificaProfilo.swift`, scheda «Look»)
+
+Righe come sulla tavola, scelte a pillola alte 30 punti (`ChipScelta`, filo d'inchiostro di 1,5 quando scelta,
+lucchetto quando chiusa):
+- «Plate border»: None, Gold, Shadow, Dither (col tondo di 14 punti del tema).
+- «Photo ring»: None, Line, Double col loro colore; sotto Gold, Shadow, Dither.
+- «Background»: Banner only, Whole card; con Whole card la scelta dell'immagine (passa dal ritaglio, F) e i cursori
+  «Veil» (20-100%) e «Blur» (0-40).
+- Cursori piatti senza vetro (`CursorePiatto`). La scheda «Status» ora si chiama «Note».
+
+## A5. Stanze col titolo e «Rooms for you»
+
+- `POST /v1/jams` con `title` (1-40), `description` (0-80), `public`; si mandano solo se c'è qualcosa (una stanza
+  senza niente si apre come prima). `PATCH /v1/jams/:code` per cambiarli (solo l'ospite, 403 `not_host`; risponde come
+  `GET`). `title` è `null` se manca, `description` sempre testo, una stanza pubblica ha sempre un titolo.
+- Il WebSocket non porta il titolo: l'app lo legge con `GET /v1/jams/:code` dopo essere entrata (`JamVera.leggiAnnuncio`)
+  e lo rimette in ogni stato.
+- Pannello della jam (`Viste/PannelloJam.swift`): per i membri, prima di aprire, «Title», «A line about it» e
+  «Show in Rooms for you» (spento e grigio finché il titolo è vuoto), tasto «Start room»; dentro la stanza il titolo
+  sopra il codice, la riga, «Shown in Rooms for you» e una matita per cambiarli. Per chi non è membro «Start a jam» e
+  una riga con il cartellino «Members» che apre Buy Me a Coffee.
+- Home (`Viste/VistaHome.swift`, `Stato/Scoperta.swift`): sezione «Rooms for you» subito dopo «Recently played», solo se
+  ci sono stanze. Una richiesta `GET /v1/jams` per lettura della Home (la Home si rilegge al massimo ogni 10 minuti;
+  il server ha il limitatore RL_SEARCH, 30 al minuto). Ordine sui gusti: `Taste.rankedByTaste` in
+  `Packages/PlayerCore/Sources/PlayerCore/Discovery/Taste.swift` (prima le stanze il cui brano è di un artista che pesa
+  nei miei gusti, il più pesante prima; a pari peso l'ordine del server). Scheda: copertina quadrata (l'artwork del
+  brano, o la tinta dell'ospite con un segno quieto), in alto a sinistra la foto dell'ospite e «N listening» su una
+  pillola 0A0A0C al 78%, sotto il titolo e «@ospite · riga». Il server dà solo il numero di chi ascolta, non i visi:
+  si vede la foto dell'ospite. Un clic entra nella stanza (come un invito) e apre il pannello della jam.
+
+## B. Badge del primo posto del mese: aura «Raggi»
+
+`season_champion` (Top listener), `RaggiCoppa` in `TemiMembri.swift`, dentro `DisegnoBadge` (`Design/BadgeDisegnati.swift`):
+quindi c'è nella striscia della scheda, nel foglio dei badge e nel foglio del profilo. 24 raggi d'oro F2BE3C al 55%,
+ognuno largo 3 gradi ogni 15, che sfumano solo lungo la lunghezza (entrano fra il 30% e il 46% del mezzo lato della tela,
+escono dal 72% al 98%); tela 1,28 volte il lato del badge, così non toccano i badge accanto. Un giro in 18 secondi,
+sempre; fermo col movimento ridotto. Piatto: nessun rilievo, nessun alone.
+
+## C. Niente più «status»
+
+Lo stato con l'emoji non si mostra più da nessuna parte (scheda, foglio, elenchi di amici, Home) e l'app non lo scrive
+più. Il server lo conserva. Resta solo la nota di 24 ore (scheda «Note» del foglio, fumetto sopra la foto).
+
+## D. Impostazioni
+
+«Hide "Add a note" on my profile» (Appearance): sul proprio profilo, senza nota, il fumetto «Add a note» non c'è.
+Una nota scritta si vede sempre. Solo locale: chiave UserDefaults `nascondiAggiungiNota` (`NotaVuota.chiave`).
+
+## E. Le due tinte: grigi e peso
+
+- `theme.mix`: intero 0-100, la parte della scheda coperta dal primo colore; manca = 50 e a 50 non si manda (un server
+  di prima rifiuterebbe la chiave). Cursore «Balance» con «60 / 40» accanto.
+- Come si disegna (`TintaProfilo` in `Design/EffettiProfilo.swift`): lungo il verso della sfumatura, la parte del
+  secondo colore nel punto p (da 0 a 1) è smoothstep((p - (m - L/2)) / L) con m = mix/100 e L = min(0,5; 2m; 2(1-m)):
+  a 50 il passaggio occupa la metà centrale della scheda, i due colori sono pieni in un quarto ciascuno; a 0 solo il
+  secondo, a 100 solo il primo. Sedici fermate in OKLCH.
+- Perché rosso e bianco davano quasi solo bianco (prima): il bianco decide la scheda chiara, e sulla scheda chiara ogni
+  tinta aveva luce 0,91 e croma al massimo 0,055: il rosso diventava un rosa quasi bianco; in più la sfumatura andava da
+  un capo all'altro, quindi ogni colore era pieno solo in un angolo. Ora un colore accanto a un grigio (bianco, nero o
+  grigio) ha luce 0,78 (scheda chiara) o 0,42 (scura) e croma fino a 0,16: il rosso resta rosso. Due tinte vere restano
+  come sulla tavola del profilo (0,91/0,85 e 0,33/0,24). Contrasti misurati sul rosso F71735 (luminanza relativa, come
+  le regole WCAG): scheda chiara testo 8,8 a 1 e testo secondario 3,1 a 1; scheda scura 8,2 e 3,7.
+- Grigi: accanto al cursore della tinta c'è un cursore dal bianco al nero (`CursoreGrigio`). Un grigio con luce OKLCH
+  da 0,6 in su fa la scheda chiara, sotto scura; il grigio scelto resta quello, stretto nella fascia leggibile del tema:
+  0,13-0,40 sulla scheda scura, 0,76-0,975 su quella chiara (ai bordi: testo 8,2 e 8,7 a 1, secondario 3,7 e 3,0).
+
+## F. Ritaglio e rotazione prima di caricare (foto, banner, immagine della scheda)
+
+`Viste/RitaglioImmagine.swift`. Si apre dentro il foglio del profilo (sopra, non un foglio a parte) appena si sceglie o
+si lascia cadere un file.
+- Spostare trascinando; zoom da 1 a 5 col cursore, col pizzico del trackpad o con la rotella; rotazione a quarti di
+  giro coi tasti (sinistra, destra) e libera col gesto di rotazione del trackpad, che scatta sull'angolo retto entro
+  4 gradi. «Cancel» e «Done». Con «Reduce motion» i quarti di giro non si animano.
+- Forma sopra l'immagine: cerchio di 260 punti (foto), rettangolo 440 × 157 (banner, 330:118 come sulla scheda),
+  190 × 355 (scheda, 300:560). Fuori dalla forma un velo nero al 50%.
+- Zoom 1 = la scala più piccola per cui l'immagine girata copre la forma: max((w·|cos|+h·|sin|)/W, (w·|sin|+h·|cos|)/H)
+  (w, h la forma; W, H i pixel dell'immagine). Lo spostamento si stringe nelle coordinate dell'immagine girata: niente
+  angoli vuoti a nessun angolo (`GeometriaRitaglio`).
+- File che parte: pixel ruotati davvero (l'EXIF si applica quando si apre, `kCGImageSourceCreateThumbnailWithTransform`,
+  e si scrive orientamento 1), foto 512 × 512, banner 1500 × 536, scheda 900 × 1680, mai più grande dei pixel veri;
+  JPEG qualità 0,88 senza trasparenza, PNG con. Il server guarda solo il peso (4 MB foto, 8 MB banner e sfondo).
+- GIF, WebP e APNG animate: niente ritaglio né rotazione; il riquadro le mostra centrate e lo dice («Animated images
+  can't be cropped or rotated. It will be centered as it is.»); si carica il file com'è.
+
+## Prove e catture (solo DEBUG)
+
+- Pacchetti: PlayerCloud 247 → 259 prove (`Tests/PlayerCloudTests/MembersTests.swift`, fixture nuove `me_members.json`,
+  `jams_public.json`, `jam_get_listing.json`); PlayerCore 257 → 259 (`TasteTests`: affinità e ordine delle stanze).
+- Ritaglio senza finestre: `PROVA_RITAGLIO_TEST=<file.json>` fa un'immagine asimmetrica 400 × 200 (metà rossa, metà
+  blu, quadrato verde in alto a sinistra), la ritaglia e la ruota a 0, 90, 180, 270 e 30 gradi, rilegge i byte salvati e
+  controlla i colori ai posti giusti, più un JPEG con EXIF 6 che deve aprirsi dritto e uscire con orientamento 1.
+  18 controlli, uscita 0 se tutti passano.
+- Catture: `PROVA_BORDO=gold|shadow|dither|none`, `PROVA_ANELLO=gold|shadow|dither|line|double|none`, `PROVA_SFONDO=1`
+  (immagine dietro la scheda), `PROVA_VELO`, `PROVA_SFOCATURA`, `PROVA_MIX`, `PROVA_TINTE=F71735,FFFFFF`, `PROVA_GIRO=<gradi>`
+  (temi fermi a quell'angolo), `PROVA_NASCONDI_NOTA=1`, `PROVA_JAM=titolo`, `PROVA_STANZE=nessuna`,
+  `PROVA_SCORRI=membri` (il foglio scorre ai bonus), `PROVA_INTERA=1`, `PROVA_RITAGLIO=<file>` con
+  `PROVA_RITAGLIO_FORMA=foto|banner|scheda`, `PROVA_RITAGLIO_ANGOLO`, `PROVA_RITAGLIO_ZOOM`. Nel mondo di prova il mio
+  profilo è founder con bordo Gold e anello Shadow, @tommi.wav è membro con bordo Dither e anello Gold, e ci sono
+  quattro stanze pubbliche.
+
+## Da sapere prima di pubblicare
+
+- Prima il server (commit 7105c19 della sessione del server), poi le app: il server online di adesso rifiuta `theme.mix`
+  diverso da 50 e gli anelli `gold`/`shadow`/`dither` (tutto il salvataggio del profilo fallisce) e butta `plate`.
+- Chi è membro e aveva già un `background` salvato (dall'app di prima, quando era lo sfondo della pagina) passa da solo
+  a «Whole card»; l'app di prima scriveva sempre `card.opacity` 1, quindi il velo è il più scuro finché non lo cambia.
+
+## Non provato
+
+- Niente con le mani: gesti di rotazione e pizzico, rotella, trascinamento nel ritaglio, cursori, aperture di Buy Me a
+  Coffee. Le catture sono ferme (un fotogramma); i giri e i respiri non sono stati misurati con Instruments.
+- Niente contro il server vero (stanze pubbliche, `perks`, 403 `members_only`): solo contro le forme del contratto e il
+  mondo di prova.

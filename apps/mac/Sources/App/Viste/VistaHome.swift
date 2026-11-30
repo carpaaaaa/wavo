@@ -87,6 +87,10 @@ private struct VistaSezione: View {
                 SchedaRaccolta(figura: liste[i].copertina, sopra: liste[i].titolo, sotto: liste[i].sottotitolo,
                                suona: { Scaffale.comune.suona(playlist: liste[i].id, in: app) }) { app.vai(.playlist(liste[i].id)) }
             }
+        case .stanze(let stanze):
+            Carosello(titolo: sezione.titolo, quante: stanze.count, colonne: colonne) { i in
+                SchedaStanza(stanza: stanze[i])
+            }
         case .generi(let generi):
             VStack(alignment: .leading, spacing: 12) {
                 TitoloSezione(sezione.titolo)
@@ -209,6 +213,73 @@ struct TesseraAlbum: View {
     }
 }
 
+/// Una stanza pubblica in «Rooms for you», come sulla tavola: la copertina di quello che suona (o la tinta di chi la
+/// ospita, se non suona niente), in alto la foto di chi la ospita e quante persone ascoltano, sotto il titolo e @ospite
+/// con la riga. Un clic entra nella stanza, come un invito; si può sempre uscire.
+struct SchedaStanza: View {
+    let stanza: StanzaPubblica
+
+    @Environment(AppModel.self) private var app
+    @State private var sopra = false
+    @State private var attesa = false
+
+    var body: some View {
+        Button(action: entra) {
+            VStack(alignment: .leading, spacing: 8) {
+                copertina
+                    .aspectRatio(1, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: Tema.raggioCopertina, style: .continuous))
+                    .overlay(alignment: .topLeading) { gente.padding(8) }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Tema.raggioCopertina, style: .continuous)
+                            .fill(Color.black.opacity(sopra ? 0.08 : 0))
+                    }
+                    .opacity(attesa ? 0.7 : 1)
+                DueRighe(sopra: stanza.titolo, sotto: "@" + stanza.ospite.handle + (stanza.riga.isEmpty ? "" : " · " + stanza.riga))
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(Premuto())
+        .onHover { sopra = $0 }
+        .animation(Tema.breve, value: sopra)
+        .disabled(attesa)
+        .help(stanza.brano.map { "Playing \($0)" + (stanza.artista.map { " by \($0)" } ?? "") } ?? stanza.titolo)
+        .accessibilityLabel("\(stanza.titolo), hosted by @\(stanza.ospite.handle), \(stanza.ascoltano) listening. Join")
+    }
+
+    @ViewBuilder private var copertina: some View {
+        if let figura = stanza.copertina {
+            Copertina(url: figura, raggio: 0)
+        } else {
+            // niente copertina: la tinta di chi la ospita, piena, con un segno quieto al centro
+            Color(hex: stanza.ospite.colore)
+                .overlay { Icona("person.2", misura: 22).foregroundStyle(Tema.sopra(stanza.ospite.colore).opacity(0.55)) }
+        }
+    }
+
+    /// La foto di chi ospita e quante persone ascoltano, su una pillola scura che si legge su ogni copertina.
+    private var gente: some View {
+        HStack(spacing: 6) {
+            Avatar(url: stanza.ospite.foto, nome: stanza.ospite.nome, lato: 22, colore: Color(hex: stanza.ospite.colore))
+                .overlay { Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1.5) }
+            Text("\(stanza.ascoltano) listening").carattere(11.5, .grassetto).monospacedDigit().foregroundStyle(.white)
+                .padding(.trailing, 4)
+        }
+        .padding(2)
+        .background(Color(hex: 0x0A0A0C, alfa: 0.78), in: .capsule)
+    }
+
+    private func entra() {
+        guard !attesa else { return }
+        attesa = true
+        Task {
+            try? await app.servizi.jam.entra(codice: stanza.codice)
+            attesa = false
+            withAnimation(Tema.molla) { app.pannello = .jam }
+        }
+    }
+}
+
 /// Una scheda: copertina grande, titolo e artista. Si preme per ascoltare.
 struct SchedaBrano: View {
     let brano: Track
@@ -270,7 +341,7 @@ struct LastraAmici: View {
                 ForEach(app.amici) { amico in
                     HStack(spacing: 10) {
                         Avatar(url: amico.foto, nome: amico.nome, lato: 34, colore: Color(hex: amico.colore))
-                        DueRigheVive(nome: amico.nome, sotto: amico.brano.map { "\($0.title), \($0.artistLine)" } ?? "Paused", vivo: amico.vivo)
+                        DueRighe(sopra: amico.nome, sotto: amico.brano.map { "\($0.title), \($0.artistLine)" } ?? "Paused")
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if amico.suona { Barre(colore: aspetto.accentoTesto(schema)) }
                     }

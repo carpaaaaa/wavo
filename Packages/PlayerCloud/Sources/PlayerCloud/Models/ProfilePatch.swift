@@ -75,6 +75,8 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
     public var card: Field<ProfileCard>
     public var nameEffect: NameEffect?
     public var avatarRing: Field<AvatarRing>
+    /// Il bordo della scheda (solo membri: 403 `members_only` senza il diritto); `.clear` lo toglie, sempre permesso.
+    public var plate: Field<ProfilePlate> = .unchanged
     public var status: Field<ProfileStatus>
     public var showcase: [ShowcaseEntry]?
     public var anthem: Field<Track>
@@ -108,7 +110,7 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case bio, pronouns, location, accent, theme, card, status, showcase, anthem, anthems, links, handle, language, privacy, taste
-        case note
+        case note, plate
         case displayName = "display_name"
         case bannerColor = "banner_color"
         case nameEffect = "name_effect"
@@ -131,6 +133,7 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
         try c.encode(card, forKey: .card)
         try c.encodeIfPresent(nameEffect, forKey: .nameEffect)
         try c.encode(avatarRing, forKey: .avatarRing)
+        try c.encode(plate, forKey: .plate)
         try c.encode(status, forKey: .status)
         try c.encodeIfPresent(showcase, forKey: .showcase)
         switch anthem {

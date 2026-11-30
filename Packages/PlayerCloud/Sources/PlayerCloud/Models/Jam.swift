@@ -24,12 +24,131 @@ public struct JamSettings: Codable, Hashable, Sendable {
     }
 }
 
+/// Il titolo, la riga e se una stanza sta fra le pubbliche («Rooms for you»). Sceglierli è dei membri; toglierli si
+/// può sempre. Una stanza pubblica ha sempre un titolo.
+public struct JamListing: Codable, Hashable, Sendable {
+    public static let maxTitle = 40
+    public static let maxDescription = 80
+
+    /// Da 1 a 40 caratteri; nullo se la stanza non ha titolo.
+    public var title: String?
+    /// Da 0 a 80 caratteri; vuota se non c'è.
+    public var description: String
+    public var isPublic: Bool
+
+    public init(title: String? = nil, description: String = "", isPublic: Bool = false) {
+        self.title = title; self.description = description; self.isPublic = isPublic
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case title, description
+        case isPublic = "public"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title).flatMap { $0.isEmpty ? nil : $0 }
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        isPublic = try c.decodeIfPresent(Bool.self, forKey: .isPublic) ?? false
+    }
+
+    /// Vero se non c'è niente da dire: niente titolo, niente riga, non pubblica.
+    public var isEmpty: Bool { title == nil && description.isEmpty && !isPublic }
+}
+
 /// `POST /v1/jams`: la stanza appena aperta.
 public struct JamCreated: Codable, Hashable, Sendable {
     /// 6 caratteri senza quelli che si confondono; si accetta anche in minuscolo.
     public var code: String
     public var host: CompactUser
     public var settings: JamSettings
+    /// Titolo, riga e pubblica (un server di prima non li manda: stanza senza titolo).
+    public var listing: JamListing
+
+    enum CodingKeys: String, CodingKey { case code, host, settings }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = try c.decode(String.self, forKey: .code)
+        host = try c.decode(CompactUser.self, forKey: .host)
+        settings = try c.decodeIfPresent(JamSettings.self, forKey: .settings) ?? JamSettings()
+        listing = try JamListing(from: decoder)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(code, forKey: .code)
+        try c.encode(host, forKey: .host)
+        try c.encode(settings, forKey: .settings)
+        try listing.encode(to: encoder)
+    }
+}
+
+/// Una stanza pubblica nei consigliati (`GET /v1/jams`): chi la ospita, quante persone ci sono e cosa suona.
+public struct PublicRoom: Codable, Hashable, Sendable, Identifiable {
+    /// Cosa suona: titolo, primo artista e copertina se c'è.
+    public struct NowPlaying: Codable, Hashable, Sendable {
+        public var title: String
+        public var artist: String
+        public var artwork: String?
+
+        public init(title: String, artist: String, artwork: String? = nil) {
+            self.title = title; self.artist = artist; self.artwork = artwork
+        }
+
+        enum CodingKeys: String, CodingKey { case title, artist, artwork }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+            artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? ""
+            artwork = try c.decodeIfPresent(String.self, forKey: .artwork)
+        }
+    }
+
+    public var code: String
+    public var title: String
+    public var description: String
+    public var host: CompactUser
+    public var listeners: Int
+    public var nowPlaying: NowPlaying?
+    public var createdAt: ServerTime
+
+    public var id: String { code }
+
+    public init(code: String, title: String, description: String = "", host: CompactUser, listeners: Int, nowPlaying: NowPlaying? = nil,
+                createdAt: ServerTime) {
+        self.code = code; self.title = title; self.description = description; self.host = host
+        self.listeners = listeners; self.nowPlaying = nowPlaying; self.createdAt = createdAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case code, title, description, host, listeners
+        case nowPlaying = "now_playing"
+        case createdAt = "created_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = try c.decode(String.self, forKey: .code)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        host = try c.decode(CompactUser.self, forKey: .host)
+        listeners = try c.decodeIfPresent(Int.self, forKey: .listeners) ?? 0
+        nowPlaying = try c.decodeIfPresent(NowPlaying.self, forKey: .nowPlaying)
+        createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
+    }
+}
+
+struct PublicRoomList: Decodable, Sendable {
+    var rooms: [PublicRoom]
+
+    enum CodingKeys: String, CodingKey { case rooms }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rooms = try c.decodeIfPresent([PublicRoom].self, forKey: .rooms) ?? []
+    }
 }
 
 /// Una persona presente in una stanza.
@@ -63,6 +182,8 @@ public struct JamInfo: Codable, Hashable, Sendable {
     public var people: [JamPerson]
     public var track: Track?
     public var playing: Bool
+    /// Titolo, riga e pubblica: il WebSocket non li porta, si leggono da qui (e da `PATCH`).
+    public var listing: JamListing
 
     enum CodingKeys: String, CodingKey { case code, host, settings, people, track, playing }
 
@@ -74,6 +195,18 @@ public struct JamInfo: Codable, Hashable, Sendable {
         people = try c.decodeIfPresent([JamPerson].self, forKey: .people) ?? []
         track = try c.trackIfPresent(forKey: .track)
         playing = try c.decodeIfPresent(Bool.self, forKey: .playing) ?? false
+        listing = try JamListing(from: decoder)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(code, forKey: .code)
+        try c.encodeIfPresent(host, forKey: .host)
+        try c.encode(settings, forKey: .settings)
+        try c.encode(people, forKey: .people)
+        try c.encodeIfPresent(track, forKey: .track)
+        try c.encode(playing, forKey: .playing)
+        try listing.encode(to: encoder)
     }
 }
 

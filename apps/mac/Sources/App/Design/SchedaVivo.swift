@@ -1,14 +1,20 @@
 import PlayerModels
 import SwiftUI
 
-// Quello che rende vivo un profilo: lo stato scritto con l'emoji, la nota veloce sopra la foto e la scheda di cosa
-// sta ascoltando una persona, con il tasto per ascoltare insieme. Tutto piatto e quieto, dentro la scheda: l'inchiostro
-// segue il tema della scheda, mai l'accento dell'app.
+// Quello che rende vivo un profilo: la nota veloce sopra la foto e la scheda di cosa sta ascoltando una persona, con il
+// tasto per ascoltare insieme. Tutto piatto e quieto, dentro la scheda: l'inchiostro segue il tema della scheda, mai
+// l'accento dell'app. Lo stato scritto con l'emoji non si mostra più (scelta di carpa, 30 novembre): resta solo la nota.
 
 extension EnvironmentValues {
-    /// Vero dove la scheda è solo un'anteprima (il foglio per modificare il profilo): mostra lo stato e la nota come
-    /// sono, ma senza la scheda dell'ascolto e senza i segni per scrivere.
+    /// Vero dove la scheda è solo un'anteprima (il foglio per modificare il profilo): mostra la nota com'è, ma senza la
+    /// scheda dell'ascolto e senza i segni per scrivere.
     @Entry var anteprimaScheda = false
+}
+
+/// La scelta locale delle Impostazioni: sul proprio profilo il fumetto «Add a note» non compare quando non c'è una nota.
+/// Una nota scritta si vede sempre.
+enum NotaVuota {
+    static let chiave = "nascondiAggiungiNota"
 }
 
 extension Profilo {
@@ -66,13 +72,16 @@ struct NotaSullaFoto: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.anteprimaScheda) private var anteprima
+    @AppStorage(NotaVuota.chiave) private var nascondiVuota = false
     @State private var apertaLaNota = false
 
     var body: some View {
         let nota = profilo.vivo.notaAttiva()
         let mia = profilo.amicizia == .io && !anteprima
         Group {
-            if mia {
+            // senza nota, e con «Hide "Add a note"» acceso, sul mio profilo non c'è niente sopra la foto
+            // (nelle prove `PROVA_NASCONDI_NOTA=1` fa lo stesso senza toccare le impostazioni vere)
+            if mia, nota != nil || !(nascondiVuota || Prova.valore("PROVA_NASCONDI_NOTA") != nil) {
                 Button { apertaLaNota = true } label: {
                     FumettoNota(testo: nota?.testo ?? "Add a note", segno: nota == nil)
                 }
@@ -149,71 +158,6 @@ struct NotaRapida: View {
                 avviso = error.localizedDescription
             }
             attesa = false
-        }
-    }
-}
-
-// MARK: - Stato scritto
-
-/// Lo stato scritto sulla scheda: l'emoji e le parole in una pillola quieta sotto il nome.
-struct StatoSullaScheda: View {
-    let profilo: Profilo
-    var larghezza: CGFloat = 270
-
-    var body: some View {
-        if let stato = profilo.vivo.statoAttivo() {
-            HStack(spacing: 6) {
-                if !stato.emoji.isEmpty { Text(stato.emoji).font(.system(size: 14)) }
-                if !stato.testo.isEmpty {
-                    Text(stato.testo).carattere(12.5, .medio).foregroundStyle(Tema.inchiostro)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(Tema.inchiostro.opacity(0.08), in: .capsule)
-            .frame(maxWidth: larghezza)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Status: \(stato.testo)")
-        }
-    }
-}
-
-/// Il nome con, accanto, l'emoji dello stato scritto (se c'è e non è scaduto).
-struct NomeVivo: View {
-    let nome: String
-    let vivo: Vivo
-    var misura: CGFloat = 13
-
-    var body: some View {
-        let stato = vivo.statoAttivo()
-        HStack(spacing: 5) {
-            Text(nome).carattere(misura, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
-            if let emoji = stato?.emoji, !emoji.isEmpty {
-                Text(emoji).font(.system(size: misura)).accessibilityLabel(stato?.testo ?? "Status")
-            }
-        }
-    }
-}
-
-/// Due righe di un elenco: il nome con l'emoji dello stato e, sotto, quello che si passa (di solito @nome o il brano).
-/// Con `statoSotto` la seconda riga è lo stato scritto, se c'è, e l'emoji non si ripete accanto al nome.
-struct DueRigheVive: View {
-    let nome: String
-    let sotto: String
-    let vivo: Vivo
-    var misura: CGFloat = 13
-    var statoSotto = false
-
-    var body: some View {
-        let scritto = statoSotto ? vivo.statoAttivo().map { ($0.emoji + " " + $0.testo).trimmingCharacters(in: .whitespaces) } : nil
-        VStack(alignment: .leading, spacing: 1) {
-            if scritto == nil {
-                NomeVivo(nome: nome, vivo: vivo, misura: misura)
-            } else {
-                Text(nome).carattere(misura, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
-            }
-            Text(scritto ?? sotto).carattere(misura - 1, .medio).foregroundStyle(Tema.inchiostro2).lineLimit(1)
         }
     }
 }

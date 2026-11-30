@@ -3,9 +3,48 @@ import Foundation
 // Ascoltare insieme: la parte HTTP. Lo stato vivo passa dal WebSocket (JamClient).
 
 extension APIClient {
-    private struct CreateJamBody: Encodable, Sendable {
-        var guests_can_add: Bool?
-        var guests_can_control: Bool?
+    /// Il corpo di `POST /v1/jams`: solo i campi messi partono (un server di prima non conosce titolo, riga e pubblica).
+    struct CreateJamBody: Encodable, Sendable {
+        var guestsCanAdd: Bool?
+        var guestsCanControl: Bool?
+        var listing: JamListing?
+
+        enum CodingKeys: String, CodingKey {
+            case title, description
+            case guestsCanAdd = "guests_can_add"
+            case guestsCanControl = "guests_can_control"
+            case isPublic = "public"
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(guestsCanAdd, forKey: .guestsCanAdd)
+            try c.encodeIfPresent(guestsCanControl, forKey: .guestsCanControl)
+            // una stanza senza niente da dire si apre come prima: nessun campo dei membri
+            guard let listing, !listing.isEmpty else { return }
+            try c.encodeIfPresent(listing.title, forKey: .title)
+            if !listing.description.isEmpty { try c.encode(listing.description, forKey: .description) }
+            if listing.isPublic { try c.encode(true, forKey: .isPublic) }
+        }
+    }
+
+    /// Il corpo di `PATCH /v1/jams/:code`: titolo (nullo lo toglie), riga (vuota la toglie) e pubblica, solo quelli messi.
+    struct JamPatchBody: Encodable, Sendable {
+        var title: Field<String> = .unchanged
+        var description: String?
+        var isPublic: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case title, description
+            case isPublic = "public"
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(title, forKey: .title)
+            try c.encodeIfPresent(description, forKey: .description)
+            try c.encodeIfPresent(isPublic, forKey: .isPublic)
+        }
     }
 
     private struct InviteBody: Encodable, Sendable {
@@ -13,9 +52,23 @@ extension APIClient {
     }
 
     /// `POST /v1/jams`: apre una stanza. Se ne ospiti già una il server risponde `already_hosting` col suo codice:
-    /// lo si legge con `APIError.hostedJamCode`.
-    public func createJam(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil) async throws -> JamCreated {
-        try await json("POST", ["jams"], body: CreateJamBody(guests_can_add: guestsCanAdd, guests_can_control: guestsCanControl))
+    /// lo si legge con `APIError.hostedJamCode`. `listing` (titolo, riga, pubblica) è dei membri: senza il diritto il
+    /// server risponde 403 `members_only` (`APIError.isMembersOnly`); una stanza pubblica vuole un titolo.
+    public func createJam(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil, listing: JamListing? = nil) async throws -> JamCreated {
+        try await json("POST", ["jams"], body: CreateJamBody(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl, listing: listing))
+    }
+
+    /// `PATCH /v1/jams/:code`: cambia titolo, riga e pubblica (solo chi ospita: 403 `not_host` agli altri). Risponde come
+    /// `GET`. Toglierli si può sempre, sceglierli è dei membri.
+    public func updateJam(code: String, listing: JamListing) async throws -> JamInfo {
+        let titolo = listing.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let body = JamPatchBody(title: titolo.isEmpty ? .clear : .set(titolo), description: listing.description, isPublic: listing.isPublic)
+        return try await json("PATCH", ["jams", Self.jamCode(code)], body: body)
+    }
+
+    /// `GET /v1/jams`: le stanze pubbliche aperte da altri (al massimo 20), le più piene prima.
+    public func publicRooms() async throws -> [PublicRoom] {
+        try await json("GET", ["jams"], as: PublicRoomList.self).rooms
     }
 
     /// `GET /v1/jams/:code`: chi ospita, chi c'è e cosa suona.
@@ -51,6 +104,10 @@ extension APIClient {
 }
 
 extension APIError {
+    /// Vero per il 403 `members_only`: una scelta riservata ai membri (bordo, anello dei temi, immagine dietro la scheda,
+    /// stanza col titolo) fatta da chi non ha il diritto.
+    public var isMembersOnly: Bool { code == "members_only" }
+
     /// Il codice della stanza che si sta già ospitando, quando `createJam` risponde `already_hosting`.
     public var hostedJamCode: String? {
         guard code == "already_hosting" else { return nil }

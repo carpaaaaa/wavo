@@ -284,6 +284,27 @@ private struct FakeCatalog: CatalogProvider {
         let top = Taste.topGenres([(1, [pop]), (1, [rock]), (1.5, [pop]), (0.2, [])], limit: 2)
         #expect(top == [pop, rock])
     }
+
+    @Test func affinityReadsTheFirstArtistWithoutCaseOrAccents() {
+        let taste = Taste.topArtists(plays: [], hearts: [track("Beyoncé"), track("Beyoncé")], followed: [Artist(id: "dz:1", name: "M83")])
+        #expect(Taste.affinity(artist: "M83", taste: taste) == 3)
+        #expect(Taste.affinity(artist: "beyonce & JAY-Z", taste: taste) == 4)
+        #expect(Taste.affinity(artist: "Someone else", taste: taste) == 0)
+        #expect(Taste.affinity(artist: "", taste: taste) == 0)
+    }
+
+    @Test func roomsPlayingArtistsYouListenToComeFirst() {
+        struct Room { let code: String; let artist: String? }
+        // nell'ordine del server: le più piene prima
+        let rooms = [Room(code: "full", artist: "Nobody I know"), Room(code: "silent", artist: nil),
+                     Room(code: "m83", artist: "M83"), Room(code: "daft", artist: "Daft Punk feat. Pharrell"), Room(code: "m83-2", artist: "m83")]
+        let taste = Taste.topArtists(plays: [], hearts: [track("Daft Punk")], followed: [Artist(id: "dz:1", name: "M83")])
+        let ranked = Taste.rankedByTaste(rooms, artist: \.artist, taste: taste).map(\.code)
+        // M83 pesa 3, Daft Punk 2; a pari peso resta l'ordine del server; chi non c'entra dopo, sempre nel suo ordine
+        #expect(ranked == ["m83", "m83-2", "daft", "full", "silent"])
+        // senza gusti resta l'ordine di partenza
+        #expect(Taste.rankedByTaste(rooms, artist: \.artist, taste: []).map(\.code) == rooms.map(\.code))
+    }
 }
 
 // MARK: - Deezer: generi e radio

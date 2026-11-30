@@ -14,6 +14,10 @@ final class ServerSociale: ServizioSociale {
 
     /// L'ultimo profilo privato letto: chi sono, la riservatezza com'è sul server, i legami com'erano.
     private var io: PrivateUser?
+    /// I miei bonus come li ha detti il server l'ultima volta (nullo per un server di prima).
+    private var perks: Perks?
+    /// Vero se ho i bonus dei membri: il server, se no i miei badge.
+    private var sonoMembro: Bool { perks?.member ?? io?.profile.hasMemberPerks ?? false }
     /// L'ultimo quadro di amici e richieste: dice a ogni persona che amicizia c'è.
     private var quadro: FriendsOverview?
 
@@ -148,6 +152,9 @@ final class ServerSociale: ServizioSociale {
         async let liste = try? Pagination.collect(maxItems: 30) { try await client.userPlaylists(handle: handle, cursor: $0) }
         var profilo = base(me.user.profile)
         profilo.amicizia = .io
+        // il mio diritto ai bonus lo dice il server (`perks.member`); un server di prima, i miei badge
+        profilo.membro = me.isMember
+        perks = me.perks
         profilo.amici = me.counts.friends
         // con «Show profile views» spento il numero sparisce anche dal mio profilo (il server me lo manda comunque)
         profilo.visite = me.user.privacy.showViews ? me.user.views : nil
@@ -213,14 +220,21 @@ final class ServerSociale: ServizioSociale {
         profilo.badgeOttenuti = posseduti
         profilo.accento = Converti.colore(u.accent)
         profilo.sfondo = Converti.media(u.background, client)
-        profilo.schedaOpacita = u.card?.opacity ?? 1
+        // un velo mai scelto (il server di prima ne metteva uno pieno) parte da 0,7: l'immagine si vede
+        profilo.schedaOpacita = u.card?.opacity ?? SfondoIntero.veloDiBase
         profilo.schedaSfocatura = u.card?.blur ?? 0
+        profilo.mix = u.theme?.effectiveMix ?? ProfileTheme.defaultMix
+        profilo.bordo = u.plate.flatMap { TemaMembro(rawValue: $0.style.rawValue) }
+        // il diritto degli altri si legge dai badge (il mio lo rimette `mio()` con quello che dice il server)
+        profilo.membro = u.hasMemberPerks
         profilo.effettoNome = Converti.effetto(u.nameEffect)
         profilo.carattereNome = u.theme?.font.flatMap(Profilo.CarattereNome.init(rawValue:)) ?? .jakarta
-        // l'anello con l'alone di prima diventa una linea semplice; senza linea (stile none) può restare la decorazione
+        // l'anello con l'alone di prima diventa una linea semplice; senza linea (stile none) può restare la decorazione;
+        // gli stili dei membri sono temi (con la linea sotto, se il diritto non c'è più)
         if let anello = u.avatarRing, anello.style != .none || anello.decoration != nil {
             profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double,
-                                            linea: anello.style != .none, decorazione: anello.decoration?.rawValue)
+                                            linea: anello.style != .none, decorazione: anello.decoration?.rawValue,
+                                            tema: TemaMembro(rawValue: anello.style.rawValue))
         }
         profilo.inni = Array(u.anthems.prefix(3))
         profilo.luogo = u.location
@@ -259,15 +273,24 @@ final class ServerSociale: ServizioSociale {
         patch.location = String(modifica.luogo.prefix(40))
         if modifica.handle != io.handle { patch.handle = modifica.handle }
         patch.accent = .set(Converti.hex(modifica.accento))
+        // `mix` a 50 non parte (lo fa ProfileTheme): un server che non lo conosce accetta il tema come prima
         patch.theme = modifica.sfumatura.isEmpty ? .clear
             : .set(ProfileTheme(colors: modifica.sfumatura.prefix(3).map(Converti.hex), angle: min(360, max(0, Int(modifica.verso.rounded()))),
-                                font: modifica.carattereNome == .jakarta ? nil : modifica.carattereNome.rawValue))
-        patch.card = .set(ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded()))))
+                                font: modifica.carattereNome == .jakarta ? nil : modifica.carattereNome.rawValue, mix: modifica.mix))
+        // velo e sfocatura dell'immagine dietro la scheda: solo se cambiano
+        let scheda = ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded())))
+        if scheda != io.card { patch.card = .set(scheda) }
         patch.nameEffect = Converti.effetto(modifica.effettoNome)
+        // un tema dei membri senza più il diritto torna una linea semplice: il server rifiuterebbe tutto il salvataggio
+        let membro = sonoMembro
         patch.avatarRing = modifica.anello.map {
-            .set(AvatarRing(color: Converti.hex($0.colore), style: !$0.linea ? .none : $0.doppio ? .double : .solid,
-                            decoration: $0.decorazione.map(AvatarDecoration.init(rawValue:))))
+            let stile: RingStyle = if let tema = $0.tema, membro { RingStyle(rawValue: tema.rawValue) }
+                else if !$0.linea { .none } else if $0.doppio { .double } else { .solid }
+            return .set(AvatarRing(color: Converti.hex($0.colore), style: stile, decoration: $0.decorazione.map(AvatarDecoration.init(rawValue:))))
         } ?? .clear
+        // il bordo: solo se cambia (toglierlo si può sempre, sceglierlo è dei membri)
+        let bordo = modifica.bordo.map { ProfilePlate(style: PlateStyle(rawValue: $0.rawValue)) }
+        if bordo != io.plate { patch.plate = bordo.map { .set($0) } ?? .clear }
         // le canzoni vanno tutte insieme: l'elenco sostituisce quello di prima, vuoto le toglie
         patch.anthems = Array(modifica.inni.prefix(3))
         patch.showcase = modifica.vetrina.prefix(6).map(Converti.vetrina)

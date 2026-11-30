@@ -14,6 +14,8 @@ enum Avvio {
         #if DEBUG
         // prova dell'importazione senza finestre: legge il file, confronta col catalogo, scrive il resoconto
         if let file = ProcessInfo.processInfo.environment["PROVA_IMPORTA_FILE"] { Importazione.provaSenzaFinestre(file: file) }
+        // prova del ritaglio senza finestre: ritaglia e ruota un'immagine asimmetrica e rilegge i byte salvati
+        if let resoconto = ProcessInfo.processInfo.environment["PROVA_RITAGLIO_TEST"] { ProvaRitaglio.esegui(resoconto) }
         #endif
         if let percorso = ProcessInfo.processInfo.environment["SCATTO"] {
             Scatto.esegui(percorso: percorso)
