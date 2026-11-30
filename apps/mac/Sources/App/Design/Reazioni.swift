@@ -8,11 +8,13 @@ import SwiftUI
 struct SegnoReazione: View {
     let reazione: Reazione
     var misura: CGFloat = 12.5
+    @Environment(Aspetto.self) private var aspetto
+    @Environment(\.colorScheme) private var schema
 
     var body: some View {
         Image(systemName: reazione.simbolo)
             .font(.system(size: misura, weight: .semibold))
-            .foregroundStyle(reazione.colore)
+            .foregroundStyle(reazione.colore(accento: aspetto.accentoTesto(schema)))
             .accessibilityHidden(true)
     }
 }

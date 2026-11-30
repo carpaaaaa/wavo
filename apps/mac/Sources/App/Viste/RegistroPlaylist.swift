@@ -64,7 +64,7 @@ struct RegistroPlaylist: View {
             Button {
                 if let handle = voce.persona?.handle { app.vai(.persona(handle)) }
             } label: {
-                Avatar(url: voce.persona?.foto, nome: voce.persona?.nome ?? "?", lato: 34, colore: Color(hex: voce.persona?.colore ?? Tema.accentoBase))
+                Avatar(url: voce.persona?.foto, nome: voce.persona?.nome ?? "?", lato: 34, colore: Color(hex: voce.persona?.colore ?? app.aspetto.accentoHex))
             }
             .buttonStyle(.plain)
             .disabled(voce.persona == nil)

@@ -180,7 +180,7 @@ struct VistaAnnoInMusica: View {
     // MARK: Scheda
 
     private func anteprima(_ dati: SchedaAnno.Dati) -> some View {
-        SchedaAnno(dati: dati, stile: stile)
+        SchedaAnno(dati: dati, stile: stile, accento: app.aspetto.accentoHex)
             .frame(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
             .scaleEffect(scala, anchor: .topLeading)
             .frame(width: SchedaAnno.larghezza * scala, height: SchedaAnno.altezza * scala, alignment: .topLeading)
@@ -206,13 +206,13 @@ struct VistaAnnoInMusica: View {
         riassunto = AnnoTesti.riassunto(app, periodo: periodo, cifre: cifre)
         // per le prove: scrive subito l'immagine che si salverebbe, senza finestre e senza toccare gli appunti
         if let percorso = Prova.valore("SCATTO_ANNO_PNG"), let riassunto, !riassunto.isEmpty,
-           let png = EsportaScheda.png(AnnoTesti.dati(riassunto), stile: stile) {
+           let png = EsportaScheda.png(AnnoTesti.dati(riassunto), stile: stile, accento: app.aspetto.accentoHex) {
             try? png.write(to: URL(fileURLWithPath: percorso))
         }
     }
 
     private func salva(_ dati: SchedaAnno.Dati) {
-        guard let png = EsportaScheda.png(dati, stile: stile) else { avviso = "The image couldn't be made. Try again."; return }
+        guard let png = EsportaScheda.png(dati, stile: stile, accento: app.aspetto.accentoHex) else { avviso = "The image couldn't be made. Try again."; return }
         avviso = nil
         let pannello = NSSavePanel()
         pannello.allowedContentTypes = [.png]
@@ -225,7 +225,7 @@ struct VistaAnnoInMusica: View {
     }
 
     private func copia(_ dati: SchedaAnno.Dati) {
-        guard let png = EsportaScheda.png(dati, stile: stile), let immagine = NSImage(data: png) else {
+        guard let png = EsportaScheda.png(dati, stile: stile, accento: app.aspetto.accentoHex), let immagine = NSImage(data: png) else {
             avviso = "The image couldn't be made. Try again."
             return
         }

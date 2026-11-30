@@ -71,6 +71,15 @@ final class Server {
     @ObservationIgnored private var giroRitorno: Task<Void, Never>?
     @ObservationIgnored private var ultimoControllo = Date.distantPast
     @ObservationIgnored private var entrata: AsyncStream<Ascolto>.Continuation!
+    /// Quando si è riletto il diritto ai bonus l'ultima volta: tornando all'app al massimo ogni 30 secondi.
+    @ObservationIgnored private var ultimoDiritto = Date.distantPast
+    /// La lettura del diritto in corso: chi la chiede mentre gira la aspetta, invece di farne un'altra.
+    @ObservationIgnored private var letturaDiritto: Task<Bool?, Never>?
+    /// Dopo «Become a member»: fino a quando si aspetta che il diritto arrivi (10 minuti).
+    @ObservationIgnored private var attesaMembroFino: Date?
+    /// Il giro dell'attesa, ogni 10 secondi, che c'è solo con l'app davanti.
+    @ObservationIgnored private var giroAttesa: Task<Void, Never>?
+    @ObservationIgnored private var osservatoriAttesa: [NSObjectProtocol] = []
 
     private init() {
         account = ServerAccount(server: self)
@@ -235,6 +244,7 @@ final class Server {
         giroAmici = nil
         giroRitorno?.cancel()
         giroRitorno = nil
+        fineAttesaMembro()
         if let _reporter { Task { await _reporter.reset() } }
         if let app {
             app.profilo = nil
@@ -259,7 +269,8 @@ final class Server {
     /// È la voce che costa di più al server quando le persone sono tante, quindi: il primo subito dopo l'accesso, poi
     /// ogni `pulse_seconds` (li decide il server, di base due minuti), e solo con l'app davanti e qualcuno al Mac.
     /// In sottofondo, o dopo 10 minuti senza toccare tastiera e mouse (schermo bloccato o spento compresi), non si
-    /// chiede niente. Tornando all'app si controlla subito, ma non più di una volta al minuto.
+    /// chiede niente. Tornando all'app si controlla subito, ma non più di una volta al minuto; e si rilegge il diritto ai
+    /// bonus (`rileggiDiritto`), non più di una volta ogni 30 secondi.
     private func avviaGiroAmici() {
         giroAmici?.cancel()
         giroRitorno?.cancel()
@@ -277,6 +288,9 @@ final class Server {
         giroRitorno = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 guard let self, self.account.account != nil else { return }
+                // chi si è appena abbonato nel browser trova i bonus aperti al ritorno; la lettura va per conto suo,
+                // accanto al controllo periodico
+                if Date().timeIntervalSince(self.ultimoDiritto) >= 30 { Task { await self.rileggiDiritto() } }
                 if Date().timeIntervalSince(self.ultimoControllo) >= 60 { await self.controlloPeriodico() }
             }
         }
@@ -302,15 +316,96 @@ final class Server {
         return Double(pulse.pulseSeconds)
     }
 
-    /// Cerca fra le notifiche l'ultimo invito a una jam non ancora visto.
+    /// Cerca fra le notifiche l'ultimo invito a una jam non ancora visto. Il badge `member` appena arrivato (la membership
+    /// presa su Buy Me a Coffee) fa rileggere subito il diritto ai bonus.
     func leggiInviti(_ pagina: NotificationsPage) {
         for notifica in pagina.items where !notifica.read && !notificheViste.contains(notifica.id) {
             notificheViste.insert(notifica.id)
+            if case .badge(let badge, _, _, _) = notifica.payload, badge == .member, app?.profilo?.membro != true {
+                Task { await rileggiDiritto() }
+            }
             guard case .jamInvite(let codice) = notifica.payload, let da = notifica.from else { continue }
             if invitoJam == nil || invitoJam!.quando < notifica.createdAt.date {
                 invitoJam = InvitoJam(codice: codice, da: Converti.persona(da, .amico, client), quando: notifica.createdAt.date)
             }
         }
+    }
+
+    // MARK: Bonus dei membri
+
+    /// Rilegge il mio diritto ai bonus con una richiesta sola (`GET /v1/me`). Se è diverso da quello del profilo che l'app
+    /// mostra, rilegge il profilo intero e lo mette al suo posto: la pagina del profilo e il foglio aperto si aggiornano da
+    /// soli. Restituisce il diritto letto; nullo se la lettura non è riuscita, e allora non cambia niente. Due richieste
+    /// che arrivano insieme (ritorno all'app, attesa, notifica) diventano una.
+    @discardableResult
+    func rileggiDiritto() async -> Bool? {
+        if let letturaDiritto { return await letturaDiritto.value }
+        guard inUso, let app, let chi = account.account?.id else { return nil }
+        ultimoDiritto = Date()
+        let lettura = Task<Bool?, Never> { [weak self] in
+            guard let self, let membro = await self.sociale.diritto() else { return nil }
+            // nel frattempo si è usciti, o è entrato un altro account: quello che è tornato non vale più
+            guard self.account.account?.id == chi else { return nil }
+            if membro != app.profilo?.membro {
+                // il profilo intero non è arrivato: per l'app non è cambiato niente, e l'attesa continua (si riprova)
+                guard let nuovo = try? await self.sociale.profilo(handle: nil), self.account.account?.id == chi else { return nil }
+                app.profilo = nuovo
+            }
+            if membro { self.fineAttesaMembro() }
+            return membro
+        }
+        letturaDiritto = lettura
+        let membro = await lettura.value
+        letturaDiritto = nil
+        return membro
+    }
+
+    /// Dopo «Become a member» (`AppModel.apriPaginaMembri`): per 10 minuti, finché il diritto non arriva, lo si rilegge
+    /// ogni 10 secondi, ma solo con l'app davanti. In sottofondo (si sta pagando nel browser) nessun timer: il giro si
+    /// ferma e riparte al ritorno all'app, con una lettura subito, senza il limite dei 30 secondi.
+    func aspettaMembro() {
+        guard inUso, !Self.fuoriSchermo, account.account != nil else { return }
+        attesaMembroFino = Date().addingTimeInterval(600)
+        if osservatoriAttesa.isEmpty {
+            let centro = NotificationCenter.default
+            osservatoriAttesa = [
+                centro.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.giroAttesaMembro(subito: true) }
+                },
+                centro.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.giroAttesa?.cancel()
+                        self?.giroAttesa = nil
+                    }
+                },
+            ]
+        }
+        if NSApp.isActive { giroAttesaMembro(subito: false) }
+    }
+
+    /// Il giro dell'attesa con l'app davanti: una lettura subito se `subito` (il ritorno dal browser), poi ogni 10 secondi.
+    private func giroAttesaMembro(subito: Bool) {
+        giroAttesa?.cancel()
+        guard let fino = attesaMembroFino, Date() < fino, account.account != nil else { fineAttesaMembro(); return }
+        giroAttesa = Task { [weak self] in
+            var attesa = !subito
+            while !Task.isCancelled {
+                if attesa { try? await Task.sleep(for: .seconds(10)) }
+                attesa = true
+                guard !Task.isCancelled, let self else { return }
+                guard let fino = self.attesaMembroFino, Date() < fino, self.account.account != nil else { self.fineAttesaMembro(); return }
+                if await self.rileggiDiritto() == true { return }
+            }
+        }
+    }
+
+    /// Fine dell'attesa: il diritto è arrivato, i 10 minuti sono passati o si è usciti.
+    private func fineAttesaMembro() {
+        attesaMembroFino = nil
+        giroAttesa?.cancel()
+        giroAttesa = nil
+        osservatoriAttesa.forEach(NotificationCenter.default.removeObserver)
+        osservatoriAttesa = []
     }
 
     // MARK: Ascolto

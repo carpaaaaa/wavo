@@ -33,6 +33,8 @@ struct PlayerApp: App {
     var body: some Scene {
         WindowGroup {
             Finestra()
+                // l'accento scelto anche per i controlli di sistema, fogli compresi
+                .tintaAccento()
                 .environment(app)
                 .environment(app.aspetto)
                 .preferredColorScheme(app.aspetto.schema)
@@ -74,7 +76,7 @@ struct PlayerApp: App {
 /// `foglio:badge:<handle>`, `foglio:seguaci`, `foglio:seguiti`,
 /// `foglio:playlist:<id>`; `genere:<id>:<nome>` la pagina di un genere. Per la Home: `PROVA_NUOVO=1` è chi comincia adesso
 /// (niente cronologia), `SCATTO_PAUSA=<secondi>` aspetta più a lungo la rete, e una misura alta (`SCATTO_MISURA=1280x2700`)
-/// la mostra tutta in un colpo solo.
+/// la mostra tutta in un colpo solo. `PROVA_ACCENTO=RRGGBB` disegna con un altro accento, senza salvarlo nelle preferenze.
 @MainActor
 enum Scatto {
     static func esegui(percorso: String) {
@@ -126,6 +128,7 @@ enum Scatto {
                 Finestra()
             }
         }
+        .tintaAccento()
         .environment(modello)
         .environment(modello.aspetto)
         .environment(\.colorScheme, scuro ? .dark : .light))
@@ -142,6 +145,17 @@ enum Scatto {
             // gli account, fa ogni passo e scrive accanto all'immagine un .json con quello che è tornato.
             // Senza, il mondo di prova di sempre.
             if Server.scelto { await ProvaServer.esegui(modello, percorso: percorso, vista: parti[0]) } else { await Dimostrazione.carica(in: modello) }
+            #if DEBUG
+            // `PROVA_DIVENTA_MEMBRO=<secondi>`: dopo quei secondi il mio profilo di prova diventa membro e torna nell'app,
+            // come fa `Server.rileggiDiritto` col server vero (con `PROVA_SENZA_BADGE=1` si parte da non membro)
+            if let dopo = Double(ambiente["PROVA_DIVENTA_MEMBRO"] ?? "") {
+                Task {
+                    try? await Task.sleep(for: .seconds(dopo))
+                    await MondoProva.comune.diventaMembro()
+                    modello.profilo = try? await modello.servizi.sociale.profilo(handle: nil)
+                }
+            }
+            #endif
             // `SCATTO_BRANO` sceglie quale brano delle classifiche far partire (di serie il primo)
             let posto = Int(ambiente["SCATTO_BRANO"] ?? "") ?? 0
             let partenza = Date()

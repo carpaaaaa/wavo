@@ -39,7 +39,7 @@ struct SezioneAnnoCondiviso: View {
     }
 
     private func miniatura(_ scheda: Recap) -> some View {
-        SchedaAnno(dati: RiepilogoCondiviso.dati(scheda), stile: schema == .dark ? .scuro : .chiaro)
+        SchedaAnno(dati: RiepilogoCondiviso.dati(scheda), stile: schema == .dark ? .scuro : .chiaro, accento: app.aspetto.accentoHex)
             .frame(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
             .scaleEffect(scala, anchor: .topLeading)
             .frame(width: SchedaAnno.larghezza * scala, height: SchedaAnno.altezza * scala, alignment: .topLeading)
@@ -96,7 +96,7 @@ struct SchedaAnnoAperta: View {
                 PulsanteIcona(nome: "xmark", etichetta: "Close", misura: 13, lato: 30) { chiudi() }
                     .keyboardShortcut(.cancelAction)
             }
-            SchedaAnno(dati: RiepilogoCondiviso.dati(scheda), stile: schema == .dark ? .scuro : .chiaro)
+            SchedaAnno(dati: RiepilogoCondiviso.dati(scheda), stile: schema == .dark ? .scuro : .chiaro, accento: app.aspetto.accentoHex)
                 .frame(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
                 .scaleEffect(scala, anchor: .topLeading)
                 .frame(width: SchedaAnno.larghezza * scala, height: SchedaAnno.altezza * scala, alignment: .topLeading)

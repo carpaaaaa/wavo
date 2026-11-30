@@ -56,7 +56,7 @@ struct PannelloJam: View {
                 }
             } else {
                 PillolaLarga(titolo: "Start a jam", attesa: attesa) { fai { try await app.servizi.jam.apri() } }
-                Button { NSWorkspace.shared.open(TestiMembri.pagina) } label: {
+                Button { app.apriPaginaMembri() } label: {
                     HStack(spacing: 8) {
                         Text("Name your room and show it in Rooms for you").carattere(12).foregroundStyle(Tema.inchiostro2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -217,7 +217,7 @@ struct PannelloJam: View {
                     }
                 }
             }
-            Button { NSWorkspace.shared.open(TestiMembri.pagina) } label: {
+            Button { app.apriPaginaMembri() } label: {
                 HStack(spacing: 8) {
                     Text("A new title or listing is for members").carattere(12).foregroundStyle(Tema.inchiostro2)
                         .fixedSize(horizontal: false, vertical: true)

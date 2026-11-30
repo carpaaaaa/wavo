@@ -403,7 +403,7 @@ struct RigaNovita: View {
             Button {
                 if let handle = novita.persona?.handle { app.vai(.persona(handle)) }
             } label: {
-                Avatar(url: novita.persona?.foto, nome: novita.persona?.nome ?? "?", lato: 32, colore: Color(hex: novita.persona?.colore ?? Tema.accentoBase))
+                Avatar(url: novita.persona?.foto, nome: novita.persona?.nome ?? "?", lato: 32, colore: Color(hex: novita.persona?.colore ?? app.aspetto.accentoHex))
             }
             .buttonStyle(.plain)
             .disabled(novita.persona == nil)
