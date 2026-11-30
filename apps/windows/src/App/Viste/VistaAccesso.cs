@@ -59,7 +59,18 @@ public sealed class VistaAccesso : UserControl
         if (handle.Length > 0) ControllaHandle();
         if (aspettaCodice) Conta();
         DetachedFromVisualTree += (_, _) => orologio?.Stop();
-        if (server is not null) this.Osserva(server, Disegna, nameof(Server.AvvisoAccesso));
+        if (server is not null) this.Osserva(server, Disegna, nameof(Server.AvvisoAccesso), nameof(Server.Stato));
+    }
+
+    /// <summary>Il server non risponde: lo si dice sopra il modulo, con «Try again».</summary>
+    Control RigaServer()
+    {
+        var titolo = Testo("Can't reach the server", 13, Peso.Semi, "Inchiostro2");
+        var riprova = PulsanteParole("Try again", () => Lavori.Avvia(server!.Controlla), "AccentoTesto");
+        titolo.HorizontalAlignment = riprova.HorizontalAlignment = HorizontalAlignment.Center;
+        var riga = Pila(6, titolo, riprova);
+        riga.Margin = new Thickness(0, 0, 0, 22);
+        return riga;
     }
 
     /// <summary>Una nuova azione: via l'errore di prima e l'avviso del server.</summary>
@@ -88,6 +99,10 @@ public sealed class VistaAccesso : UserControl
     {
         colonna.Children.Clear();
         colonna.Children.Add(Nome());
+        if (server?.Stato == Server.StatoServer.Irraggiungibile) colonna.Children.Add(RigaServer());
+        // all'avvio, mentre si chiede al server se c'è e se la sessione salvata vale: solo il nome, niente modulo che
+        // poi sparisce (come sul Mac)
+        if (server?.Stato == Server.StatoServer.Controllo) return;
         if (aspettaCodice) { colonna.Children.Add(PassoCodice()); return; }
         var schede = new SegmentiPiano<Modo>([(Modo.Entra, "Sign in"), (Modo.Crea, "Create account")], modo, m => { modo = m; PulisciAvvisi(); Disegna(); })
         { Margin = new Thickness(0, 0, 0, 20) };

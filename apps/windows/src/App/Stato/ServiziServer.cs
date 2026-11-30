@@ -383,7 +383,12 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         var dove = nome.ToLowerInvariant();
         server.DiscordInCorso = tentativo;
         server.AvvisoAccesso = null;
-        server.ApriNelBrowser(tentativo.Url);
+        try { ApriBrowser(tentativo.Url, nome); }
+        catch (Avviso)
+        {
+            Dimentica(tentativo);
+            throw;
+        }
         DiarioAccesso.Scrivi(dove, "browser opened, waiting");
         LoopbackReceiver.Outcome esito;
         try
@@ -418,6 +423,23 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
             return;
         }
         await server.EntraColBiglietto(biglietto, tentativo.Verifier, nome);
+    }
+
+    /// <summary>
+    /// Apre il browser predefinito. Se Windows non ci riesce (nessun browser predefinito, un indirizzo rifiutato) lo dice
+    /// con un <see cref="Avviso"/> e una riga nel diario: prima si restava cinque minuti ad aspettare senza un perché.
+    /// </summary>
+    void ApriBrowser(Uri url, string nome)
+    {
+        try
+        {
+            server.ApriNelBrowser(url);
+        }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi(nome.ToLowerInvariant(), $"browser did not open: {DiarioAccesso.Descrivi(errore)}");
+            throw new Avviso($"Can't open your browser for {nome}. Check that Windows has a default browser and try again.");
+        }
     }
 
     /// <summary>Toglie il tentativo in corso, solo se è ancora questo: uno partito dopo resta.</summary>
@@ -462,7 +484,7 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
             DiarioAccesso.Scrivi(dove, $"link: start failed: {DiarioAccesso.Descrivi(errore)}");
             throw new Avviso(Testi.Errore(errore));
         }
-        server.ApriNelBrowser(tentativo.Url);
+        ApriBrowser(tentativo.Url, nome);
         DiarioAccesso.Scrivi(dove, $"link: browser opened, waiting on 127.0.0.1:{porta}");
         LoopbackReceiver.Outcome esito;
         try
@@ -558,7 +580,12 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     {
         var tentativo = await AlServer.Fai(() => Client.StartDiscordLinkAsync());
         server.DiscordInCorso = tentativo;
-        server.ApriNelBrowser(tentativo.Url);
+        try { ApriBrowser(tentativo.Url, "Discord"); }
+        catch (Avviso)
+        {
+            Dimentica(tentativo);
+            throw;
+        }
     }
 
     public Task Esci() => server.Esci();

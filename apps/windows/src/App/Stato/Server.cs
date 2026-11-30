@@ -72,7 +72,8 @@ public sealed class Server : Osservabile
     InvitoJam? invitoJam;
     readonly HashSet<string> notificheViste = [];
 
-    public StatoServer Stato { get => stato; private set => Imposta(ref stato, value); }
+    /// <summary>Lo cambia il controllo dell'avvio (<see cref="Controlla"/>); le prove lo mettono a mano, senza chiedere al server vero.</summary>
+    public StatoServer Stato { get => stato; internal set => Imposta(ref stato, value); }
     /// <summary>Vero finché l'app usa i servizi del server; falso dopo «Use demo data».</summary>
     public bool InUso { get => inUso; private set => Imposta(ref inUso, value); }
     /// <summary>Una riga per la pagina d'accesso: un ritorno da Discord andato male, una sessione scaduta.</summary>
@@ -88,12 +89,13 @@ public sealed class Server : Osservabile
     /// <summary>
     /// Apre un indirizzo nel browser di sistema: solo https, o il server scelto (che in prova può essere http). Un
     /// indirizzo che arriva dal server non diventa mai un file o un programma da aprire. Le prove lo sostituiscono.
+    /// Se non si apre lancia un'eccezione: chi aspetta il ritorno dal browser lo dice subito, invece di aspettare cinque
+    /// minuti una pagina che non c'è.
     /// </summary>
     public Action<Uri> ApriNelBrowser { get; set; } = url =>
     {
-        if (!SiApreNelBrowser(url)) return;
-        try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception) { }
+        if (!SiApreNelBrowser(url)) throw new InvalidOperationException("This address doesn't open in the browser.");
+        Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
     };
 
     /// <summary>Vero se l'indirizzo si può dare al browser: https (<see cref="PlayerCore.RemoteAddress"/>) o sul server scelto.</summary>

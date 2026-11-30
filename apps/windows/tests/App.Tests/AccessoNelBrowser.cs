@@ -45,6 +45,8 @@ public sealed class AccessoNelBrowser : IDisposable
         browserDiPrima = server.ApriNelBrowser;
         server.Staccato(scaduta: false);
         server.AvvisoAccesso = null;
+        // il controllo dell'avvio è già andato (qui non si chiede al server vero): la pagina mostra il modulo
+        server.Stato = Server.StatoServer.Pronto;
         UsaDeposito(new InMemorySessionStore());
         server.ApriNelBrowser = Browser;
         DiarioAccesso.Percorso = Path.Combine(cartella, DiarioAccesso.NomeFile);
@@ -58,6 +60,7 @@ public sealed class AccessoNelBrowser : IDisposable
         server.ApriNelBrowser = browserDiPrima;
         server.Staccato(scaduta: false);
         server.AvvisoAccesso = null;
+        server.Stato = Server.StatoServer.Controllo;
         server.Ricostruisci();
         DiarioAccesso.Percorso = null;
         finto.Dispose();
@@ -219,6 +222,38 @@ public sealed class AccessoNelBrowser : IDisposable
         DiarioPulito();
     }
 
+    /// <summary>Windows non apre il browser (nessun browser predefinito): lo si dice subito, non dopo cinque minuti.</summary>
+    [AvaloniaFact]
+    public void UnBrowserCheNonSiApreLoDice()
+    {
+        server.ApriNelBrowser = _ => throw new System.ComponentModel.Win32Exception(1155);
+        Apri();
+        Premi("Continue with Discord");
+
+        var frase = "Can't open your browser for Discord. Check that Windows has a default browser and try again.";
+        Assert.True(Finche(() => Testi().Contains(frase)), Stato());
+        Assert.Null(server.DiscordInCorso);
+        Assert.Contains("discord   browser did not open: Win32Exception 1155", Diario());
+    }
+
+    /// <summary>All'avvio, mentre si controlla il server, solo il nome; se il server non risponde, la riga per riprovare.</summary>
+    [AvaloniaFact]
+    public void LaPaginaSegueIlControlloDellAvvio()
+    {
+        server.Stato = Server.StatoServer.Controllo;
+        Apri();
+        Assert.DoesNotContain("Continue with Google", Testi());
+        Assert.Contains(global::App.Marchio.Nome.ToLowerInvariant(), Testi());
+
+        server.Stato = Server.StatoServer.Irraggiungibile;
+        Assert.True(Finche(() => Testi().Contains("Can't reach the server")), Stato());
+        Assert.Contains("Try again", Testi());
+        Assert.Contains("Continue with Google", Testi());
+
+        server.Stato = Server.StatoServer.Pronto;
+        Assert.True(Finche(() => !Testi().Contains("Can't reach the server")), Stato());
+    }
+
     /// <summary>Un ritorno che riapre l'app senza un accesso in corso: l'avviso del server arriva sulla pagina d'accesso.</summary>
     [AvaloniaFact]
     public void UnRitornoSenzaAccessoSiVede()
@@ -257,7 +292,7 @@ public sealed class AccessoNelBrowser : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(409, "discord_taken", "This Discord account is already connected to another Wavo account.")]
+    [InlineData(409, "discord_taken", "This Discord account is already connected to another {app} account.")]
     [InlineData(400, "invalid_ticket", "Connecting Discord expired. Try again.")]
     public void CollegareDiscordCheNonVaLoDice(int stato, string codice, string frase)
     {
@@ -267,7 +302,7 @@ public sealed class AccessoNelBrowser : IDisposable
         var collega = server.Account.Collega(AccountEsterno.Discord);
         Assert.True(Finche(() => collega.IsCompleted), Stato());
         var errore = Assert.Throws<Avviso>(() => collega.GetAwaiter().GetResult());
-        Assert.Equal(frase.Replace("Wavo", global::App.Marchio.Nome), errore.Testo);
+        Assert.Equal(frase.Replace("{app}", global::App.Marchio.Nome), errore.Testo);
         Assert.Contains($"link: finish failed: ", Diario());
         DiarioPulito();
     }
