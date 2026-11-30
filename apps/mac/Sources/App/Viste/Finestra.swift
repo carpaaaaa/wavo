@@ -130,6 +130,7 @@ struct Finestra: View {
         case .persona(let handle): VistaPersona(handle: handle).id(handle)
         case .annoInMusica: VistaAnnoInMusica()
         case .genere(let genere): VistaGenere(genere: genere).id(genere.id)
+        case .stanze: VistaStanze()
         }
     }
 }
@@ -158,6 +159,8 @@ struct Binario: View {
         (.cerca, "magnifyingglass", "Search"),
         (.libreria, "rectangle.stack", "Library"),
         (.amici, "person.2", "Friends"),
+        // le stanze pubbliche: la stessa icona del pulsante della jam nella barra del lettore
+        (.stanze, "dot.radiowaves.left.and.right", "Rooms"),
         (.classifica, "trophy", "Leaderboard"),
     ]
 

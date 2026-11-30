@@ -130,7 +130,15 @@ final class MondoProva {
 
     var io: Persona {
         Persona(id: "io", handle: conto?.account?.handle ?? mio?.handle ?? "carpa", nome: mio?.nome ?? conto?.account?.nome ?? "carpa",
-                foto: mio?.foto, colore: mio?.sfumatura.first ?? Tema.accentoScelto, amicizia: .io)
+                foto: mio?.foto, colore: mio?.sfumatura.first ?? Tema.accentoScelto, amicizia: .io, anello: mio?.anelloVisibile)
+    }
+
+    /// Una persona con l'anello del suo profilo inventato, come lo manda il server fra le persone di una jam: la
+    /// decorazione che ha scelto, il tema solo se è membro.
+    func conAnello(_ persona: Persona) async -> Persona {
+        var con = persona
+        con.anello = persona.id == "io" ? await mioProfilo().anelloVisibile : (try? await profilo(di: persona.handle))?.anelloVisibile
+        return con
     }
 
     func amicizia(_ handle: String) -> StatoAmicizia {
@@ -255,9 +263,11 @@ final class MondoProva {
         let calendario = Calendar(identifier: .gregorian)
         func giorno(_ anno: Int, _ mese: Int, _ g: Int) -> Date? { calendario.date(from: DateComponents(year: anno, month: mese, day: g)) }
         let scorsa = Self.stagione(mesiFa: 1)
-        // `PROVA_SENZA_BADGE=1`: solo due badge, per vedere le decorazioni chiuse
-        let pochi = Prova.valore("PROVA_SENZA_BADGE") != nil
-        let ottenuti = pochi ? [Badge(id: "mover"), Badge(id: "host")] : [
+        // `PROVA_SENZA_BADGE=1`: solo due badge, per vedere le decorazioni chiuse; `PROVA_SOSTEGNO=caffe`: gli stessi due più
+        // supporter, cioè chi ha offerto un caffè una volta (le stanze pubbliche sì, la personalizzazione del profilo no)
+        let caffe = Prova.valore("PROVA_SOSTEGNO") == "caffe"
+        let pochi = Prova.valore("PROVA_SENZA_BADGE") != nil || caffe
+        let ottenuti = pochi ? [Badge(id: "mover"), Badge(id: "host")] + (caffe ? [Badge(id: "supporter")] : []) : [
             Badge(id: "founder", ottenuto: giorno(2026, 3, 2)), Badge(id: "early_supporter", ottenuto: giorno(2026, 3, 2)),
             Badge(id: "season_champion", stagione: scorsa, posto: 1, ottenuto: Self.fine(scorsa)),
             Badge(id: "streak_30", ottenuto: giorno(2026, 10, 16)), Badge(id: "host", ottenuto: giorno(2026, 9, 21)),
@@ -283,6 +293,7 @@ final class MondoProva {
         // prima di neon, vale ancora neon). L'immagine dietro
         // tutta la scheda solo con `PROVA_SFONDO=1` (o `PROVA_GIF`), così le prove delle tinte si vedono.
         profilo.membro = Profilo.membro(ottenuti)
+        profilo.stanzePubbliche = Profilo.stanzePubbliche(ottenuti)
         profilo.bordo = Prova.valore("PROVA_BORDO").map { TemaMembro(id: $0) } ?? (profilo.membro ? .oro : nil)
         if Prova.valore("PROVA_SFONDO") != nil { profilo.sfondo = album.dropFirst(4).first?.artwork }
         profilo.schedaOpacita = Double(Prova.valore("PROVA_VELO") ?? "") ?? SfondoIntero.veloDiBase
@@ -351,6 +362,7 @@ final class MondoProva {
         guard !profilo.membro else { return }
         profilo.badgeOttenuti.append(Badge(id: "member", livello: 1, ottenuto: Date()))
         profilo.membro = true
+        profilo.stanzePubbliche = true
         profilo.bordo = .oro
         profilo.anello?.tema = .oro
         mio = profilo
@@ -392,6 +404,7 @@ final class MondoProva {
         profilo.badgeOttenuti = badge
         // il diritto ai bonus degli altri si legge dai badge, come col server
         profilo.membro = Profilo.membro(badge)
+        profilo.stanzePubbliche = Profilo.stanzePubbliche(badge)
         profilo.accento = persona.colore
         if posto % 2 == 0 { profilo.luogo = citta[posto / 2 % citta.count] }
         if posto % 3 == 0 { profilo.pronomi = posto % 2 == 0 ? "she/her" : "he/him" }
@@ -743,8 +756,8 @@ final class MondoProva {
     func apri() async throws { try await apri(annuncio: AnnuncioStanza()) }
 
     func apri(annuncio: AnnuncioStanza) async throws {
-        // come il server: titolo, riga e pubblica sono dei membri
-        if !annuncio.vuoto, !(await mondo.mioProfilo().membro) { throw Avviso(TestiMembri.soloMembri) }
+        // come il server: titolo, riga e pubblica vengono con qualsiasi sostegno (le stanze pubbliche)
+        if !annuncio.vuoto, !(await mondo.mioProfilo().stanzePubbliche) { throw Avviso(TestiMembri.soloSostenitori) }
         try await Task.sleep(for: .milliseconds(250))
         let codice = String((0..<6).map { _ in Self.alfabeto.randomElement()! })
         var nuova = StatoJam(codice: codice, padrone: mondo.io, persone: [mondo.io], coda: [], corrente: nil, sonoIlPadrone: true)
@@ -755,11 +768,11 @@ final class MondoProva {
     func imposta(annuncio: AnnuncioStanza) async throws {
         guard let adesso = stato?.annuncio, stato?.sonoIlPadrone == true else { throw Avviso("Only the host can change the room.") }
         // come il server (e come JamVera, che manda solo quello che cambia): un titolo o una riga nuovi, o la stanza che
-        // diventa pubblica, sono dei membri; togliere, o lasciare com'è, no
+        // diventa pubblica, vengono con un sostegno; togliere, o lasciare com'è, no
         let voluto = Self.pulito(annuncio)
         let aggiunge = (!voluto.titolo.isEmpty && voluto.titolo != adesso.titolo) || (!voluto.riga.isEmpty && voluto.riga != adesso.riga)
             || (voluto.pubblica && !adesso.pubblica)
-        if aggiunge, !(await mondo.mioProfilo().membro) { throw Avviso(TestiMembri.soloMembri) }
+        if aggiunge, !(await mondo.mioProfilo().stanzePubbliche) { throw Avviso(TestiMembri.soloSostenitori) }
         stato?.annuncio = voluto
     }
 
@@ -770,24 +783,50 @@ final class MondoProva {
         return AnnuncioStanza(titolo: titolo, riga: riga, pubblica: a.pubblica && !titolo.isEmpty)
     }
 
-    /// Tre stanze pubbliche inventate, con le copertine del mondo di prova (la terza senza: si vede il riempimento).
-    /// `PROVA_STANZE=nessuna` non ne dà nessuna (la fila sparisce dalla Home).
+    /// Sei stanze pubbliche inventate, nell'ordine del server (più persone prima), con le copertine del mondo di prova.
+    /// Tre suonano artisti delle classifiche (quelli della cronologia di prova: vicine ai miei gusti, chi più chi meno),
+    /// tre musica lontana, senza copertina: così l'ordine sui gusti si vede.
+    /// `PROVA_STANZE=nessuna` non ne dà nessuna (la fila sparisce dalla Home), `PROVA_STANZE=una` una sola, la più lontana.
     func stanzePubbliche() async throws -> [StanzaPubblica] {
-        if Prova.valore("PROVA_STANZE") == "nessuna" { return [] }
+        let quante = Prova.valore("PROVA_STANZE")
+        if quante == "nessuna" { return [] }
         let brani = await mondo.materiale().brani
-        let ospiti = ["martaviola", "pietro_b", "elenoir", "dario.exe"].compactMap(mondo.persona)
-        let righe = [("Late night synths", "Slow and shiny, for after midnight", 14), ("Sunday cleaning", "", 6),
-                     ("Rainy desk", "Lo-fi and jazz to work to", 23), ("Gym hour", "Loud, fast, no ballads", 9)]
-        let codici = ["TQ4WPN", "H8VZRD", "M3KXFA", "Y6CJBE"]
+        let ospiti = ["martaviola", "pietro_b", "elenoir", "dario.exe", "beatape", "lucabasso"].compactMap(mondo.persona)
+        let righe = [("Rainy desk", "Lo-fi and jazz to work to", 23), ("Late night synths", "Slow and shiny, for after midnight", 14),
+                     ("Gym hour", "Loud, fast, no ballads", 9), ("Sunday cleaning", "", 6),
+                     ("Blue notes", "Only records from before 1965", 4), ("Choir practice", "Sacred music, start to end", 2)]
+        let codici = ["M3KXFA", "TQ4WPN", "Y6CJBE", "H8VZRD", "B5NQTS", "C9WMRL"]
+        // la musica di ogni stanza: (posti dei brani di classifica in coda) oppure artisti lontani, senza copertina vera
+        let lontane: [Int: [String]] = [0: ["Bill Evans", "Chet Baker", "Bill Evans"], 4: ["John Coltrane", "Miles Davis", "Thelonious Monk"],
+                                        5: ["Arvo Pärt", "Hildegard von Bingen"]]
+        let vicine: [Int: [Int]] = [1: [1, 1, 4, 1], 2: [7, 9, 7], 3: [0, 2, 3, 5]]
         let stanze = zip(ospiti, righe).enumerated().map { posto, coppia in
             let (ospite, riga) = coppia
-            let brano = brani.dropFirst(posto * 3 + 1).first
-            return StanzaPubblica(codice: codici[posto], titolo: riga.0, riga: riga.1, ospite: ospite,
-                                  ascoltano: riga.2, brano: brano?.title, artista: brano?.artists.first?.name,
-                                  copertina: posto == 2 ? nil : brano?.artwork)
+            var artisti: [StanzaPubblica.Artista] = []
+            let brano: Track?
+            if let nomi = lontane[posto] {
+                for nome in nomi {
+                    if let i = artisti.firstIndex(where: { $0.nome == nome }) { artisti[i].brani += 1 } else { artisti.append(.init(nome: nome, brani: 1)) }
+                }
+                brano = nil
+            } else {
+                let coda = (vicine[posto] ?? []).compactMap { brani.dropFirst($0).first }
+                for b in coda {
+                    let nome = b.artists.first?.name ?? ""
+                    if let i = artisti.firstIndex(where: { $0.nome == nome }) { artisti[i].brani += 1 } else { artisti.append(.init(nome: nome, brani: 1)) }
+                }
+                brano = coda.first
+            }
+            return StanzaPubblica(codice: codici[posto], titolo: riga.0, riga: riga.1, ospite: ospite, ascoltano: riga.2,
+                                  brano: brano?.title ?? (posto == 0 ? "Peace Piece" : posto == 4 ? "Naima" : "Spiegel im Spiegel"),
+                                  artista: brano?.artists.first?.name ?? artisti.first?.nome,
+                                  // le lontane senza copertina (il mondo di prova non ha dischi jazz): si vede il riempimento
+                                  copertina: brano?.artwork,
+                                  artisti: artisti.sorted { $0.brani > $1.brani })
         }
-        ultimeStanze = stanze
-        return stanze
+        let date = quante == "una" ? [stanze[5]] : stanze
+        ultimeStanze = date
+        return date
     }
 
     func entra(codice scritto: String) async throws {
@@ -851,13 +890,21 @@ final class MondoProva {
     /// Una jam già avviata, con gente e coda: mia o di un'amica.
     private func riempi(mia: Bool, codice: String = "K7RM2X") async {
         let brani = await mondo.materiale().brani
-        let ospiti = mondo.amici.prefix(3).compactMap(mondo.persona)
+        // ognuno con l'anello del suo profilo, come lo manda il server: io founder (Shadow e alloro), giuli i gioielli
+        // senza linea, tommi membro (Gold), sara e leo niente, marta l'alloro con la linea. `PROVA_JAM_GENTE=<n>` ne
+        // mette meno (o di più: oltre sei la fila mostra «+N»)
+        let quanti = Int(Prova.valore("PROVA_JAM_GENTE") ?? "") ?? 5
+        var ospiti: [Persona] = []
+        for persona in mondo.amici.prefix(max(1, quanti)).compactMap(mondo.persona) { ospiti.append(await mondo.conAnello(persona)) }
         guard let amica = ospiti.first else { return }
-        let gente = mia ? [mondo.io] + ospiti : [amica, mondo.io] + ospiti.dropFirst()
+        // il mio profilo prima: `io` prende da lì foto, colore e anello (se no, appena avviati, sarebbe un'iniziale)
+        _ = await mondo.mioProfilo()
+        let io = mondo.io
+        let gente = mia ? [io] + ospiti : [amica, io] + ospiti.dropFirst()
         let coda = brani.dropFirst(5).prefix(5).enumerated().map { posto, brano in
             VoceRaccolta(id: "jam\(posto)", brano: brano, aggiuntoDa: gente[posto % gente.count], aggiuntoIl: Date())
         }
-        var nuova = StatoJam(codice: codice, padrone: mia ? mondo.io : amica, persone: gente, coda: coda, corrente: coda.first?.brano,
+        var nuova = StatoJam(codice: codice, padrone: mia ? io : amica, persone: gente, coda: coda, corrente: coda.first?.brano,
                              ospitiAggiungono: true, ospitiControllano: false, sonoIlPadrone: mia)
         // `PROVA_JAM=titolo`: la mia stanza col titolo e pubblica; entrando da «Rooms for you» la stanza ha il suo
         if mia, Prova.valore("PROVA_JAM") == "titolo" {

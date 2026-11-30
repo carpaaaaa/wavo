@@ -134,6 +134,9 @@ struct Profilo: Hashable {
     /// Vero se chi ha questo profilo ha i bonus dei membri (membership o founder): solo allora bordo, anello dei temi e
     /// immagine dietro la scheda si vedono. Il mio lo dice il server (`perks.member`), quello degli altri i badge.
     var membro = false
+    /// Vero se può aprire stanze pubbliche (titolo, riga, «Rooms for you»): qualsiasi sostegno, anche un caffè solo
+    /// (supporter, member, founder, contributor). Il mio lo dice il server (`perks.rooms`), quello degli altri i badge.
+    var stanzePubbliche = false
     var effettoNome: EffettoNome = .nessuno
     var carattereNome: CarattereNome = .jakarta
     var anello: Anello? = nil
@@ -177,11 +180,20 @@ struct Profilo: Hashable {
     var bordoVisibile: TemaMembro? { membro ? bordo : nil }
     /// Il tema dell'anello che si vede; senza il diritto l'anello torna una linea semplice nel suo colore.
     var temaAnelloVisibile: TemaMembro? { membro ? anello?.tema : nil }
+    /// L'anello come lo vedono gli altri (come lo manda il server fuori dal profilo, per esempio in una jam): il tema
+    /// solo a chi è membro.
+    var anelloVisibile: Anello? {
+        guard var visibile = anello else { return nil }
+        if !membro { visibile.tema = nil }
+        return visibile
+    }
     /// Vero se l'immagine sta dietro tutta la scheda («Whole card»): c'è un'immagine e chi ha il profilo è membro.
     var schedaIntera: Bool { membro && sfondo != nil }
 
     /// Vero se i badge danno i bonus dei membri (member o founder): per i profili degli altri e per i dati di prova.
     static func membro(_ badge: [Badge]) -> Bool { badge.contains { $0.id == "member" || $0.id == "founder" } }
+    /// Vero se i badge aprono le stanze pubbliche: qualsiasi sostegno (per i dati di prova; `Perks.roomBadges` sul server).
+    static func stanzePubbliche(_ badge: [Badge]) -> Bool { badge.contains { ["supporter", "member", "founder", "contributor"].contains($0.id) } }
 }
 
 /// Il mio profilo: la scheda, la stagione in corso, la vetrina e le playlist pubbliche.

@@ -40,6 +40,8 @@ final class AppModel {
         case annoInMusica
         /// Un genere musicale: i brani, i dischi e gli artisti del momento.
         case genere(Genre)
+        /// Le stanze pubbliche aperte adesso, dalla musica più vicina ai miei gusti (`VistaStanze`).
+        case stanze
     }
 
     /// Quello che si apre sopra la finestra come foglio.
@@ -179,9 +181,10 @@ final class AppModel {
 
     /// Apre la pagina della membership (Buy Me a Coffee). Col server, nei 10 minuti dopo si ricontrolla il diritto ai
     /// bonus (`Server.aspettaMembro`): chi si abbona nel browser li trova aperti tornando all'app, senza riavviarla.
-    func apriPaginaMembri() {
+    /// `stanze`: si è partiti dalle stanze pubbliche, che arrivano anche con un caffè solo: l'attesa finisce lì.
+    func apriPaginaMembri(stanze: Bool = false) {
         NSWorkspace.shared.open(TestiMembri.pagina)
-        if Server.scelto { Server.comune.aspettaMembro() }
+        if Server.scelto { Server.comune.aspettaMembro(stanze: stanze) }
     }
 
     func vai(_ nuova: Pagina) {

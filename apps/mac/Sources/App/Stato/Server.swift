@@ -74,9 +74,11 @@ final class Server {
     /// Quando si è riletto il diritto ai bonus l'ultima volta: tornando all'app al massimo ogni 30 secondi.
     @ObservationIgnored private var ultimoDiritto = Date.distantPast
     /// La lettura del diritto in corso: chi la chiede mentre gira la aspetta, invece di farne un'altra.
-    @ObservationIgnored private var letturaDiritto: Task<Bool?, Never>?
-    /// Dopo «Become a member»: fino a quando si aspetta che il diritto arrivi (10 minuti).
+    @ObservationIgnored private var letturaDiritto: Task<Diritto?, Never>?
+    /// Dopo «Become a member» (o il cartellino delle stanze pubbliche): fino a quando si aspetta che il diritto arrivi
+    /// (10 minuti), e quale: le stanze arrivano anche con un caffè solo, il profilo solo con la membership.
     @ObservationIgnored private var attesaMembroFino: Date?
+    @ObservationIgnored private var attesaPerStanze = false
     /// Il giro dell'attesa, ogni 10 secondi, che c'è solo con l'app davanti.
     @ObservationIgnored private var giroAttesa: Task<Void, Never>?
     @ObservationIgnored private var osservatoriAttesa: [NSObjectProtocol] = []
@@ -317,11 +319,12 @@ final class Server {
     }
 
     /// Cerca fra le notifiche l'ultimo invito a una jam non ancora visto. Il badge `member` appena arrivato (la membership
-    /// presa su Buy Me a Coffee) fa rileggere subito il diritto ai bonus.
+    /// presa su Buy Me a Coffee) o `supporter` (un caffè: apre le stanze pubbliche) fa rileggere subito il diritto ai bonus.
     func leggiInviti(_ pagina: NotificationsPage) {
         for notifica in pagina.items where !notifica.read && !notificheViste.contains(notifica.id) {
             notificheViste.insert(notifica.id)
-            if case .badge(let badge, _, _, _) = notifica.payload, badge == .member, app?.profilo?.membro != true {
+            if case .badge(let badge, _, _, _) = notifica.payload,
+               (badge == .member && app?.profilo?.membro != true) || (badge == .supporter && app?.profilo?.stanzePubbliche != true) {
                 Task { await rileggiDiritto() }
             }
             guard case .jamInvite(let codice) = notifica.payload, let da = notifica.from else { continue }
@@ -333,39 +336,42 @@ final class Server {
 
     // MARK: Bonus dei membri
 
-    /// Rilegge il mio diritto ai bonus con una richiesta sola (`GET /v1/me`). Se è diverso da quello del profilo che l'app
-    /// mostra, rilegge il profilo intero e lo mette al suo posto: la pagina del profilo e il foglio aperto si aggiornano da
-    /// soli. Restituisce il diritto letto; nullo se la lettura non è riuscita, e allora non cambia niente. Due richieste
-    /// che arrivano insieme (ritorno all'app, attesa, notifica) diventano una.
+    /// Rilegge i miei diritti ai bonus con una richiesta sola (`GET /v1/me`): quello dei membri e quello delle stanze
+    /// pubbliche. Se uno dei due è diverso da quello del profilo che l'app mostra, rilegge il profilo intero e lo mette al
+    /// suo posto: la pagina del profilo, il foglio aperto e il pannello della jam si aggiornano da soli. Restituisce il
+    /// diritto letto; nullo se la lettura non è riuscita, e allora non cambia niente. Due richieste che arrivano insieme
+    /// (ritorno all'app, attesa, notifica) diventano una.
     @discardableResult
-    func rileggiDiritto() async -> Bool? {
+    func rileggiDiritto() async -> Diritto? {
         if let letturaDiritto { return await letturaDiritto.value }
         guard inUso, let app, let chi = account.account?.id else { return nil }
         ultimoDiritto = Date()
-        let lettura = Task<Bool?, Never> { [weak self] in
-            guard let self, let membro = await self.sociale.diritto() else { return nil }
+        let lettura = Task<Diritto?, Never> { [weak self] in
+            guard let self, let diritto = await self.sociale.diritto() else { return nil }
             // nel frattempo si è usciti, o è entrato un altro account: quello che è tornato non vale più
             guard self.account.account?.id == chi else { return nil }
-            if membro != app.profilo?.membro {
+            if diritto.membro != app.profilo?.membro || diritto.stanze != app.profilo?.stanzePubbliche {
                 // il profilo intero non è arrivato: per l'app non è cambiato niente, e l'attesa continua (si riprova)
                 guard let nuovo = try? await self.sociale.profilo(handle: nil), self.account.account?.id == chi else { return nil }
                 app.profilo = nuovo
             }
-            if membro { self.fineAttesaMembro() }
-            return membro
+            if diritto.membro || (self.attesaPerStanze && diritto.stanze) { self.fineAttesaMembro() }
+            return diritto
         }
         letturaDiritto = lettura
-        let membro = await lettura.value
+        let diritto = await lettura.value
         letturaDiritto = nil
-        return membro
+        return diritto
     }
 
     /// Dopo «Become a member» (`AppModel.apriPaginaMembri`): per 10 minuti, finché il diritto non arriva, lo si rilegge
     /// ogni 10 secondi, ma solo con l'app davanti. In sottofondo (si sta pagando nel browser) nessun timer: il giro si
-    /// ferma e riparte al ritorno all'app, con una lettura subito, senza il limite dei 30 secondi.
-    func aspettaMembro() {
+    /// ferma e riparte al ritorno all'app, con una lettura subito, senza il limite dei 30 secondi. `stanze`: si aspetta
+    /// il diritto alle stanze pubbliche (basta un caffè), non per forza la membership.
+    func aspettaMembro(stanze: Bool = false) {
         guard inUso, !Self.fuoriSchermo, account.account != nil else { return }
         attesaMembroFino = Date().addingTimeInterval(600)
+        attesaPerStanze = stanze
         if osservatoriAttesa.isEmpty {
             let centro = NotificationCenter.default
             osservatoriAttesa = [
@@ -394,7 +400,7 @@ final class Server {
                 attesa = true
                 guard !Task.isCancelled, let self else { return }
                 guard let fino = self.attesaMembroFino, Date() < fino, self.account.account != nil else { self.fineAttesaMembro(); return }
-                if await self.rileggiDiritto() == true { return }
+                if let diritto = await self.rileggiDiritto(), diritto.membro || (self.attesaPerStanze && diritto.stanze) { return }
             }
         }
     }

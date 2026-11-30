@@ -51,19 +51,80 @@ final class Scoperta {
         if si { stanzeInEntrata.insert(codice) } else { stanzeInEntrata.remove(codice) }
     }
 
-    /// Toglie da «Rooms for you» una stanza che non c'è più (entrando, il server ha risposto 404); senza più stanze la
-    /// fila sparisce. Alla prossima lettura della Home l'elenco torna quello del server.
+    /// Toglie da «Rooms for you» e dalla pagina Rooms una stanza che non c'è più (entrando, il server ha risposto 404);
+    /// senza più stanze la fila sparisce. Alla prossima lettura l'elenco torna quello del server.
     func togliStanza(_ codice: String) {
         avvisiStanze[codice] = nil
-        guard var sezione = parti["stanze"], case .stanze(let stanze) = sezione.contenuto else { return }
-        let rimaste = stanze.filter { $0.codice != codice }
-        guard rimaste.count != stanze.count else { return }
-        if rimaste.isEmpty {
-            parti["stanze"] = nil
-        } else {
-            sezione.contenuto = .stanze(rimaste)
-            parti["stanze"] = sezione
+        stanze.removeAll { $0.codice == codice }
+        mettiStanze()
+    }
+
+    // MARK: Stanze pubbliche
+
+    /// Le stanze pubbliche aperte adesso, dalla musica più vicina ai miei gusti (`RoomCloseness`); a pari vicinanza
+    /// l'ordine del server, più persone dentro prima, poi le più nuove. Le mostrano «Rooms for you» nella Home e la
+    /// pagina Rooms. Anche una sola si consiglia.
+    private(set) var stanze: [StanzaPubblica] = []
+    /// Falso finché le stanze non sono state chieste almeno una volta: la pagina non dice «nessuna» prima di aver chiesto.
+    private(set) var stanzeProvate = false
+    @ObservationIgnored private var stanzeIl: Date?
+    @ObservationIgnored private var stanzeInCorso = false
+    /// La mia sintesi dei gusti, quella che si confronta con gli amici, fatta qui sul Mac per mettere in ordine le stanze.
+    @ObservationIgnored private var mieiGusti: TasteSummary?
+    @ObservationIgnored private var mieiGustiIl: Date?
+    @ObservationIgnored private var mieiGustiVersione = -1
+
+    /// Ogni quanto si richiedono le stanze: il server tiene la lista in cache 30 secondi, prima non cambierebbe niente.
+    static let ogniStanze: TimeInterval = 30
+
+    /// Chiede le stanze pubbliche (al massimo ogni 30 secondi, se non `forza`) e le mette in ordine sui miei gusti. Le
+    /// stanze di prima restano se la rete non risponde.
+    func caricaStanze(_ app: AppModel, forza: Bool = false) async {
+        if !forza, let stanzeIl, Date().timeIntervalSince(stanzeIl) < Self.ogniStanze { return }
+        guard !stanzeInCorso else { return }
+        stanzeInCorso = true
+        defer { stanzeInCorso = false; stanzeProvate = true }
+        let chi = app.servizi.account.account?.id
+        guard let lette = try? await app.servizi.jam.stanzePubbliche() else { return }
+        // nel frattempo è entrato un altro account: quello che è tornato non è per lui
+        guard chi == app.servizi.account.account?.id else { return }
+        stanzeIl = Date()
+        let gusti = await gustiPerStanze(app)
+        // i generi degli album che suonano nelle stanze, se il Mac non li sa ancora: pochi per volta, e si ricordano
+        await app.cronologia.completaGeneri(per: lette.flatMap(\.album), massimo: 6)
+        let generi = app.cronologia.generi
+        stanze = RoomCloseness.ranked(lette, mine: gusti) { stanza in
+            var perGenere: [String: Double] = [:]
+            for id in stanza.album { for genere in generi[id] ?? [] { perGenere[genere.name, default: 0] += 1 } }
+            return RoomCloseness.summary(artists: stanza.artisti.map { ($0.nome, $0.brani) },
+                                         genres: perGenere.map { ($0.key, $0.value) })
         }
+        mettiStanze()
+    }
+
+    /// La sezione della Home dalle stanze in ordine: c'è se c'è almeno una stanza.
+    private func mettiStanze() {
+        if stanze.isEmpty { parti["stanze"] = nil } else {
+            metti(SezioneHome(id: "stanze", posto: 5, titolo: "Rooms for you", contenuto: .stanze(stanze)))
+        }
+    }
+
+    /// La mia sintesi (`TasteProfile.summary`, la stessa che si pubblica e si confronta con gli amici), rifatta al più
+    /// ogni dieci minuti o dopo qualche ascolto nuovo. Nulla se non ho ancora ascoltato niente: allora resta l'ordine
+    /// del server.
+    private func gustiPerStanze(_ app: AppModel) async -> TasteSummary? {
+        let versione = app.cronologia.versione
+        if let mieiGusti, let mieiGustiIl, Date().timeIntervalSince(mieiGustiIl) < 600, versione - mieiGustiVersione < 3 { return mieiGusti }
+        let libreria = app.servizi.libreria
+        let preferiti = (try? await libreria.preferiti()) ?? []
+        let seguiti = (try? await libreria.artistiSeguiti()) ?? []
+        let salvati = (try? await libreria.albumSalvati()) ?? []
+        let sintesi = TasteProfile.summary(plays: app.cronologia.ascolti, hearts: preferiti, followed: seguiti, albums: salvati,
+                                           albumGenres: app.cronologia.generi)
+        mieiGusti = sintesi.isEmpty ? nil : sintesi
+        mieiGustiIl = Date()
+        mieiGustiVersione = versione
+        return mieiGusti
     }
 
     @ObservationIgnored private var ultimoCarico: Date?
@@ -81,10 +142,14 @@ final class Scoperta {
     func carica(_ app: AppModel) async {
         let chi = app.servizi.account.account?.id
         // un altro account: i consigli di chi c'era prima non restano
-        if chi != account { account = chi; ultimoCarico = nil; parti = [:] }
+        if chi != account { account = chi; ultimoCarico = nil; parti = [:]; dimenticaStanze() }
         app.cronologia.usa(account: chi)
         aggiornaLocali(app)
-        if let ultimoCarico, Date().timeIntervalSince(ultimoCarico) < 600, app.cronologia.versione - versioneCarico < 3, !parti.isEmpty { return }
+        if let ultimoCarico, Date().timeIntervalSince(ultimoCarico) < 600, app.cronologia.versione - versioneCarico < 3, !parti.isEmpty {
+            // la Home resta com'è, ma le stanze si rileggono (al più ogni 30 secondi): una stanza appena aperta si consiglia
+            await caricaStanze(app)
+            return
+        }
         // una lettura nuova prende il posto di quella in corso (la Home riparte quando arriva il profilo)
         generazione += 1
         let mia = generazione
@@ -113,17 +178,10 @@ final class Scoperta {
         let riferimenti = gusti.map(\.artist)
         if fermato() { return }
 
-        // le stanze pubbliche degli altri: una richiesta al server di Wavo per lettura della Home (al massimo ogni dieci
-        // minuti, come il resto), poi in ordine sui gusti: prima quelle che suonano gli artisti che ascolto
-        let stanze = (try? await app.servizi.jam.stanzePubbliche()) ?? []
+        // le stanze pubbliche degli altri, in ordine sui miei gusti: prima quelle con la musica più vicina alla mia
+        // (`caricaStanze`, al più ogni 30 secondi, anche quando il resto della Home è fatto da poco)
+        await caricaStanze(app)
         if fermato() { return }
-        if stanze.isEmpty {
-            parti["stanze"] = nil
-        } else {
-            let pesi = Taste.topArtists(plays: app.cronologia.ascolti, hearts: preferiti, followed: seguiti, albums: salvati, limit: 40)
-            let ordinate = Taste.rankedByTaste(stanze, artist: \.artista, taste: pesi)
-            metti(SezioneHome(id: "stanze", posto: 5, titolo: "Rooms for you", contenuto: .stanze(ordinate)))
-        }
 
         // il genere dei dischi dei cuori e degli album salvati, se ancora non si sa (pochi, e si ricorda su disco)
         await app.cronologia.completaGeneri(per: preferiti.prefix(8).compactMap { $0.album?.id } + salvati.prefix(4).map(\.id))
@@ -221,6 +279,16 @@ final class Scoperta {
         parti = [:]
         ultimoCarico = nil
         provato = false
+        dimenticaStanze()
+    }
+
+    private func dimenticaStanze() {
+        stanze = []
+        stanzeIl = nil
+        stanzeProvate = false
+        mieiGusti = nil
+        mieiGustiIl = nil
+        avvisiStanze = [:]
     }
 
     private func metti(_ sezione: SezioneHome) { parti[sezione.id] = sezione }

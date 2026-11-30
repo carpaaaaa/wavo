@@ -147,10 +147,11 @@ final class ServerSociale: ServizioSociale {
     /// Il mio diritto ai bonus com'è adesso sul server, con una richiesta sola (`GET /v1/me`): il controllo leggero di
     /// `Server.rileggiDiritto`. Nullo se la lettura non riesce (rete giù, server che non risponde). Non tocca `io` né
     /// `perks`: se il diritto è cambiato, chi chiama rilegge il profilo intero (`mio()`), che li aggiorna insieme. Così il
-    /// foglio aperto confronta sempre il salvataggio con il profilo che ha visto.
-    func diritto() async -> Bool? {
+    /// foglio aperto confronta sempre il salvataggio con il profilo che ha visto. Tutti e due i diritti: i bonus dei membri
+    /// e le stanze pubbliche (che vengono con qualsiasi sostegno, anche un caffè solo).
+    func diritto() async -> Diritto? {
         guard let me = try? await client.me() else { return nil }
-        return me.perks?.member ?? false
+        return Diritto(membro: me.perks?.member ?? false, stanze: me.perks?.rooms ?? false)
     }
 
     private func mio() async throws -> Profilo {
@@ -164,8 +165,10 @@ final class ServerSociale: ServizioSociale {
         var profilo = base(me.user.profile)
         profilo.amicizia = .io
         // il mio diritto ai bonus lo dice il server (`perks.member`). Un server di prima non lo manda e non conosce i bonus:
-        // il mio profilo vale come non membro (foglio coi lucchetti, stanze senza titolo), qualunque badge abbia
+        // il mio profilo vale come non membro (foglio coi lucchetti, stanze senza titolo), qualunque badge abbia. Le stanze
+        // pubbliche: `perks.rooms`; un server che manda solo `member` le dava ai membri (PlayerCloud lo legge così)
         profilo.membro = me.perks?.member ?? false
+        profilo.stanzePubbliche = me.perks?.rooms ?? false
         perks = me.perks
         profilo.amici = me.counts.friends
         // con «Show profile views» spento il numero sparisce anche dal mio profilo (il server me lo manda comunque)
@@ -240,15 +243,10 @@ final class ServerSociale: ServizioSociale {
         profilo.bordo = u.plate.flatMap { TemaMembro(id: $0.style.rawValue) }
         // il diritto degli altri si legge dai badge (il mio lo rimette `mio()` con quello che dice il server)
         profilo.membro = u.hasMemberPerks
+        profilo.stanzePubbliche = Perks.fromBadges(u.badges).rooms
         profilo.effettoNome = Converti.effetto(u.nameEffect)
         profilo.carattereNome = u.theme?.font.flatMap(Profilo.CarattereNome.init(rawValue:)) ?? .jakarta
-        // l'anello con l'alone di prima diventa una linea semplice; senza linea (stile none) può restare la decorazione;
-        // gli stili dei membri sono temi (con la linea sotto, se il diritto non c'è più)
-        if let anello = u.avatarRing, anello.style != .none || anello.decoration != nil {
-            profilo.anello = Profilo.Anello(colore: Converti.colore(anello.color) ?? profilo.tinta, doppio: anello.style == .double,
-                                            linea: anello.style != .none, decorazione: anello.decoration?.rawValue,
-                                            tema: TemaMembro(id: anello.style.rawValue))
-        }
+        profilo.anello = Converti.anello(u.avatarRing, tinta: profilo.tinta)
         profilo.inni = Array(u.anthems.prefix(3))
         profilo.luogo = u.location
         profilo.pronomi = u.pronouns

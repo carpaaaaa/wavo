@@ -315,47 +315,75 @@ enum Grana {
 /// colore (scelto da chi è il profilo, di partenza quello delle tinte): una
 /// linea, oppure due linee con lo stesso bordo in mezzo. Piatto, senza alone.
 struct FotoProfilo: View {
-    let profilo: Profilo
-    let tinta: TintaProfilo
+    private let foto: URL?
+    private let nome: String
+    /// Il colore dietro l'iniziale senza foto, e quello di riserva dell'anello.
+    private let tinta: UInt32
+    private let anello: Profilo.Anello?
+    /// Il tema dei membri che si vede (nullo senza il diritto: l'anello torna una linea).
+    private let tema: TemaMembro?
+    /// Il bordo fra la foto e quello che c'è dietro: il colore della scheda dove sta la foto, o, con l'immagine dietro
+    /// tutta la scheda, un quasi nero del velo. Trasparente fuori dalla scheda (una jam): fa da bordo la lastra.
+    private let bordo: Color
+    /// Vero se dietro la foto c'è un'immagine (il banner o quella di tutta la scheda): allora serve il bordo.
+    private let suImmagine: Bool
     var lato: CGFloat = 88
 
     @Environment(\.effettiSpenti) private var spenti
 
+    init(profilo: Profilo, tinta: TintaProfilo, lato: CGFloat = 88) {
+        foto = profilo.foto
+        nome = profilo.nome
+        self.tinta = profilo.tinta
+        anello = profilo.anello
+        tema = profilo.temaAnelloVisibile
+        bordo = profilo.schedaIntera ? Color(hex: SfondoIntero.colore, alfa: 0.9) : tinta.bordo
+        suImmagine = profilo.banner != nil || profilo.schedaIntera
+        self.lato = lato
+    }
+
+    /// La foto di una persona fuori dal suo profilo (le persone di una jam), con l'anello, la decorazione e il tema come
+    /// sulla scheda. L'anello arriva già con le regole del server (`Persona.anello`): il tema c'è solo per chi è membro.
+    init(persona: Persona, lato: CGFloat = 88) {
+        foto = persona.foto
+        nome = persona.nome
+        tinta = persona.colore
+        anello = persona.anello
+        tema = persona.anello?.tema
+        bordo = .clear
+        suImmagine = false
+        self.lato = lato
+    }
+
     var body: some View {
         Group {
-            if let foto = profilo.foto {
+            if let foto {
                 Immagine(url: foto, raggio: lato / 2, anima: !spenti).clipShape(.circle)
             } else {
-                Avatar(url: nil, nome: profilo.nome, lato: lato, colore: Color(hex: profilo.tinta))
+                Avatar(url: nil, nome: nome, lato: lato, colore: Color(hex: tinta))
             }
         }
         .frame(width: lato, height: lato)
         // il tema dei membri sta dietro: la foto e il suo bordo lo coprono vicino al centro
-        .background { if let tema = profilo.temaAnelloVisibile { AnelloTema(tema: tema, lato: lato) } }
+        .background { if let tema { AnelloTema(tema: tema, lato: lato) } }
         .overlay { anelli }
         .overlay {
-            if let id = profilo.anello?.decorazione {
+            if let id = anello?.decorazione {
                 // con un tema dei membri sull'anello la figura ne prende i colori (DecorazioniFoto.swift)
-                DecorazioneFoto(decorazione: AvatarDecoration(rawValue: id), colore: Color(hex: profilo.anello?.colore ?? profilo.tinta),
-                                tema: profilo.temaAnelloVisibile, lato: lato)
+                DecorazioneFoto(decorazione: AvatarDecoration(rawValue: id), colore: Color(hex: anello?.colore ?? tinta),
+                                tema: tema, lato: lato)
             }
         }
-        .accessibilityLabel("Photo of \(profilo.nome)")
+        .accessibilityLabel("Photo of \(nome)")
     }
-
-    /// Il bordo fra la foto e quello che c'è dietro: il colore della scheda dove sta la foto, o, con l'immagine dietro
-    /// tutta la scheda, un quasi nero del velo.
-    private var bordo: Color { profilo.schedaIntera ? Color(hex: SfondoIntero.colore, alfa: 0.9) : tinta.bordo }
-    /// Vero se dietro la foto c'è un'immagine (il banner o quella di tutta la scheda): allora serve il bordo.
-    private var suImmagine: Bool { profilo.banner != nil || profilo.schedaIntera }
 
     /// Bande attorno alla foto, dall'interno verso l'esterno: (colore, da quanti punti, spessore).
     @ViewBuilder private var anelli: some View {
-        switch profilo.anello {
+        switch anello {
         case nil:
             // il bordo serve a staccare la foto dal banner; senza banner la foto sta sulla scheda e basta
             if suImmagine { banda(bordo, 5, 5) }
-        case _? where profilo.temaAnelloVisibile != nil:
+        case _? where tema != nil:
             // un tema dei membri: il bordo di 4 punti, poi il tema (dietro, in `AnelloTema`)
             banda(bordo, 4, 4)
         case let anello? where !anello.linea:
@@ -371,6 +399,27 @@ struct FotoProfilo: View {
 
     private func banda(_ colore: Color, _ fuori: CGFloat, _ spessore: CGFloat) -> some View {
         Circle().strokeBorder(colore, lineWidth: spessore).padding(-fuori)
+    }
+}
+
+/// La foto di una persona di una jam, con la sua decorazione e il tema del suo anello, come sul profilo ma piccola.
+/// Si disegna la foto del profilo intera (88 punti) e la si rimpicciolisce: bordo, linee, tema e figura restano nelle
+/// proporzioni della scheda (le bande e i temi sono in punti fissi, le figure in unità da 88), e le immagini dei temi
+/// sono le stesse già in memoria per i profili. Lo spazio che occupa è `lato`; la figura e il tema escono dal riquadro
+/// (fino a circa 0,4 lato per parte): chi la mette in fila le lascia aria.
+struct FotoPersona: View {
+    let persona: Persona
+    var lato: CGFloat = 34
+
+    var body: some View {
+        if persona.anello == nil {
+            // senza anello basta la foto di sempre, alla sua misura
+            Avatar(url: persona.foto, nome: persona.nome, lato: lato, colore: Color(hex: persona.colore))
+        } else {
+            FotoProfilo(persona: persona, lato: 88)
+                .scaleEffect(lato / 88)
+                .frame(width: lato, height: lato)
+        }
     }
 }
 

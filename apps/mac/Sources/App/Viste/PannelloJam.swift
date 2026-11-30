@@ -37,8 +37,9 @@ struct PannelloJam: View {
 
     // MARK: Fuori da una jam
 
-    /// Vero se ho i bonus dei membri: la stanza può avere un titolo e stare in «Rooms for you».
-    private var membro: Bool { app.profilo?.membro ?? false }
+    /// Vero se posso aprire stanze pubbliche: la stanza può avere un titolo e stare in «Rooms for you». Viene con
+    /// qualsiasi sostegno, anche un caffè solo (`perks.rooms`); la membership serve solo per il profilo.
+    private var membro: Bool { app.profilo?.stanzePubbliche ?? false }
 
     private var fuori: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -56,17 +57,18 @@ struct PannelloJam: View {
                 }
             } else {
                 PillolaLarga(titolo: "Start a jam", attesa: attesa) { fai { try await app.servizi.jam.apri() } }
-                Button { app.apriPaginaMembri() } label: {
+                Button { app.apriPaginaMembri(stanze: true) } label: {
                     HStack(spacing: 8) {
-                        Text("Name your room and show it in Rooms for you").carattere(12).foregroundStyle(Tema.inchiostro2)
+                        Text("Name your room and show it in Rooms for you. Any support unlocks it, even a single coffee.")
+                            .carattere(12).foregroundStyle(Tema.inchiostro2)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        CartellinoMembri()
+                        CartellinoMembri(testo: CartellinoMembri.sostenitori)
                     }
                     .contentShape(.rect)
                 }
                 .buttonStyle(Premuto())
-                .help("Rooms with a title are for members: opens Buy Me a Coffee")
+                .help("Public rooms come with any support, even a single coffee: opens Buy Me a Coffee")
             }
             Rectangle().fill(Tema.filo).frame(height: 1)
             VStack(alignment: .leading, spacing: 8) {
@@ -109,8 +111,8 @@ struct PannelloJam: View {
                         .accessibilityLabel("Code \(jam.codice.map(String.init).joined(separator: " "))")
                 }
                 Spacer(minLength: 0)
-                // chi ospita ed è membro può dare o cambiare titolo, riga e pubblica; chi ospita senza i bonus (stanza
-                // ereditata, membership finita) la vede solo se c'è qualcosa da togliere, e può solo togliere
+                // chi ospita e ha il diritto alle stanze pubbliche può dare o cambiare titolo, riga e pubblica; chi ospita
+                // senza (stanza ereditata, diritto perso) la vede solo se c'è qualcosa da togliere, e può solo togliere
                 if jam.sonoIlPadrone, membro || haAnnuncio(jam) {
                     PulsanteIcona(nome: cambiaAnnuncio ? "xmark" : "pencil",
                                   etichetta: cambiaAnnuncio ? "Close" : (membro ? "Name the room" : "Room title and listing")) {
@@ -191,13 +193,13 @@ struct PannelloJam: View {
         !jam.annuncio.titolo.trimmingCharacters(in: .whitespaces).isEmpty || !jam.annuncio.riga.isEmpty || jam.annuncio.pubblica
     }
 
-    /// Per chi ospita senza i bonus dei membri una stanza col titolo o pubblica (l'ha ereditata da un membro, o la sua
-    /// membership è finita): si può solo togliere, che il server permette sempre. «Show in Rooms for you» si spegne e
-    /// basta (il titolo resta); «Clear» toglie titolo, riga e consigliati insieme.
+    /// Per chi ospita senza il diritto alle stanze pubbliche una stanza col titolo o pubblica (l'ha ereditata, o ha perso
+    /// il diritto): si può solo togliere, che il server permette sempre. «Show in Rooms for you» si spegne e basta (il
+    /// titolo resta); «Clear» toglie titolo, riga e consigliati insieme.
     private func soloTogliere(_ jam: StatoJam) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if jam.annuncio.pubblica {
-                RigaInterruttore(titolo: "Show in Rooms for you", sotto: "Only members can turn it back on",
+                RigaInterruttore(titolo: "Show in Rooms for you", sotto: "Only supporters can turn it back on",
                                  valore: Binding(get: { jam.annuncio.pubblica }, set: { acceso in
                                      guard !acceso else { return }
                                      var voluto = jam.annuncio
@@ -217,17 +219,17 @@ struct PannelloJam: View {
                     }
                 }
             }
-            Button { app.apriPaginaMembri() } label: {
+            Button { app.apriPaginaMembri(stanze: true) } label: {
                 HStack(spacing: 8) {
-                    Text("A new title or listing is for members").carattere(12).foregroundStyle(Tema.inchiostro2)
+                    Text("A new title or listing comes with any support").carattere(12).foregroundStyle(Tema.inchiostro2)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    CartellinoMembri()
+                    CartellinoMembri(testo: CartellinoMembri.sostenitori)
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(Premuto())
-            .help("Rooms with a title are for members: opens Buy Me a Coffee")
+            .help("Public rooms come with any support, even a single coffee: opens Buy Me a Coffee")
         }
         // senza più niente da togliere il riquadro si chiude da solo
         .onChange(of: haAnnuncio(jam)) { _, ancora in
@@ -235,21 +237,26 @@ struct PannelloJam: View {
         }
     }
 
-    /// Chi c'è: le foto in fila, e accanto al nome di chi ha aperto la jam una piccola corona.
+    /// Chi c'è: le foto in fila, ognuna con la decorazione e il tema del suo anello come sul profilo (a chi ne ha il
+    /// diritto: lo decide il server), e accanto al nome di chi ha aperto la jam una piccola corona. Con le decorazioni
+    /// la fila prende un po' d'aria sopra e fra foto e nome: le figure escono dal tondo.
     private func persone(_ jam: StatoJam) -> some View {
-        let visibili = Array(jam.persone.prefix(6)), altri = jam.persone.count - visibili.count
-        return HStack(alignment: .top, spacing: 6) {
+        // sei in fila se ci stanno tutte; se no cinque e il «+N»
+        let visibili = Array(jam.persone.prefix(jam.persone.count > 6 ? 5 : 6)), altri = jam.persone.count - visibili.count
+        let decorate = visibili.contains { $0.anello != nil }
+        return HStack(alignment: .top, spacing: 4) {
             ForEach(visibili) { persona in
                 let padrone = persona.id == jam.padrone.id
-                VStack(spacing: 5) {
-                    Avatar(url: persona.foto, nome: persona.nome, lato: 34, colore: Color(hex: persona.colore))
+                VStack(spacing: decorate ? 9 : 5) {
+                    FotoPersona(persona: persona, lato: 34)
                     HStack(spacing: 2) {
                         if padrone { Icona("crown", misura: 8, peso: .semibold) }
                         Text(persona.amicizia == .io ? "You" : persona.nome).carattere(10.5, .semi).lineLimit(1)
                     }
                     .foregroundStyle(padrone ? Tema.inchiostro : Tema.inchiostro2)
                 }
-                .frame(width: 46)
+                // sei colonne da 48 con 4 di spazio riempiono i 308 punti della lastra
+                .frame(width: 48)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(persona.nome + (padrone ? ", started the jam" : ""))
             }
@@ -259,6 +266,7 @@ struct PannelloJam: View {
                     .background(Tema.filo, in: .circle)
             }
         }
+        .padding(.top, decorate ? 6 : 0)
     }
 
     /// La coda condivisa: righe semplici, con la foto piccola di chi ha messo il brano.
@@ -284,8 +292,11 @@ struct PannelloJam: View {
                                 RigaBranoBreve(brano: voce.brano, lato: 36, raggio: 6)
                                 if voce.brano == jam.corrente { Barre(colore: aspetto.accentoTesto(schema)) }
                                 if let chi = voce.aggiuntoDa {
-                                    Avatar(url: chi.foto, nome: chi.nome, lato: 20, colore: Color(hex: chi.colore))
+                                    // la stessa foto della fila sopra, piccola: decorazione e tema in proporzione
+                                    FotoPersona(persona: chi, lato: 20)
+                                        .padding(.horizontal, chi.anello == nil ? 0 : 4)
                                         .help("Added by \(chi.nome)")
+                                        .accessibilityElement(children: .ignore)
                                         .accessibilityLabel("Added by \(chi.nome)")
                                 }
                             }
@@ -368,8 +379,9 @@ struct PannelloJam: View {
     }
 }
 
-/// Titolo, riga e «Show in Rooms for you» di una stanza, come sulla tavola. Solo per i membri. Senza titolo
-/// l'interruttore non si accende: nei consigliati una stanza si riconosce dal titolo.
+/// Titolo, riga e «Show in Rooms for you» di una stanza, come sulla tavola. Solo per chi ha il diritto alle stanze
+/// pubbliche (qualsiasi sostegno). Senza titolo l'interruttore non si accende: nei consigliati una stanza si riconosce
+/// dal titolo.
 struct CampiAnnuncio: View {
     @Binding var annuncio: AnnuncioStanza
 
@@ -379,7 +391,7 @@ struct CampiAnnuncio: View {
             Campo(titolo: "Late night synths", testo: $annuncio.titolo, fondo: Tema.filo, altezza: 34)
             Text("A line about it").carattere(12, .semi).foregroundStyle(Tema.inchiostro2).padding(.top, 2)
             Campo(titolo: "Optional", testo: $annuncio.riga, fondo: Tema.filo, altezza: 34)
-            RigaInterruttore(titolo: "Show in Rooms for you", sotto: "People who like the same music can find it",
+            RigaInterruttore(titolo: "Show in Rooms for you", sotto: "Anyone can join. People into similar music see it first",
                              valore: Binding(get: { annuncio.pubblica && !senzaTitolo },
                                              set: { annuncio.pubblica = $0 && !senzaTitolo }))
                 .disabled(senzaTitolo)

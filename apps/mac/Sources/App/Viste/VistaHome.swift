@@ -88,7 +88,8 @@ private struct VistaSezione: View {
                                suona: { Scaffale.comune.suona(playlist: liste[i].id, in: app) }) { app.vai(.playlist(liste[i].id)) }
             }
         case .stanze(let stanze):
-            Carosello(titolo: sezione.titolo, quante: stanze.count, colonne: colonne) { i in
+            // «See all» porta alla pagina Rooms, con le stesse stanze nello stesso ordine
+            Carosello(titolo: sezione.titolo, azione: ("See all", { app.vai(.stanze) }), quante: stanze.count, colonne: colonne) { i in
                 SchedaStanza(stanza: stanze[i])
             }
         case .generi(let generi):
