@@ -160,15 +160,6 @@ enum Converti {
         }
     }
 
-    /// L'anello del server com'è nell'app. Quello con l'alone di prima diventa una linea semplice; senza linea (stile none)
-    /// può restare la decorazione; gli stili dei membri sono temi (con la linea sotto, se il diritto non c'è più). Senza
-    /// colore vale `tinta`, la prima tinta del profilo.
-    static func anello(_ anello: AvatarRing?, tinta: UInt32) -> Profilo.Anello? {
-        guard let anello, anello.style != .none || anello.decoration != nil else { return nil }
-        return Profilo.Anello(colore: colore(anello.color) ?? tinta, doppio: anello.style == .double, linea: anello.style != .none,
-                              decorazione: anello.decoration?.rawValue, tema: TemaMembro(id: anello.style.rawValue))
-    }
-
     /// L'aspetto di una voce della classifica (`look`) come un profilo ridotto: foto, tinte, anello, nome, e per chi ha i
     /// bonus il bordo e il banner. Nullo da un server di prima, che non lo manda.
     static func aspetto(_ look: LeaderboardLook?, _ utente: CompactUser, _ client: APIClient) -> Profilo? {
