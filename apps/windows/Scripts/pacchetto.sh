@@ -158,6 +158,20 @@ for percorso, tipo in ((intero, "Full"), (delta, "Delta")):
 PY
 }
 
+# vpk scarica solo l'ultimo pacchetto intero, quindi il suo elenco nuovo perde le voci più vecchie: si rimettono quelle
+# dell'elenco online (i file sono ancora nel bucket), così chi salta una versione aggiorna coi delta in fila.
+unisci_elenco() {
+  [[ -f "$2" ]] || return 0
+  python3 -I - "$1" "$2" <<'PY'
+import json, sys
+nuovo, online = sys.argv[1], sys.argv[2]
+dati = json.load(open(nuovo, encoding="utf-8-sig"))
+presenti = {a["FileName"] for a in dati["Assets"]}
+dati["Assets"] += [a for a in json.load(open(online, encoding="utf-8-sig")).get("Assets", []) if a["FileName"] not in presenti]
+open(nuovo, "w", encoding="utf-8").write(json.dumps(dati, separators=(",", ":")))
+PY
+}
+
 passo "1/5 Velopack $vpk_versione"
 vpk="$vpk_cartella/vpk"
 if [[ ! -x "$vpk" ]]; then
@@ -165,7 +179,22 @@ if [[ ! -x "$vpk" ]]; then
 fi
 "$vpk" --help > /dev/null 2>&1 || fallito "vpk non parte (DOTNET_ROOT=$DOTNET_ROOT)"
 
-passo "2/5 Pubblicazione del commit $commit, versione $versione (x64 e ARM64)"
+passo "2/5 Le versioni già uscite, da $feed"
+# Prima di compilare, per fermarsi subito se questa versione è già uscita: 404 vuol dire che per Windows non è
+# ancora uscito niente, qualunque altro errore ferma lo script.
+for arch in x64 arm64; do
+  uscite="$lavoro/uscite.win-$arch.json"
+  codice=$(curl -sS --max-time 60 -o "$uscite" -w '%{http_code}' "$feed/releases.win-$arch.json" 2>> "$log") || codice=000
+  case "$codice" in
+    200) ;;
+    404) rm -f "$uscite" ;;
+    *) fallito "non riesco a leggere $feed/releases.win-$arch.json (risposta $codice)" ;;
+  esac
+  esito=$(controlla_elenco "$uscite" 2>&1) || { echo "Fermato: $esito"; exit 1 }
+  echo "  win-$arch: $esito"
+done
+
+passo "3/5 Pubblicazione del commit $commit, versione $versione (x64 e ARM64)"
 for arch in x64 arm64; do
   "$dotnet_bin" publish "$win/src/App" -c Release -f "$tfm" -r "win-$arch" --self-contained \
     -p:ArtifactsPath="$lavoro/artifacts" -o "$lavoro/publish/win-$arch" >> "$log" 2>&1 || fallito "la pubblicazione per $arch"
@@ -182,21 +211,16 @@ for arch in x64 arm64; do
   echo "  win-$arch: $(ls "$lavoro/publish/win-$arch" | wc -l | tr -d ' ') file, $(du -sh "$lavoro/publish/win-$arch" | cut -f1 | tr -d ' ')"
 done
 
-passo "3/5 L'ultima versione uscita, da $feed"
+passo "4/5 Installatori e aggiornamenti"
 # Una cartella sola per i due canali: i nomi dei file hanno dentro il canale.
 pacchi="$lavoro/velopack"
 mkdir -p "$pacchi"
-for arch in x64 arm64; do
-  "$vpk" download http --url "$feed" --channel "win-$arch" --outputDir "$pacchi" --allowEmptyChannel >> "$log" 2>&1 \
-    || fallito "non riesco a leggere gli aggiornamenti già usciti da $feed (canale win-$arch)"
-  esito=$(controlla_elenco "$pacchi/releases.win-$arch.json" 2>&1) || { echo "Fermato: $esito"; exit 1 }
-  echo "  win-$arch: $esito"
-done
-
-passo "4/5 Installatori e aggiornamenti"
 rm -rf "$feed_uscita"
 mkdir -p "$feed_uscita"
 for arch in x64 arm64; do
+  # L'ultimo pacchetto intero uscito, da cui vpk pack fa il delta e riprende l'elenco (la prima volta niente).
+  "$vpk" download http --url "$feed" --channel "win-$arch" --outputDir "$pacchi" --allowEmptyChannel >> "$log" 2>&1 \
+    || fallito "non riesco a scaricare l'ultima versione uscita da $feed (canale win-$arch)"
   # [win]: si impacchetta per Windows anche dal Mac (senza firma: --signParams vuole Windows).
   "$vpk" '[win]' pack --packId "$id" --packVersion "$versione" --packTitle "$nome" --packAuthors "Char Studio" \
     --packDir "$lavoro/publish/win-$arch" --mainExe "$nome.exe" --runtime "win-$arch" --channel "win-$arch" \
@@ -216,6 +240,7 @@ for arch in x64 arm64; do
   [[ "$manifesto" == *"<shortcutAumid>$id</shortcutAumid>"* ]] || { print -r -- "$manifesto" >> "$log"; fallito "nel pacchetto per $arch la voce della barra non è $id"; }
   [[ "$(pe "${setup[1]}")" == "$arch "* ]] || fallito "il Setup per $arch è «$(pe "${setup[1]}")»"
   ha_icona "${setup[1]}" || fallito "il Setup per $arch non ha l'icona"
+  unisci_elenco "$pacchi/releases.win-$arch.json" "$lavoro/uscite.win-$arch.json" || fallito "l'elenco di win-$arch non si unisce a quello online"
   esito=$(controlla_uscita "$pacchi/releases.win-$arch.json" "${nupkg[1]}" "${delta[1]:-}" 2>&1) || fallito "$esito"
   cp "${setup[1]}" "$uscita/$nome-Setup-$arch.exe"
   # Per il bucket solo quello che è nuovo: i pacchetti delle versioni prima sono già online.
