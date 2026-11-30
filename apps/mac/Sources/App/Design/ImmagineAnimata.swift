@@ -27,6 +27,10 @@ final class SequenzaImmagine: @unchecked Sendable {
     let durataTotale: Double
     /// Quanto pesa tenerla in memoria: tutti i fotogrammi, oppure tre se si decodificano mentre suonano.
     let costo: Int
+    /// La misura del file, in pixel, e il lato lungo decodificato: dicono se basta anche per un'altra misura (`basta`).
+    private let larghezzaFile: Double
+    private let altezzaFile: Double
+    let latoDecodificato: Double
 
     private let sorgente: CGImageSource
     private let opzioni: CFDictionary
@@ -57,8 +61,11 @@ final class SequenzaImmagine: @unchecked Sendable {
               let altezza = (proprieta[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, altezza > 0 else { return nil }
         // la parte lunga dell'immagine, una volta che riempie la destinazione, alla scala dello schermo; mai oltre il file
         let riempie = max(destinazione.width / larghezza, destinazione.height / altezza)
-        let lungo = min(max(larghezza, altezza), max(64, (max(larghezza, altezza) * riempie * scala).rounded(.up)))
+        let lungo = Self.latoLungo(larghezza: larghezza, altezza: altezza, destinazione: destinazione, scala: scala)
         let fattore = lungo / max(larghezza, altezza)
+        self.larghezzaFile = larghezza
+        self.altezzaFile = altezza
+        self.latoDecodificato = lungo
         let costoFotogramma = Int((larghezza * fattore).rounded(.up) * (altezza * fattore).rounded(.up)) * 4
         self.sorgente = sorgente
         self.numero = numero
@@ -76,6 +83,20 @@ final class SequenzaImmagine: @unchecked Sendable {
         let durate = (0..<numero).map { Self.ritardo(sorgente, $0) }
         self.durate = durate
         self.durataTotale = durate.reduce(0, +)
+    }
+
+    /// Il lato lungo, in pixel, che serve per disegnare un file di quella misura a `destinazione` col ritaglio che
+    /// riempie, alla scala dello schermo: almeno 64, mai oltre il file.
+    static func latoLungo(larghezza: Double, altezza: Double, destinazione: CGSize, scala: CGFloat) -> Double {
+        let riempie = max(destinazione.width / larghezza, destinazione.height / altezza)
+        return min(max(larghezza, altezza), max(64, (max(larghezza, altezza) * riempie * scala).rounded(.up)))
+    }
+
+    /// Vero se i fotogrammi decodificati bastano anche per disegnare a `destinazione`: la stessa immagine a una misura
+    /// che cade nello stesso gradino del deposito (una foto di 34 punti e una di 88, un banner largo e uno alto) può
+    /// chiederne di più.
+    func basta(per destinazione: CGSize, scala: CGFloat) -> Bool {
+        Self.latoLungo(larghezza: larghezzaFile, altezza: altezzaFile, destinazione: destinazione, scala: scala) <= latoDecodificato + 0.5
     }
 
     /// Vero se si anima. Un'animazione sfocata troppo grande per stare in memoria resta sul primo fotogramma: se no ogni
@@ -168,12 +189,15 @@ final class DepositoSequenze {
         // la sfocatura a gradini di un punto: il cursore del foglio non rifà la stessa immagine a ogni pixel
         let sfocatura = sfocatura.rounded()
         let chiave = "\(url.absoluteString)#\(Self.gradino(max(destinazione.width, destinazione.height) * scala))#\(Int(sfocatura))"
-        if let fatta = pronte[chiave] {
+        // nello stesso gradino può esserci la stessa immagine decodificata più piccola (la foto di una riga della classifica
+        // prima di quella del profilo, un banner largo prima di uno alto): se non basta per questa misura si decodifica di
+        // nuovo, e la più grande prende il suo posto
+        if let fatta = pronte[chiave], fatta.basta(per: destinazione, scala: scala) {
             ordine.removeAll { $0 == chiave }
             ordine.append(chiave)
             return fatta
         }
-        if let lavoro = inCorso[chiave] { return await lavoro.value }
+        if let lavoro = inCorso[chiave], let fatta = await lavoro.value, fatta.basta(per: destinazione, scala: scala) { return fatta }
         let lavoro = Task.detached(priority: .userInitiated) { () -> SequenzaImmagine? in
             guard let dati = await Self.leggi(url),
                   let sequenza = SequenzaImmagine(dati: dati, destinazione: destinazione, scala: scala, sfocatura: sfocatura) else { return nil }
@@ -186,8 +210,13 @@ final class DepositoSequenze {
         }
         inCorso[chiave] = lavoro
         let fatta = await lavoro.value
-        inCorso[chiave] = nil
-        if let fatta {
+        if inCorso[chiave] == lavoro { inCorso[chiave] = nil }
+        // una più piccola, finita dopo, non prende il posto di una più grande
+        if let fatta, (pronte[chiave]?.latoDecodificato ?? 0) <= fatta.latoDecodificato {
+            if let vecchia = pronte.removeValue(forKey: chiave) {
+                pesoTotale -= vecchia.costo
+                ordine.removeAll { $0 == chiave }
+            }
             pronte[chiave] = fatta
             ordine.append(chiave)
             pesoTotale += fatta.costo

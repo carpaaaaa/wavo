@@ -288,8 +288,14 @@ founder) ha dietro la sua scheda il banner. Codice in `Viste/VistaClassifica.swi
   `effettiSpenti` quando esce dallo scorrimento (`onScrollVisibilityChange`): fermi i giri dei temi, la luce delle
   decorazioni, i nomi che si muovono, le immagini animate; il Neon si ferma già da sé. Tutta la pagina mette
   `effettiSpenti` con «Reduce motion» o «Reduce profile effects», come la pagina del profilo. Nessuna immagine nuova:
-  i temi usano le immagini fatte una volta di `TemiMembri.swift` e `Insegna.swift` (con tre misure di foto in più le
-  cache restano sotto il tetto: 12 anelli, 96 pezzi d'insegna).
+  i temi usano le immagini fatte una volta di `TemiMembri.swift` e `Insegna.swift`. Attenzione al tetto della cache
+  degli anelli (`TelaTemi.anelli`, 12 immagini): con le foto a 88, 68, 56 e 34 punti è pieno; un'altra misura (il
+  pannello della jam, per esempio) la svuota e la rifà di continuo, quindi va alzato insieme.
+- Il deposito delle immagini (`DepositoSequenze` in `Design/ImmagineAnimata.swift`) teneva una decodifica per gradino
+  di misura: la foto di una riga (34 punti) e quella del profilo (88) cadono nello stesso gradino, e la prima arrivata
+  sarebbe servita anche all'altra, sgranata; lo stesso per un banner largo (profilo) e uno più alto (podio). Ora una
+  decodifica si riusa solo se ha abbastanza pixel per la misura chiesta (`SequenzaImmagine.basta`); se no si
+  decodifica di nuovo e la più grande prende il suo posto.
 - Lastra degli amici: a destra della classifica la stessa `LastraAmici` della Home («Friends listening», larga 250
   più i margini, in alto a 70 punti, con l'invito alla jam), coi dati che l'app ha già (`app.amici`, l'attività degli
   amici che condividono). La classifica le lascia 286 punti a destra, come la Home, e con la lastra arriva fino a lei
