@@ -588,6 +588,11 @@ test('peek: la richiesta alla stanza parte col segnale che la annulla dopo il te
   assert.ok(signal, 'il segnale arriva alla richiesta');
   assert.equal(signal.aborted, true, 'e la richiesta è annullata');
   assert.ok(Date.now() - started < 1000, 'dopo il tempo dato, non dopo');
+  // una stanza che non risponde e non guarda nemmeno il segnale: null lo stesso, dopo il tempo dato
+  const sorda = { JAM: { idFromName: (code) => code, get: () => ({ fetch: () => new Promise(() => {}) }) } };
+  const prima = Date.now();
+  assert.equal(await peek(sorda, 'ABCDEF', 50), null);
+  assert.ok(Date.now() - prima < 1000, 'non resta appesa');
   // una stanza che risponde: le sue informazioni
   const ok = { JAM: { idFromName: (code) => code, get: () => ({ fetch: async () => new Response(JSON.stringify({ people: [] })) }) } };
   assert.deepEqual(await peek(ok, 'ABCDEF', 50), { people: [] });

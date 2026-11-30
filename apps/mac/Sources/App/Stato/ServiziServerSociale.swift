@@ -259,7 +259,12 @@ final class ServerSociale: ServizioSociale {
 
     func salva(_ modifica: ModificaProfilo, passo: (PassoSalvataggio) -> Void) async throws -> Profilo {
         let client = self.client
-        if io == nil { io = try await alServer { try await client.me().user } }
+        if io == nil {
+            // anche il diritto: senza `perks` letto, per le scritture si vale come non membro
+            let me = try await alServer { try await client.me() }
+            io = me.user
+            perks = me.perks
+        }
         guard let io else { throw Avviso("You were signed out. Sign in again.") }
         let nome = modifica.nome.trimmingCharacters(in: .whitespaces)
         guard (1...32).contains(nome.count) else { throw Avviso("The name must be 1 to 32 characters.") }

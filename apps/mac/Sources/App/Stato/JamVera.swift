@@ -236,6 +236,9 @@ final class JamVera: ServizioJam {
 
     /// Lo stato della stanza nella forma delle pagine, e subito il lettore allineato.
     private func applica(_ nuovo: JamState) {
+        // la stanza passa a me (chi ospitava è uscito): titolo, riga e pubblica possono essere cambiati da quando sono
+        // entrato, e la matita e `imposta` (che manda solo quello che cambia) li vogliono come sono adesso
+        if let prima = stato, !prima.sonoIlPadrone, nuovo.hostID == mioID { Task { [weak self] in await self?.leggiAnnuncio() } }
         ultimo = nuovo
         let persone = Dictionary(nuovo.people.map { ($0.userID, persona($0)) }, uniquingKeysWith: { a, _ in a })
         let coda = nuovo.queue.map { voce in

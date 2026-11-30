@@ -151,15 +151,26 @@ function nowPlaying(track) {
 }
 
 /**
- * Chi c'è e cosa suona in una stanza, chiesto al suo Durable Object; null se non risponde (o non in tempo). Il segnale
- * annulla davvero la richiesta al Durable Object passati `timeoutMs` (di base 2 secondi): non resta appesa dopo.
+ * Chi c'è e cosa suona in una stanza, chiesto al suo Durable Object; null se non risponde (o non in tempo). Passati
+ * `timeoutMs` (di base 2 secondi) il segnale annulla la richiesta al Durable Object, così non resta appesa; e la
+ * risposta è null comunque, anche se il runtime non la annullasse: una stanza appesa non ferma la lista di tutti.
  */
 export async function peek(env, code, timeoutMs = INFO_TIMEOUT_MS) {
+  const annulla = new AbortController();
+  let timer = null;
   try {
-    const res = await roomStub(env, code).fetch('https://room/info', { signal: AbortSignal.timeout(timeoutMs) });
-    return res.ok ? await res.json() : null;
+    const tardi = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        annulla.abort();
+        resolve(null);
+      }, timeoutMs);
+    });
+    const res = await Promise.race([roomStub(env, code).fetch('https://room/info', { signal: annulla.signal }), tardi]);
+    return res?.ok ? await res.json() : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
