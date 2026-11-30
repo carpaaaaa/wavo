@@ -18,7 +18,15 @@ public sealed record InvitoJam(string Codice, Persona Da, DateTimeOffset Quando)
 /// </summary>
 public sealed class Server : Osservabile
 {
-    public static Server Comune { get; } = new();
+    /// <summary>
+    /// Il server dell'app, creato al primo uso. Non può essere un campo statico con un valore iniziale: i campi statici
+    /// prendono il loro valore nell'ordine in cui sono scritti, e questo veniva prima di <see cref="Scelto"/>. Il
+    /// costruttore leggeva <see cref="Scelto"/> quando valeva ancora falso, <see cref="InUso"/> restava falso per sempre e
+    /// <see cref="Apri"/> buttava via il biglietto di Google e di Discord senza dire niente (né controllo all'avvio, né
+    /// sessione ritrovata).
+    /// </summary>
+    public static Server Comune => comune.Value;
+    static readonly Lazy<Server> comune = new(() => new Server());
 
     public enum StatoServer
     {
@@ -29,8 +37,11 @@ public sealed class Server : Osservabile
         Pronto,
     }
 
-    /// <summary>Deciso una volta all'avvio: i servizi del server, tranne con <c>DATI_PROVA=1</c>. Le prove senza finestre non passano di qui.</summary>
-    public static bool Scelto { get; } = Environment.GetEnvironmentVariable("DATI_PROVA") != "1";
+    /// <summary>
+    /// I servizi del server, tranne con <c>DATI_PROVA=1</c> (l'ambiente non cambia mentre l'app gira). Letto ogni volta,
+    /// così non dipende dall'ordine in cui la classe prepara i suoi campi statici.
+    /// </summary>
+    public static bool Scelto => Environment.GetEnvironmentVariable("DATI_PROVA") != "1";
 
     /// <summary>Sul Mac vero negli scatti fuori schermo; su Windows non c'è: si tiene il nome per stare al passo col Mac.</summary>
     public static bool FuoriSchermo => false;
@@ -61,7 +72,8 @@ public sealed class Server : Osservabile
     InvitoJam? invitoJam;
     readonly HashSet<string> notificheViste = [];
 
-    public StatoServer Stato { get => stato; private set => Imposta(ref stato, value); }
+    /// <summary>Lo cambia il controllo dell'avvio (<see cref="Controlla"/>); le prove lo mettono a mano, senza chiedere al server vero.</summary>
+    public StatoServer Stato { get => stato; internal set => Imposta(ref stato, value); }
     /// <summary>Vero finché l'app usa i servizi del server; falso dopo «Use demo data».</summary>
     public bool InUso { get => inUso; private set => Imposta(ref inUso, value); }
     /// <summary>Una riga per la pagina d'accesso: un ritorno da Discord andato male, una sessione scaduta.</summary>
@@ -77,12 +89,13 @@ public sealed class Server : Osservabile
     /// <summary>
     /// Apre un indirizzo nel browser di sistema: solo https, o il server scelto (che in prova può essere http). Un
     /// indirizzo che arriva dal server non diventa mai un file o un programma da aprire. Le prove lo sostituiscono.
+    /// Se non si apre lancia un'eccezione: chi aspetta il ritorno dal browser lo dice subito, invece di aspettare cinque
+    /// minuti una pagina che non c'è.
     /// </summary>
     public Action<Uri> ApriNelBrowser { get; set; } = url =>
     {
-        if (!SiApreNelBrowser(url)) return;
-        try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception) { }
+        if (!SiApreNelBrowser(url)) throw new InvalidOperationException("This address doesn't open in the browser.");
+        Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
     };
 
     /// <summary>Vero se l'indirizzo si può dare al browser: https (<see cref="PlayerCore.RemoteAddress"/>) o sul server scelto.</summary>
@@ -128,11 +141,17 @@ public sealed class Server : Osservabile
         }
     }
 
-    ApiClient Costruisci()
+    /// <summary>
+    /// Solo per le prove: un client nuovo verso un altro server (uno finto su 127.0.0.1) e con un altro deposito del
+    /// token. Senza argomenti torna a quelli di serie.
+    /// </summary>
+    internal void Ricostruisci(Uri? indirizzo = null, ISessionStore? deposito = null) => Costruisci(indirizzo, deposito);
+
+    ApiClient Costruisci(Uri? indirizzo = null, ISessionStore? deposito = null)
     {
         var identita = new PlayerCloud.ClientIdentity(Marchio.Nome, Marchio.Versione, Environment.MachineName);
         // troppe richieste in poco tempo (un import grande): si aspetta e si riprova da soli, senza errori a metà
-        var nuovo = new ApiClient(Indirizzo, identita, store: Portachiavi.Deposito(), retry: RetryPolicy.Standard);
+        var nuovo = new ApiClient(indirizzo ?? Indirizzo, identita, store: new DepositoControllato(deposito ?? Portachiavi.Deposito()), retry: RetryPolicy.Standard);
         var vecchio = reporter;
         client = nuovo;
         // la presenza si ripete ogni 5 minuti mentre suona (i cambi partono subito); il server può chiedere altro
@@ -206,21 +225,30 @@ public sealed class Server : Osservabile
         if (client is not null && client.BaseUrl != Indirizzo && Account.Account is null) Costruisci();
         try
         {
-            if (!await Client.HealthAsync()) { Stato = StatoServer.Irraggiungibile; return; }
+            if (!await Client.HealthAsync())
+            {
+                DiarioAccesso.Scrivi("start", "server not healthy");
+                Stato = StatoServer.Irraggiungibile;
+                return;
+            }
         }
-        catch (Exception)
+        catch (Exception errore)
         {
+            DiarioAccesso.Scrivi("start", $"server unreachable: {DiarioAccesso.Descrivi(errore)}");
             Stato = StatoServer.Irraggiungibile;
             return;
         }
         try
         {
-            if (await Client.RestoreSessionAsync() is { } user) await Entrato(user);
+            var user = await Client.RestoreSessionAsync();
+            DiarioAccesso.Scrivi("start", user is null ? "server ok, no saved session" : "server ok, saved session restored");
+            if (user is not null) await Entrato(user);
             Stato = StatoServer.Pronto;
         }
-        catch (Exception)
+        catch (Exception errore)
         {
             // la rete è caduta proprio adesso: il token resta dov'è, si riprova
+            DiarioAccesso.Scrivi("start", $"session check failed: {DiarioAccesso.Descrivi(errore)}");
             Stato = StatoServer.Irraggiungibile;
         }
     }
@@ -251,7 +279,9 @@ public sealed class Server : Osservabile
     public async Task Entrato(PrivateUser user)
     {
         Sociale.Ricorda(user);
-        await Sincronizza();
+        // quello che si legge dopo l'accesso non ferma l'accesso: la sessione c'è già, le pagine lo rileggono da sole
+        try { await Sincronizza(); }
+        catch (Exception errore) { DiarioAccesso.Scrivi("sync", $"after sign-in: {DiarioAccesso.Descrivi(errore)}"); }
         Account.Account = Converti.AccountDa(user);
         Account.CodiceDiProva = null;
         AvvisoAccesso = null;
@@ -435,7 +465,9 @@ public sealed class Server : Osservabile
 
     /// <summary>
     /// <c>&lt;schema&gt;://accesso?ticket=…</c> dopo l'accesso con Discord o con Google, <c>&lt;schema&gt;://discord?ticket=…</c>
-    /// dopo il collegamento di Discord.
+    /// dopo il collegamento di Discord. Sono i ritorni che riaprono l'app da fuori: l'accesso dalla pagina d'accesso non
+    /// passa di qui, aspetta lo scambio lui stesso (<see cref="EntraColBiglietto"/>). Quello che va male finisce in
+    /// <see cref="AvvisoAccesso"/>, che la pagina d'accesso mostra, e nel diario.
     /// </summary>
     public void Apri(Uri url)
     {
@@ -448,25 +480,35 @@ public sealed class Server : Osservabile
         {
             return;
         }
-        catch (Exception)
+        catch (Exception errore)
         {
+            DiarioAccesso.Scrivi("return", $"callback not readable: {DiarioAccesso.Descrivi(errore)}");
             AvvisoAccesso = "The sign-in didn't come back right. Try again.";
             return;
         }
-        if (!InUso) return;
+        if (!InUso)
+        {
+            DiarioAccesso.Scrivi("return", "ignored: demo data in use");
+            return;
+        }
         switch (ritorno.Kind)
         {
             case DiscordAttemptKind.SignIn:
                 if (DiscordInCorso is not { Kind: DiscordAttemptKind.SignIn } tentativo)
                 {
+                    DiarioAccesso.Scrivi("return", "sign-in callback without an attempt in progress");
                     AvvisoAccesso = "This sign-in has expired. Try again.";
                     return;
                 }
                 DiscordInCorso = null;
-                _ = Scambia(ritorno.Ticket, tentativo.Verifier);
+                _ = ScambiaDaFuori(ritorno.Ticket, tentativo);
                 break;
             case DiscordAttemptKind.Link:
-                if (DiscordInCorso is not { Kind: DiscordAttemptKind.Link } collegamento) return;
+                if (DiscordInCorso is not { Kind: DiscordAttemptKind.Link } collegamento)
+                {
+                    DiarioAccesso.Scrivi("return", "link callback without an attempt in progress");
+                    return;
+                }
                 DiscordInCorso = null;
                 _ = FinisciCollegamento(ritorno.Ticket, collegamento.Verifier);
                 break;
@@ -474,17 +516,38 @@ public sealed class Server : Osservabile
         PortaDavanti?.Invoke();
     }
 
-    async Task Scambia(string biglietto, string segreto)
+    /// <summary>Google o Discord, dall'indirizzo con cui il giro è partito: serve solo alle parole degli avvisi.</summary>
+    static string Fornitore(DiscordAttempt tentativo) =>
+        tentativo.Url.AbsoluteUri.Contains("google", StringComparison.OrdinalIgnoreCase) ? "Google" : "Discord";
+
+    async Task ScambiaDaFuori(string biglietto, DiscordAttempt tentativo)
     {
+        try { await EntraColBiglietto(biglietto, tentativo.Verifier, Fornitore(tentativo)); }
+        catch (Exception errore) { AvvisoAccesso = Testi.Errore(errore); }
+    }
+
+    /// <summary>
+    /// Il biglietto tornato dal browser diventa la sessione (<c>POST /v1/auth/exchange</c>, col segreto del giro), poi si
+    /// entra. Se non va lancia un <see cref="Avviso"/> già in parole semplici, e lo scrive nel diario: chi aspetta (la
+    /// pagina d'accesso) lo mostra, niente resta in silenzio.
+    /// </summary>
+    internal async Task EntraColBiglietto(string biglietto, string segreto, string nome)
+    {
+        var dove = nome.ToLowerInvariant();
+        DiscordSignIn esito;
         try
         {
-            var esito = await Client.ExchangeDiscordTicketAsync(biglietto, segreto);
-            await Entrato(esito.User);
+            esito = await Client.ExchangeDiscordTicketAsync(biglietto, segreto);
         }
         catch (Exception errore)
         {
-            AvvisoAccesso = Testi.Errore(errore);
+            DiarioAccesso.Scrivi(dove, $"exchange failed: {DiarioAccesso.Descrivi(errore)}");
+            if (errore is ApiError { Kind: ApiErrorKind.InvalidTicket }) throw new Avviso($"The {nome} sign-in expired. Try again.");
+            throw Testi.Avviso(errore);
         }
+        DiarioAccesso.Scrivi(dove, "exchange ok, session saved");
+        await Entrato(esito.User);
+        DiarioAccesso.Scrivi(dove, esito.NeedsHandleReview ? "signed in, @name still to choose" : "signed in");
     }
 
     async Task FinisciCollegamento(string biglietto, string segreto)
@@ -499,6 +562,7 @@ public sealed class Server : Osservabile
         }
         catch (Exception errore)
         {
+            DiarioAccesso.Scrivi("discord", $"link finish failed: {DiarioAccesso.Descrivi(errore)}");
             AvvisoAccesso = Testi.Errore(errore);
         }
     }

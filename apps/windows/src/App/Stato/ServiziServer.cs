@@ -23,6 +23,7 @@ public static class Testi
     {
         if (errore is Avviso avviso) return avviso.Testo;
         if (errore is EmailDaConfermare conferma) return conferma.Message;
+        if (errore is DepositoNonScritto deposito) return deposito.Message;
         if (errore is not ApiError api) return "Something went wrong. Try again.";
         var nome = handle is null ? null : "@" + HandleRules.Normalize(handle);
         switch (api.Kind)
@@ -313,13 +314,16 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         }
         catch (ApiError errore) when (errore.Kind == ApiErrorKind.EmailNotVerified)
         {
+            DiarioAccesso.Scrivi("password", "email not confirmed yet");
             throw new EmailDaConfermare(string.IsNullOrEmpty(errore.Email) ? chi : errore.Email);
         }
         catch (Exception errore)
         {
+            DiarioAccesso.Scrivi("password", $"failed: {DiarioAccesso.Descrivi(errore)}");
             throw Testi.Avviso(errore);
         }
         await server.Entrato(user);
+        DiarioAccesso.Scrivi("password", "signed in");
     }
 
     /// <summary>Entra con Discord nel browser predefinito; torna quando l'accesso è finito (o non è andato, o è annullato).</summary>
@@ -331,19 +335,38 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     /// <summary>
     /// L'accesso fatto nel browser, uguale per Google e Discord. L'app ascolta su 127.0.0.1 (<see cref="LoopbackReceiver"/>)
     /// e passa la porta al server, che alla fine riporta lì il browser col biglietto: niente domande del browser, con
-    /// qualunque browser. Il biglietto si scambia con la sessione come sempre (<see cref="Server.Apri"/>). Si aspetta al
-    /// massimo cinque minuti; annullare (il tasto «Cancel» della pagina d'accesso) chiude tutto, come sul Mac.
+    /// qualunque browser. Il biglietto si scambia con la sessione (<see cref="Server.EntraColBiglietto"/>) prima di
+    /// tornare: o si è dentro, o arriva un <see cref="Avviso"/> da mostrare. Si aspetta al massimo cinque minuti; annullare
+    /// (il tasto «Cancel» della pagina d'accesso) chiude tutto, come sul Mac. Ogni passo va nel diario dell'accesso.
     /// </summary>
     async Task EntraNelBrowser(bool google, CancellationToken annulla)
     {
         var nome = google ? "Google" : "Discord";
+        var dove = nome.ToLowerInvariant();
+        DiarioAccesso.Scrivi(dove, $"start, app {Marchio.Versione} on {Environment.OSVersion.VersionString}");
         using var ricevitore = new LoopbackReceiver(Marchio.Nome);
-        var porta = await ricevitore.StartAsync();
+        int porta;
+        try { porta = await ricevitore.StartAsync(); }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi(dove, $"receiver did not start: {DiarioAccesso.Descrivi(errore)}");
+            throw new Avviso($"{Marchio.Nome} can't listen for the {nome} sign-in on this computer. Restart the app and try again.");
+        }
+        DiarioAccesso.Scrivi(dove, $"receiver listening on 127.0.0.1:{porta}");
         var tentativo = google ? Client.StartGoogleSignIn(returnPort: porta) : Client.StartDiscordSignIn(returnPort: porta);
         (int Stato, string? Codice) sondato;
         try { sondato = await Server.Sonda(tentativo.Url).WaitAsync(annulla); }
-        catch (OperationCanceledException) when (annulla.IsCancellationRequested) { return; }
-        catch (Exception) { throw new Avviso("Can't reach the server. Check your connection."); }
+        catch (OperationCanceledException) when (annulla.IsCancellationRequested)
+        {
+            DiarioAccesso.Scrivi(dove, "cancelled");
+            return;
+        }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi(dove, $"start url not reachable: {errore.GetType().Name}");
+            throw new Avviso("Can't reach the server. Check your connection.");
+        }
+        DiarioAccesso.Scrivi(dove, $"start url answered {sondato.Stato}{(sondato.Codice is { } codice ? " " + codice : "")}");
         if (sondato.Codice == "not_configured" || sondato.Stato == 404) throw new Avviso($"{nome} sign-in isn't set up yet.");
         if (sondato.Stato is < 300 or >= 400) throw new Avviso($"{nome} sign-in isn't available right now. Try again.");
         await AspettaIlBrowser(ricevitore, tentativo, nome, annulla);
@@ -352,13 +375,21 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     /// <summary>
     /// Dal browser aperto al ritorno: il tentativo (col suo segreto) resta in <see cref="Server.DiscordInCorso"/> solo
     /// finché si aspetta. Annullato, scaduto o andato male, il ricevitore smette di ascoltare e il tentativo si dimentica:
-    /// un accesso dopo non trova un segreto vecchio.
+    /// un accesso dopo non trova un segreto vecchio. Col biglietto si aspetta anche lo scambio: un errore lì arriva a chi
+    /// ha chiamato come <see cref="Avviso"/>, mai in silenzio.
     /// </summary>
     internal async Task AspettaIlBrowser(LoopbackReceiver ricevitore, DiscordAttempt tentativo, string nome, CancellationToken annulla)
     {
+        var dove = nome.ToLowerInvariant();
         server.DiscordInCorso = tentativo;
         server.AvvisoAccesso = null;
-        server.ApriNelBrowser(tentativo.Url);
+        try { ApriBrowser(tentativo.Url, nome); }
+        catch (Avviso)
+        {
+            Dimentica(tentativo);
+            throw;
+        }
+        DiarioAccesso.Scrivi(dove, "browser opened, waiting");
         LoopbackReceiver.Outcome esito;
         try
         {
@@ -366,24 +397,48 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         }
         catch (LoopbackReceiver.Failure errore) when (errore.Kind == LoopbackReceiver.FailureKind.TimedOut)
         {
+            DiarioAccesso.Scrivi(dove, "nothing came back from the browser in 5 minutes");
             Dimentica(tentativo);
             throw new Avviso($"The {nome} sign-in took too long. Try again.");
         }
-        catch (LoopbackReceiver.Failure)
+        catch (LoopbackReceiver.Failure errore)
         {
+            DiarioAccesso.Scrivi(dove, $"stopped waiting: {DiarioAccesso.Descrivi(errore)}");
             ricevitore.Cancel();
             Dimentica(tentativo);
             return;
         }
         server.PortaDavanti?.Invoke();
-        if (esito.Ticket is { } biglietto && Uri.TryCreate($"{Marchio.Schema}://accesso?ticket={Uri.EscapeDataString(biglietto)}", UriKind.Absolute, out var ritorno))
-        {
-            server.Apri(ritorno);
-        }
-        else
+        DiarioAccesso.Scrivi(dove, esito.Ticket is not null ? "browser came back with a ticket" : $"browser came back with error {esito.Error ?? "-"}");
+        if (esito.Ticket is not { } biglietto)
         {
             Dimentica(tentativo);
             throw new Avviso(Motivo(esito.Error, nome));
+        }
+        // il tentativo è usato: un secondo ritorno dal browser non trova più il segreto
+        Dimentica(tentativo);
+        if (!server.InUso)
+        {
+            DiarioAccesso.Scrivi(dove, "ignored: demo data in use");
+            return;
+        }
+        await server.EntraColBiglietto(biglietto, tentativo.Verifier, nome);
+    }
+
+    /// <summary>
+    /// Apre il browser predefinito. Se Windows non ci riesce (nessun browser predefinito, un indirizzo rifiutato) lo dice
+    /// con un <see cref="Avviso"/> e una riga nel diario: prima si restava cinque minuti ad aspettare senza un perché.
+    /// </summary>
+    void ApriBrowser(Uri url, string nome)
+    {
+        try
+        {
+            server.ApriNelBrowser(url);
+        }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi(nome.ToLowerInvariant(), $"browser did not open: {DiarioAccesso.Descrivi(errore)}");
+            throw new Avviso($"Can't open your browser for {nome}. Check that Windows has a default browser and try again.");
         }
     }
 
@@ -402,8 +457,16 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     public async Task Collega(AccountEsterno esterno, CancellationToken annulla = default)
     {
         var nome = Nome(esterno);
+        var dove = nome.ToLowerInvariant();
+        DiarioAccesso.Scrivi(dove, "link: start");
         using var ricevitore = new LoopbackReceiver(Marchio.Nome);
-        var porta = await ricevitore.StartAsync();
+        int porta;
+        try { porta = await ricevitore.StartAsync(); }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi(dove, $"link: receiver did not start: {DiarioAccesso.Descrivi(errore)}");
+            throw new Avviso($"{Marchio.Nome} can't listen for {nome} on this computer. Restart the app and try again.");
+        }
         DiscordAttempt tentativo;
         try
         {
@@ -413,13 +476,16 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         }
         catch (ApiError errore) when (errore.Code == "not_configured")
         {
+            DiarioAccesso.Scrivi(dove, "link: not configured on the server");
             throw new Avviso($"{nome} isn't set up yet.");
         }
         catch (Exception errore)
         {
+            DiarioAccesso.Scrivi(dove, $"link: start failed: {DiarioAccesso.Descrivi(errore)}");
             throw new Avviso(Testi.Errore(errore));
         }
-        server.ApriNelBrowser(tentativo.Url);
+        ApriBrowser(tentativo.Url, nome);
+        DiarioAccesso.Scrivi(dove, $"link: browser opened, waiting on 127.0.0.1:{porta}");
         LoopbackReceiver.Outcome esito;
         try
         {
@@ -428,13 +494,16 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         }
         catch (LoopbackReceiver.Failure errore) when (errore.Kind == LoopbackReceiver.FailureKind.TimedOut)
         {
+            DiarioAccesso.Scrivi(dove, "link: nothing came back from the browser in 5 minutes");
             throw new Avviso($"Connecting {nome} took too long. Try again.");
         }
-        catch (LoopbackReceiver.Failure)
+        catch (LoopbackReceiver.Failure errore)
         {
+            DiarioAccesso.Scrivi(dove, $"link: stopped waiting: {DiarioAccesso.Descrivi(errore)}");
             return;
         }
         server.PortaDavanti?.Invoke();
+        DiarioAccesso.Scrivi(dove, esito.Ticket is not null ? "link: browser came back with a ticket" : $"link: browser came back with error {esito.Error ?? "-"}");
         if (esito.Ticket is not { } biglietto)
         {
             if (esito.Error is "google_taken" or "discord_taken")
@@ -446,14 +515,17 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
             if (esterno == AccountEsterno.Google) await Client.FinishGoogleLinkAsync(biglietto, tentativo.Verifier);
             else await Client.FinishDiscordLinkAsync(biglietto, tentativo.Verifier);
         }
-        catch (ApiError errore) when (errore.Code is "google_taken" or "discord_taken")
-        {
-            throw new Avviso($"This {nome} account is already connected to another {Marchio.Nome} account.");
-        }
         catch (Exception errore)
         {
-            throw new Avviso(Testi.Errore(errore));
+            DiarioAccesso.Scrivi(dove, $"link: finish failed: {DiarioAccesso.Descrivi(errore)}");
+            throw errore switch
+            {
+                ApiError { Code: "google_taken" or "discord_taken" } => new Avviso($"This {nome} account is already connected to another {Marchio.Nome} account."),
+                ApiError { Kind: ApiErrorKind.InvalidTicket } => new Avviso($"Connecting {nome} expired. Try again."),
+                _ => new Avviso(Testi.Errore(errore)),
+            };
         }
+        DiarioAccesso.Scrivi(dove, "link: connected");
         await RileggiAccount();
     }
 
@@ -475,11 +547,18 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
         await RileggiAccount();
     }
 
-    /// <summary>L'account com'è adesso sul server: dopo un collegamento cambiano i modi per entrare.</summary>
+    /// <summary>
+    /// L'account com'è adesso sul server: dopo un collegamento cambiano i modi per entrare. Se il server non risponde
+    /// vale il profilo che il client ha già aggiornato da sé (collegato o scollegato), così la pagina non mente.
+    /// </summary>
     async Task RileggiAccount()
     {
         try { Account = Converti.AccountDa((await Client.MeAsync()).User); }
-        catch (Exception) { }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi("account", $"reload failed: {DiarioAccesso.Descrivi(errore)}");
+            if (Client.CurrentUser is { } ricordato) Account = Converti.AccountDa(ricordato);
+        }
     }
 
     /// <summary>Il motivo, in parole semplici, per cui l'accesso nel browser non è andato.</summary>
@@ -501,7 +580,12 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     {
         var tentativo = await AlServer.Fai(() => Client.StartDiscordLinkAsync());
         server.DiscordInCorso = tentativo;
-        server.ApriNelBrowser(tentativo.Url);
+        try { ApriBrowser(tentativo.Url, "Discord"); }
+        catch (Avviso)
+        {
+            Dimentica(tentativo);
+            throw;
+        }
     }
 
     public Task Esci() => server.Esci();

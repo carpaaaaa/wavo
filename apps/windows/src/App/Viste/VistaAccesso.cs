@@ -1,5 +1,5 @@
 // Traduzione di apps/mac/Sources/App/Viste/VistaAccesso.swift. La riga «Can't reach the server» e il codice del server
-// locale arrivano con il servizio vero dell'account (sul Mac `Server.comune`), che qui non c'è ancora.
+// locale non ci sono ancora; l'avviso del server (un ritorno dal browser andato male, la sessione scaduta) sì.
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -33,11 +33,17 @@ public sealed class VistaAccesso : UserControl
     DispatcherTimer? orologio;
     CancellationTokenSource? handleAnnulla;
     CancellationTokenSource? nelBrowser;
+    /// <summary>Il server, quando l'account è il suo (con i dati di prova no): come <c>conServer</c> sul Mac.</summary>
+    readonly Server? server;
+
+    /// <summary>L'errore da mostrare: quello dell'ultima azione, se no quello arrivato dal server (un ritorno dal browser, la sessione scaduta).</summary>
+    string? Avviso => errore ?? server?.AvvisoAccesso;
 
     /// <param name="prova">Solo per le prove (<c>PROVA_ACCESSO</c>): «crea» o «codice».</param>
     public VistaAccesso(AppModel app, string? prova = null)
     {
         this.app = app;
+        if (app.Servizi.Account is ServerAccount) server = Server.Comune;
         switch (prova)
         {
             case "crea":
@@ -53,6 +59,25 @@ public sealed class VistaAccesso : UserControl
         if (handle.Length > 0) ControllaHandle();
         if (aspettaCodice) Conta();
         DetachedFromVisualTree += (_, _) => orologio?.Stop();
+        if (server is not null) this.Osserva(server, Disegna, nameof(Server.AvvisoAccesso), nameof(Server.Stato));
+    }
+
+    /// <summary>Il server non risponde: lo si dice sopra il modulo, con «Try again».</summary>
+    Control RigaServer()
+    {
+        var titolo = Testo("Can't reach the server", 13, Peso.Semi, "Inchiostro2");
+        var riprova = PulsanteParole("Try again", () => Lavori.Avvia(server!.Controlla), "AccentoTesto");
+        titolo.HorizontalAlignment = riprova.HorizontalAlignment = HorizontalAlignment.Center;
+        var riga = Pila(6, titolo, riprova);
+        riga.Margin = new Thickness(0, 0, 0, 22);
+        return riga;
+    }
+
+    /// <summary>Una nuova azione: via l'errore di prima e l'avviso del server.</summary>
+    void PulisciAvvisi()
+    {
+        errore = null;
+        if (server is not null) server.AvvisoAccesso = null;
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
@@ -74,8 +99,12 @@ public sealed class VistaAccesso : UserControl
     {
         colonna.Children.Clear();
         colonna.Children.Add(Nome());
+        if (server?.Stato == Server.StatoServer.Irraggiungibile) colonna.Children.Add(RigaServer());
+        // all'avvio, mentre si chiede al server se c'è e se la sessione salvata vale: solo il nome, niente modulo che
+        // poi sparisce (come sul Mac)
+        if (server?.Stato == Server.StatoServer.Controllo) return;
         if (aspettaCodice) { colonna.Children.Add(PassoCodice()); return; }
-        var schede = new SegmentiPiano<Modo>([(Modo.Entra, "Sign in"), (Modo.Crea, "Create account")], modo, m => { modo = m; errore = null; Disegna(); })
+        var schede = new SegmentiPiano<Modo>([(Modo.Entra, "Sign in"), (Modo.Crea, "Create account")], modo, m => { modo = m; PulisciAvvisi(); Disegna(); })
         { Margin = new Thickness(0, 0, 0, 20) };
         colonna.Children.Add(schede);
         colonna.Children.Add(modo == Modo.Entra ? ModuloEntra() : ModuloCrea());
@@ -88,7 +117,7 @@ public sealed class VistaAccesso : UserControl
         var pila = Pila(10,
             new Campo("Email or @name", login, t => login = t, altezza: 40, invio: Entra),
             new Campo("Password", password, t => password = t, sicuro: true, altezza: 40, invio: Entra));
-        if (errore is not null) pila.Children.Add(RigaAvviso(errore).Margine(14, 0, 14, 0));
+        if (Avviso is { } avviso) pila.Children.Add(RigaAvviso(avviso).Margine(14, 0, 14, 0));
         pila.Children.Add(new PillolaLarga("Sign in", Entra, attesa: attesa) { Margin = new Thickness(0, 6, 0, 0) });
         pila.Children.Add(new PillolaLarga("Continue with Google", ConGoogle, quieta: true, logo: new LogoGoogle(), attesa: attesaGoogle));
         pila.Children.Add(new PillolaLarga("Continue with Discord", ConDiscord, quieta: true, attesa: attesaDiscord));
@@ -107,6 +136,9 @@ public sealed class VistaAccesso : UserControl
     Control ModuloCrea()
     {
         statoHandle.Margin = new Thickness(14, 0);
+        // la riga sotto il nome resta la stessa fra un disegno e l'altro: prima si stacca dalla pila vecchia, se no
+        // Avalonia si ferma («already has a visual parent») al secondo disegno, per esempio premendo «Create account»
+        (statoHandle.Parent as Panel)?.Children.Remove(statoHandle);
         StatoHandle();
         var forza = new Decorator { Child = Forza() };
         var pila = Pila(10,
@@ -119,7 +151,7 @@ public sealed class VistaAccesso : UserControl
                 ControllaHandle();
             }, prefisso: "@", altezza: 40, invio: Crea), statoHandle),
             new Campo("Name others see", nome, t => nome = t, altezza: 40, invio: Crea));
-        if (errore is not null) pila.Children.Add(RigaAvviso(errore).Margine(14, 0, 14, 0));
+        if (Avviso is { } avviso) pila.Children.Add(RigaAvviso(avviso).Margine(14, 0, 14, 0));
         pila.Children.Add(new PillolaLarga("Create account", Crea, attesa: attesa) { Margin = new Thickness(0, 6, 0, 0) });
         return pila;
     }
@@ -237,7 +269,7 @@ public sealed class VistaAccesso : UserControl
     {
         if (attesaGoogle || attesaDiscord) return;
         if (google) attesaGoogle = true; else attesaDiscord = true;
-        errore = null;
+        PulisciAvvisi();
         nelBrowser = new CancellationTokenSource();
         var annulla = nelBrowser;
         Disegna();
@@ -285,7 +317,7 @@ public sealed class VistaAccesso : UserControl
     {
         if (attesa) return;
         attesa = true;
-        errore = null;
+        PulisciAvvisi();
         Disegna();
         Lavori.Avvia(async () =>
         {

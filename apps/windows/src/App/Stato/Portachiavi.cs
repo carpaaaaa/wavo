@@ -38,3 +38,33 @@ public sealed class CredenzialiWindows(string servizio = Marchio.Identificativo,
     public void Clear() => deposito.Clear();
 }
 #endif
+
+/// <summary>
+/// Il token non si è potuto salvare (su Windows la Gestione credenziali ha detto di no): la sessione appena aperta sul
+/// server non resterebbe, quindi l'accesso non si considera fatto. Il testo è già quello da mostrare.
+/// </summary>
+public sealed class DepositoNonScritto(Exception causa) : Exception("Windows couldn't save your sign-in. Try again, or restart the app.", causa);
+
+/// <summary>
+/// Il deposito del sistema con gli errori detti in chiaro: un salvataggio che non va diventa <see cref="DepositoNonScritto"/>
+/// e finisce nel diario dell'accesso, invece di un errore generico.
+/// </summary>
+public sealed class DepositoControllato(ISessionStore dentro) : ISessionStore
+{
+    public string? Load() => dentro.Load();
+
+    public void Save(string token)
+    {
+        try
+        {
+            dentro.Save(token);
+        }
+        catch (Exception errore)
+        {
+            DiarioAccesso.Scrivi("store", $"save failed: {DiarioAccesso.Descrivi(errore)}");
+            throw new DepositoNonScritto(errore);
+        }
+    }
+
+    public void Clear() => dentro.Clear();
+}
