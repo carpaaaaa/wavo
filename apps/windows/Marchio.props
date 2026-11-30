@@ -4,7 +4,7 @@
     <AppNome>Wavo</AppNome>
     <AppId>com.carpa.wavo</AppId>
     <AppSchema>wavo</AppSchema>
-    <AppVersione>0.1.0</AppVersione>
+    <AppVersione>0.1.1</AppVersione>
     <Product>Wavo</Product>
   </PropertyGroup>
 </Project>
