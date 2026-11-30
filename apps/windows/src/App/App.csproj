@@ -43,5 +43,8 @@
   <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">
     <ProjectReference Include="../PlayerWeb/PlayerWeb.csproj" />
     <ProjectReference Include="../PlayerWindows/PlayerWindows.csproj" />
+    <!-- l'installatore (MIT): gestisce installazione e disinstallazione, Program.Main lo avvia per primo.
+         Stessa versione di vpk in Scripts/pacchetto.sh. -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>

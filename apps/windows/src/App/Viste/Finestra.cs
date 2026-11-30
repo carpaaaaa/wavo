@@ -28,6 +28,16 @@ public sealed class Finestra : Window
         Width = 1280; Height = 800;
         MinWidth = 1080; MinHeight = 680;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+#if WINDOWS
+        // l'icona di Assets/AppIcon.ico (Scripts/icona.swift) anche per la finestra: Alt+Tab e barra delle applicazioni.
+        // Senza, Avalonia non ne mette nessuna e Windows mostra quella generica.
+        try
+        {
+            var assembly = typeof(Finestra).Assembly.GetName().Name;
+            Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri($"avares://{assembly}/Assets/AppIcon.ico")));
+        }
+        catch (Exception) { }
+#endif
         Opened += (_, _) => StaNelloSchermo();
         ExtendClientAreaToDecorationsHint = true;
         // della barra del titolo disegnata restano solo i tre pulsanti di Windows: niente titolo scritto in alto a

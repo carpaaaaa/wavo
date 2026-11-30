@@ -12,6 +12,12 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+#if WINDOWS
+        // Prima di tutto l'installatore (Velopack): installando e disinstallando avvia l'app con --veloapp-install o
+        // --veloapp-uninstall e aspetta che esca; qui fa il suo lavoro ed esce subito, senza finestre. Avviata a mano,
+        // o fuori da un'installazione, torna indietro e l'app parte come sempre.
+        if (OperatingSystem.IsWindows()) Velopack.VelopackApp.Build().Run();
+#endif
         // una copia sola: se c'è già, la si porta davanti e questa esce
         using var istanza = IstanzaSola.Prendi(Marchio.Identificativo);
         if (istanza is null) return;

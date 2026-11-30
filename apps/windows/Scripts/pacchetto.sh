@@ -16,10 +16,13 @@
 #     restano una voce sola;
 #   - WebView2 come requisito: se manca (Windows 10) il Setup lo scarica da Microsoft e lo installa.
 #
-# Velopack avvia l'app con --veloapp-install (e --veloapp-uninstall) e aspetta che esca; un'app che non lo sa apre la
-# finestra, viene chiusa a forza dopo 30 secondi e il Setup mostra un avviso. Finché Program.Main non chiama
-# VelopackApp.Build().Run() (la strada giusta, nel codice dell'app), lo script mette nella sola copia di build un file
-# che esce subito con quei parametri, prima di Main. Quando nel client c'è VelopackApp, il file non si aggiunge più.
+# Velopack avvia l'app con --veloapp-install (e --veloapp-uninstall) e aspetta che esca: lo gestisce
+# VelopackApp.Build().Run() in testa a Program.Main (pacchetto Velopack in App.csproj, stessa versione di vpk). Senza,
+# l'app aprirebbe la finestra, verrebbe chiusa a forza dopo 30 secondi e il Setup mostrerebbe un avviso: lo script si
+# ferma. vpk controlla anche lui che l'eseguibile usi Velopack.
+#
+# L'icona è src/App/Assets/AppIcon.ico (Scripts/icona.swift la rifà dall'icona del Mac): va nell'eseguibile, nella
+# finestra e nel Setup.
 #
 # Gli installatori non sono firmati: SmartScreen avvisa finché non c'è una firma (nota Mind «Wavo per Windows»).
 #
@@ -65,33 +68,10 @@ id=$(marchio AppId)
 versione=$(marchio AppVersione)
 [[ -n "$nome" && -n "$id" && -n "$versione" ]] || { echo "Fermato: non leggo AppNome, AppId e AppVersione in apps/windows/Marchio.props."; exit 1 }
 
-if grep -rqs "VelopackApp" "$win/src/App" --include='*.cs'; then
-  ganci=0
-else
-  ganci=1
-  cat > "$win/src/App/GanciInstallatore.g.cs" <<'CS'
-// Generato da apps/windows/Scripts/pacchetto.sh nella sola copia di build degli installatori: non sta nel repo.
-// L'installatore avvia l'app con --veloapp-install o --veloapp-uninstall e aspetta che esca: qui si esce subito,
-// prima di Main. Quando Program.Main chiamerà VelopackApp.Build().Run(), lo script non aggiunge più questo file.
-using System.Runtime.CompilerServices;
-
-namespace App;
-
-static class GanciInstallatore
-{
-#pragma warning disable CA2255
-    [ModuleInitializer]
-    internal static void Controlla()
-    {
-        foreach (var parametro in Environment.GetCommandLineArgs())
-        {
-            if (parametro.StartsWith("--veloapp-", StringComparison.Ordinal)) Environment.Exit(0);
-        }
-    }
-#pragma warning restore CA2255
-}
-CS
-fi
+grep -qs "VelopackApp.Build()" "$win/src/App/Program.cs" \
+  || { echo "Fermato: Program.Main non avvia VelopackApp: l'installatore aspetterebbe 30 secondi e mostrerebbe un avviso."; exit 1 }
+icona="$win/src/App/Assets/AppIcon.ico"
+[[ -f "$icona" ]] || { echo "Fermato: manca src/App/Assets/AppIcon.ico (swift apps/windows/Scripts/icona.swift)."; exit 1 }
 
 # Il tipo di processore scritto nell'intestazione di un eseguibile Windows, e se è un'app con finestre.
 pe() {
@@ -104,6 +84,17 @@ pe = struct.unpack_from("<I", d, 0x3C)[0]
 macchina = {0x8664: "x64", 0xAA64: "arm64", 0x14C: "x86"}.get(struct.unpack_from("<H", d, pe + 4)[0], "?")
 sottosistema = {2: "finestre", 3: "console"}.get(struct.unpack_from("<H", d, pe + 24 + 68)[0], "?")
 print(macchina, sottosistema)
+PY
+}
+
+# L'icona dentro un eseguibile: c'è se dentro si trova la sua immagine più grande (256 pixel), così com'è nel .ico.
+ha_icona() {
+  python3 -I - "$icona" "$1" <<'PY'
+import struct, sys
+ico = open(sys.argv[1], "rb").read()
+voci = [struct.unpack_from("<BBBBHHII", ico, 6 + 16 * i) for i in range(struct.unpack_from("<H", ico, 4)[0])]
+grande = max(voci, key=lambda v: v[0] or 256)
+sys.exit(0 if ico[grande[7]:grande[7] + grande[6]] in open(sys.argv[2], "rb").read() else 1)
 PY
 }
 
@@ -126,22 +117,18 @@ for arch in x64 arm64; do
     [[ -f "$lavoro/publish/win-$arch/$nativa" ]] || fallito "manca $nativa nella pubblicazione per $arch"
     [[ "$(pe "$lavoro/publish/win-$arch/$nativa")" == "$arch "* ]] || fallito "$nativa per $arch è «$(pe "$lavoro/publish/win-$arch/$nativa")»"
   done
-  if (( ganci )); then
-    LC_ALL=C grep -q "$(printf -- '--veloapp-' | iconv -f UTF-8 -t UTF-16LE)" "$lavoro/publish/win-$arch/$nome.dll" \
-      || fallito "nella pubblicazione per $arch manca l'uscita per l'installatore"
-  fi
+  [[ -f "$lavoro/publish/win-$arch/Velopack.dll" ]] || fallito "manca Velopack.dll nella pubblicazione per $arch"
+  ha_icona "$exe" || fallito "$nome.exe per $arch non ha l'icona"
   echo "  win-$arch: $(ls "$lavoro/publish/win-$arch" | wc -l | tr -d ' ') file, $(du -sh "$lavoro/publish/win-$arch" | cut -f1 | tr -d ' ')"
 done
 
 passo "3/4 Installatori"
-icona=()
-[[ -f "$win/src/App/Assets/AppIcon.ico" ]] && icona=(--icon "$win/src/App/Assets/AppIcon.ico")
 for arch in x64 arm64; do
   pacchi="$lavoro/velopack/win-$arch"
-  # [win]: da Velopack 0.0.1053 si impacchetta per Windows anche dal Mac (senza firma: --signParams vuole Windows).
+  # [win]: si impacchetta per Windows anche dal Mac (senza firma: --signParams vuole Windows).
   "$vpk" '[win]' pack --packId "$id" --packVersion "$versione" --packTitle "$nome" --packAuthors "Char Studio" \
     --packDir "$lavoro/publish/win-$arch" --mainExe "$nome.exe" --runtime "win-$arch" --channel "win-$arch" \
-    --framework webview2 --aumid "$id" --noPortable --skipVeloAppCheck "${icona[@]}" \
+    --framework webview2 --aumid "$id" --noPortable --icon "$icona" \
     --outputDir "$pacchi" >> "$log" 2>&1 || fallito "Velopack per $arch"
   setup=("$pacchi"/*-Setup.exe(N))
   (( ${#setup} == 1 )) || fallito "Velopack per $arch non ha fatto un Setup.exe solo"
@@ -155,6 +142,7 @@ for arch in x64 arm64; do
   done
   [[ "$manifesto" == *"<shortcutAumid>$id</shortcutAumid>"* ]] || { print -r -- "$manifesto" >> "$log"; fallito "nel pacchetto per $arch la voce della barra non è $id"; }
   [[ "$(pe "${setup[1]}")" == "$arch "* ]] || fallito "il Setup per $arch è «$(pe "${setup[1]}")»"
+  ha_icona "${setup[1]}" || fallito "il Setup per $arch non ha l'icona"
   cp "${setup[1]}" "$uscita/$nome-Setup-$arch.exe"
 done
 
@@ -166,5 +154,4 @@ for arch in x64 arm64; do
   echo "  $nome $versione, commit $commit, $(pe "$f"), $(stat -f %z "$f") byte ($(du -h "$f" | cut -f1 | tr -d ' '))"
   echo "  SHA-256 $(shasum -a 256 "$f" | cut -d' ' -f1)"
 done
-(( ganci )) && echo "Nota: l'uscita per l'installatore è stata aggiunta solo alla copia di build (in Program.Main manca VelopackApp)."
 echo "Non firmati: SmartScreen avvisa al primo avvio."
