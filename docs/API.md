@@ -798,7 +798,7 @@ an http or https artwork. `title` is always a text here, since only rooms with a
 
 Socket messages are JSON with a `t` field.
 
-Client to server: `ping { c }`, `queue.add { tracks, next? }`, `queue.remove { id }`, `queue.move { id, after? }`,
+Client to server: `ping { c }`, `queue.add { tracks, next? }`, `queue.autoplay { tracks, after }`, `queue.remove { id }`, `queue.move { id, after? }`,
 `play { position_ms? }`, `pause`, `seek { position_ms }`, `skip { to }` (`next`, `prev` or an item id),
 `settings { guests_can_add?, guests_can_control? }`, `kick { user_id }`, `host { user_id }`, `react { emoji }`, `end`.
 
@@ -807,7 +807,18 @@ Server to client: `pong { c, s }`, `state { rev, server_time, host_id, settings,
 
 - Every change sends the whole `state` to everyone, with a higher `rev`.
 - `pong` carries `s`, the server time, and the `c` the client sent.
-- `queue.add` appends, or with `next: true` inserts right after the current item. It never starts playback.
+- `queue.add` appends, or with `next: true` inserts right after the current item. It never starts playback. An
+  append goes before the autoplay items that have not played yet: a song someone picked comes before the filler.
+- `queue.autoplay` keeps the music going when the queue runs out. The host's app picks the recommended tracks and
+  sends them with `after`, the id of the last queue item it saw. Rules: host only (`autoplay_not_host`); 1 to 10
+  valid tracks (`autoplay_invalid`); something is current and fewer than 2 items follow it
+  (`autoplay_not_needed`); `after` is still the last item (`autoplay_stale`), so two appends never stack up (a
+  second device of the host, a song added meanwhile). Tracks without `duration_ms`, and songs already in the queue
+  or dropped from it recently (same `key`, or same title without tails like "(Live)" and same first artist) are
+  skipped; when none is left: `autoplay_duplicates`. The items carry `autoplay: true` and `added_by: null`. When the
+  room had stopped at the end of the last track, the first new item starts at once. To make room, the oldest
+  played items leave the queue so it stays at 150 at most after an autoplay append. Clients ignore the `autoplay_*`
+  errors.
 - `queue.move` without `after` moves to the front.
 - `play` with nothing current starts the first item. `play` on a track that reached its end restarts it.
 - `skip` starts the target at 0, playing. `skip next` on the last item answers `error end_of_queue`.
@@ -817,7 +828,8 @@ Server to client: `pong { c, s }`, `state { rev, server_time, host_id, settings,
 - `react` reaches everyone, the sender included. More than one every 250 ms per socket is dropped.
 - Error codes: `forbidden`, `not_found`, `bad_message`, `unknown_type`, `invalid_tracks`, `invalid_track`,
   `snapshot_too_large`, `queue_full`, `empty_queue`, `nothing_playing`, `end_of_queue`, `invalid_position`,
-  `invalid_settings`, `invalid_emoji`, `kicked`, `account_deleted`.
+  `invalid_settings`, `invalid_emoji`, `kicked`, `account_deleted`, and for `queue.autoplay` `autoplay_not_host`,
+  `autoplay_invalid`, `autoplay_not_needed`, `autoplay_stale`, `autoplay_duplicates`.
 
 `current` is `{ item_id, position_ms, at, playing }`: the position was `position_ms` at server time `at`. A client
 estimates its clock offset from a few `ping`/`pong` round trips, computes where playback should be right now, seeks
@@ -825,7 +837,7 @@ when it is off by more than 1.5 s and nudges otherwise. The server is the only s
 
 When the current track should have ended (its position is past the `duration_ms` of the snapshot) the room moves
 to the next item by itself. The next item starts exactly when the previous one ended. After the last item the room
-stops at its end. A track without `duration_ms` never advances by itself.
+stops at its end, until `queue.autoplay` brings more (the Mac app of the host sends them before the queue ends). A track without `duration_ms` never advances by itself.
 
 ## Notifications
 

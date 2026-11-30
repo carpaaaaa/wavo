@@ -13,6 +13,13 @@ const MAX_PEOPLE = 32;
 // Lo stato parte intero a ogni cambiamento: 200 brani da 2 kB al massimo tengono il messaggio sotto il mezzo MB.
 const MAX_QUEUE = 200;
 const MAX_ADD = 50;
+// La riproduzione automatica: pochi brani per volta, solo quando davanti a quello in corso ne resta meno di 2, e una
+// coda che dopo un'aggiunta automatica resta sotto i 150 (chi aggiunge a mano trova sempre posto per 50).
+const MAX_AUTOPLAY = 10;
+const AUTOPLAY_LOW = 2;
+const AUTOPLAY_ROOM = MAX_QUEUE - MAX_ADD;
+// Le canzoni tolte dalla testa della coda per far posto: si ricordano, per non riproporle.
+const MAX_RECENT = 200;
 const MAX_MESSAGE_CHARS = 128 * 1024;
 const MAX_KICKED = 200;
 // Una stanza vuota si chiude dopo 5 minuti (la variabile JAM_EMPTY_MS li accorcia nei test).
@@ -39,6 +46,26 @@ const refuse = (code) => {
 function checkPosition(value) {
   if (!Number.isFinite(value) || value < 0) refuse('invalid_position');
   return Math.round(value);
+}
+
+// Le code di un titolo che non cambiano la canzone («Song (Live)», «Song - Remastered», «Song [Deluxe]»).
+const TITLE_TAILS = [' (', ' [', ' - ', ' \u2013 ', ' \u2014 '];
+const fold = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Le chiavi con cui si riconosce una canzone: la chiave del brano e, se il titolo ha lettere o cifre, titolo senza
+ * code più primo artista, piegati. Come `SongIdentity` nel client, in piccolo: un'altra edizione è la stessa canzone.
+ */
+export function songKeys(track) {
+  const keys = [`k:${track?.key}`];
+  let title = String(track?.title || '');
+  for (const tail of TITLE_TAILS) {
+    const at = title.indexOf(tail);
+    if (at > 0) title = title.slice(0, at);
+  }
+  const artist = String(track?.artists?.[0]?.name || '').split(/\s+(?:&|feat\.?|ft\.?|featuring|with)\s+|,\s*/i)[0];
+  if (fold(title)) keys.push(`s:${fold(title)}|${fold(artist)}`);
+  return keys;
 }
 
 export class JamRoom extends DurableObject {
@@ -355,8 +382,59 @@ export class JamRoom extends DurableObject {
           checkSnapshot(track, 'track');
           return { id: newItemId(), track, added_by: me, added_at: now };
         });
-        // next: subito dopo il brano in corso (in cima se non ce n'è uno); altrimenti in fondo.
-        queue.splice(msg.next === true ? currentIndex() + 1 : queue.length, 0, ...items);
+        // next: subito dopo il brano in corso (in cima se non ce n'è uno); altrimenti in fondo, ma prima dei consigliati
+        // che devono ancora suonare: la riproduzione automatica riempie, una canzone scelta da qualcuno passa avanti.
+        let at = queue.length;
+        if (msg.next === true) at = currentIndex() + 1;
+        else while (at > currentIndex() + 1 && queue[at - 1].autoplay) at -= 1;
+        queue.splice(at, 0, ...items);
+        return 'queue';
+      }
+      case 'queue.autoplay': {
+        // I consigliati quando la coda sta finendo, perché la musica non si fermi. Li sceglie il Mac di chi ospita
+        // (uno solo per stanza: se l'ospite esce passa a chi resta) e li manda con `after`, l'ultimo elemento della
+        // coda che vedeva. Se nel frattempo la coda è cambiata in fondo (un suo altro dispositivo ha già aggiunto, o
+        // qualcuno ha messo un brano) non entra niente: due aggiunte automatiche non si sommano mai.
+        // I rifiuti hanno codici loro (autoplay_*): il client li tace, non sono cose fatte da una persona.
+        if (!isHost) refuse('autoplay_not_host');
+        if (!Array.isArray(msg.tracks) || msg.tracks.length === 0 || msg.tracks.length > MAX_AUTOPLAY) refuse('autoplay_invalid');
+        const i = currentIndex();
+        // Si continua solo da qualcosa che la stanza ha suonato: senza un brano in corso non si parte da soli.
+        if (i < 0) refuse('autoplay_not_needed');
+        if (typeof msg.after !== 'string' || msg.after !== queue[queue.length - 1].id) refuse('autoplay_stale');
+        if (queue.length - i - 1 >= AUTOPLAY_LOW) refuse('autoplay_not_needed');
+        for (const track of msg.tracks) {
+          try {
+            checkSnapshot(track, 'track');
+          } catch {
+            refuse('autoplay_invalid');
+          }
+        }
+        // Mai una canzone già in coda o tolta da poco, mai due volte la stessa; e niente brani senza durata, che non
+        // passerebbero mai da soli al successivo e fermerebbero la stanza.
+        const seen = new Set(room.recent ?? []);
+        for (const item of queue) for (const key of songKeys(item.track)) seen.add(key);
+        const fresh = [];
+        for (const track of msg.tracks) {
+          const keys = songKeys(track);
+          if (!durationOf({ track }) || keys.some((key) => seen.has(key))) continue;
+          for (const key of keys) seen.add(key);
+          fresh.push(track);
+        }
+        if (!fresh.length) refuse('autoplay_duplicates');
+        // La stanza ferma in fondo all'ultimo brano (finito da solo) riparte col primo consigliato.
+        const duration = durationOf(queue[i]);
+        const ended = i === queue.length - 1 && !room.current.playing && duration != null && room.current.position_ms >= duration;
+        // Posto: via i brani già suonati più vecchi (mai quello in corso né i prossimi), ricordando le loro canzoni.
+        // Davanti al brano in corso ce n'è al massimo uno, quindi quelli suonati bastano sempre a far posto.
+        const excess = queue.length + fresh.length - AUTOPLAY_ROOM;
+        if (excess > 0) {
+          const dropped = queue.splice(0, Math.min(excess, i));
+          room.recent = [...(room.recent ?? []), ...dropped.flatMap((item) => songKeys(item.track))].slice(-MAX_RECENT);
+        }
+        const items = fresh.map((track) => ({ id: newItemId(), track, added_by: null, added_at: now, autoplay: true }));
+        queue.push(...items);
+        if (ended) room.current = { item_id: items[0].id, position_ms: 0, at: now, playing: true };
         return 'queue';
       }
       case 'queue.remove': {

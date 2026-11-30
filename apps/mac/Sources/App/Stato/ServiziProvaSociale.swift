@@ -5,7 +5,7 @@ import PlayerModels
 // abbastanza vero da disegnarci sopra e da provare ogni gesto. Da sostituire, un servizio alla volta, con quelli veri.
 
 /// Interruttori per mettere le pagine in uno stato preciso quando le si prova da sole (solo nelle build di sviluppo):
-/// `PROVA_JAM` (`mia`, `ospite`), `PROVA_ACCESSO` (`crea`, `codice`), `PROVA_IMPORTA` (`scelta`, `avanzamento`, `esito`, `spotify`; con `PROVA_IMPORTA_TUTTO=1` l'archivio intero),
+/// `PROVA_JAM` (`mia`, `ospite`; con `PROVA_JAM_AUTOPLAY=1` in coda ci sono i consigliati), `PROVA_ACCESSO` (`crea`, `codice`), `PROVA_IMPORTA` (`scelta`, `avanzamento`, `esito`, `spotify`; con `PROVA_IMPORTA_TUTTO=1` l'archivio intero),
 /// `PROVA_SCHEDA` (la scheda del foglio del profilo), `PROVA_STAGIONE` (`amici` o una stagione passata),
 /// `PROVA_GIF` (un file animato da usare come foto, banner e sfondo del mio profilo),
 /// `PROVA_NOME`, `PROVA_CARATTERE`, `PROVA_EFFETTO`, `PROVA_VUOTO`, `PROVA_TINTE` (vedi `mioProfilo`).
@@ -854,8 +854,14 @@ final class MondoProva {
         let ospiti = mondo.amici.prefix(3).compactMap(mondo.persona)
         guard let amica = ospiti.first else { return }
         let gente = mia ? [mondo.io] + ospiti : [amica, mondo.io] + ospiti.dropFirst()
-        let coda = brani.dropFirst(5).prefix(5).enumerated().map { posto, brano in
+        var coda = brani.dropFirst(5).prefix(5).enumerated().map { posto, brano in
             VoceRaccolta(id: "jam\(posto)", brano: brano, aggiuntoDa: gente[posto % gente.count], aggiuntoIl: Date())
+        }
+        // `PROVA_JAM_AUTOPLAY=1`: la coda è finita e la stanza continua coi consigliati (due brani a mano, tre dell'Autoplay)
+        if Prova.valore("PROVA_JAM_AUTOPLAY") != nil {
+            coda = Array(coda.prefix(2)) + brani.dropFirst(12).prefix(3).enumerated().map { posto, brano in
+                VoceRaccolta(id: "auto\(posto)", brano: brano, aggiuntoDa: nil, aggiuntoIl: Date(), automatico: true)
+            }
         }
         var nuova = StatoJam(codice: codice, padrone: mia ? mondo.io : amica, persone: gente, coda: coda, corrente: coda.first?.brano,
                              ospitiAggiungono: true, ospitiControllano: false, sonoIlPadrone: mia)

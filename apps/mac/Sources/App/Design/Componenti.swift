@@ -160,6 +160,37 @@ struct Avatar: View {
     }
 }
 
+/// Il segno di Wavo in piccolo, dove di solito c'è la foto di una persona: il disco tagliato dall'onda dell'icona
+/// (design/icona, «varco»), piatto, nei colori dell'accento. Nella coda di una jam dice «l'ha messo l'Autoplay».
+struct SegnoWavo: View {
+    @Environment(Aspetto.self) private var aspetto
+    var lato: CGFloat = 20
+
+    var body: some View {
+        let sopra = aspetto.accento, sotto = aspetto.accento.opacity(0.5)
+        Canvas { contesto, misura in
+            // nell'icona il disco ha raggio 300 al centro di un quadrato di 1024: qui il disco riempie tutto
+            let scala = misura.width / 600
+            func punto(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: (x - 212) * scala, y: (y - 212) * scala) }
+            // l'onda: valli a 332 e 692, cresta a 512; quella del pezzo di sotto è la stessa, 46 più giù
+            func pezzo(da bordo: Double, giu: Double) -> Path {
+                var p = Path()
+                p.move(to: punto(150, bordo))
+                p.addLine(to: punto(874, bordo))
+                for x in stride(from: 874.0, through: 150.0, by: -8.0) {
+                    p.addLine(to: punto(x, 529 + giu + 62 * cos(2 * .pi * (x - 332) / 360)))
+                }
+                p.closeSubpath()
+                return p
+            }
+            contesto.clip(to: Path(ellipseIn: CGRect(origin: .zero, size: misura)))
+            contesto.fill(pezzo(da: 150, giu: 0), with: .color(sopra))
+            contesto.fill(pezzo(da: 874, giu: 46), with: .color(sotto))
+        }
+        .frame(width: lato, height: lato)
+    }
+}
+
 /// Un titolo di sezione.
 struct TitoloSezione: View {
     let testo: String

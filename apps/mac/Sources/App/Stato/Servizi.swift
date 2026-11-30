@@ -37,6 +37,8 @@ struct VoceRaccolta: Identifiable, Hashable {
     var brano: Track
     var aggiuntoDa: Persona?
     var aggiuntoIl: Date?
+    /// Nella coda di una jam: l'ha messo la riproduzione automatica, a coda finita (al posto della foto, il segno di Wavo).
+    var automatico = false
 }
 
 /// Una playlist o un album: la stessa pagina li mostra tutti e due.

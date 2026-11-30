@@ -316,4 +316,18 @@ public struct JamState: Codable, Hashable, Sendable {
 
     /// Vero se questa persona può aggiungere brani.
     public func canAdd(_ userID: String) -> Bool { isHost(userID) || settings.guestsCanAdd }
+
+    /// Quanti elementi vengono dopo quello in corso; nullo se non c'è niente in corso.
+    public var upcomingCount: Int? {
+        guard let current, let index = queue.firstIndex(where: { $0.id == current.itemID }) else { return nil }
+        return queue.count - index - 1
+    }
+
+    /// Da dove continua la riproduzione automatica, se tocca a `userID`: l'ultimo elemento della coda, quando questa
+    /// persona ospita la stanza, c'è un brano in corso e davanti ne restano meno di `JamCommand.autoplayLowWater`.
+    /// È anche l'`after` da mandare con `queue.autoplay`. Nullo se non serve, o se non tocca a lei.
+    public func autoplayAnchor(for userID: String) -> PlaylistItem? {
+        guard isHost(userID), let upcomingCount, upcomingCount < JamCommand.autoplayLowWater else { return nil }
+        return queue.last
+    }
 }

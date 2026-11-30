@@ -79,16 +79,18 @@ public struct Playlist: Codable, Hashable, Sendable, Identifiable {
 public struct PlaylistItem: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var track: Track
-    /// L'id di chi l'ha aggiunto, o nullo se quell'account non esiste più.
+    /// L'id di chi l'ha aggiunto, o nullo se quell'account non esiste più (o se l'ha messo la riproduzione automatica).
     public var addedBy: String?
     public var addedAt: ServerTime
+    /// Solo nelle stanze: l'ha messo la riproduzione automatica, a coda finita (`addedBy` allora è nullo).
+    public var autoplay: Bool
 
-    public init(id: String, track: Track, addedBy: String?, addedAt: ServerTime) {
-        self.id = id; self.track = track; self.addedBy = addedBy; self.addedAt = addedAt
+    public init(id: String, track: Track, addedBy: String?, addedAt: ServerTime, autoplay: Bool = false) {
+        self.id = id; self.track = track; self.addedBy = addedBy; self.addedAt = addedAt; self.autoplay = autoplay
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, track
+        case id, track, autoplay
         case addedBy = "added_by"
         case addedAt = "added_at"
     }
@@ -99,6 +101,17 @@ public struct PlaylistItem: Codable, Hashable, Sendable, Identifiable {
         track = try c.track(forKey: .track)
         addedBy = try c.decodeIfPresent(String.self, forKey: .addedBy)
         addedAt = try c.decode(ServerTime.self, forKey: .addedAt)
+        autoplay = (try? c.decodeIfPresent(Bool.self, forKey: .autoplay)) ?? false
+    }
+
+    /// Come prima, e `autoplay` solo quando è vero (come lo scrive il server).
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(track, forKey: .track)
+        try c.encodeIfPresent(addedBy, forKey: .addedBy)
+        try c.encode(addedAt, forKey: .addedAt)
+        if autoplay { try c.encode(true, forKey: .autoplay) }
     }
 }
 

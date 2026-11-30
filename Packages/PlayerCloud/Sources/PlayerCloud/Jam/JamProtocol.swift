@@ -23,8 +23,13 @@ public enum JamSkipTarget: Sendable, Hashable {
 public enum JamCommand: Sendable, Equatable, Encodable {
     /// Il server risponde `pong` con lo stesso numero e la sua ora: da qui si stima lo scarto dell'orologio.
     case ping(Int)
-    /// In fondo alla coda, o subito dopo il brano in corso con `next`. Non fa mai partire la riproduzione.
+    /// In fondo alla coda (ma prima dei consigliati che devono ancora suonare), o subito dopo il brano in corso con
+    /// `next`. Non fa mai partire la riproduzione.
     case queueAdd(tracks: [Track], next: Bool)
+    /// I consigliati della riproduzione automatica, in fondo, quando la coda sta finendo. Solo chi ospita, al massimo
+    /// `maxAutoplayTracks`, e solo se l'ultimo elemento della coda è ancora `after`: se nel frattempo è cambiata non
+    /// entra niente (così due aggiunte non si sommano). Una stanza ferma in fondo all'ultimo brano riparte col primo.
+    case queueAutoplay(tracks: [Track], after: String)
     case queueRemove(id: String)
     /// Dopo un altro elemento, o in cima se `after` manca.
     case queueMove(id: String, after: String?)
@@ -45,6 +50,10 @@ public enum JamCommand: Sendable, Equatable, Encodable {
 
     /// Quanti brani accetta un solo `queue.add`.
     public static let maxTracksPerAdd = 50
+    /// Quanti consigliati accetta un solo `queue.autoplay`.
+    public static let maxAutoplayTracks = 10
+    /// La stanza accetta i consigliati solo con meno di tanti brani davanti a quello in corso.
+    public static let autoplayLowWater = 2
 
     enum CodingKeys: String, CodingKey {
         case t, c, tracks, next, id, after, to, emoji
@@ -64,6 +73,10 @@ public enum JamCommand: Sendable, Equatable, Encodable {
             try c.encode("queue.add", forKey: .t)
             try c.encode(tracks, forKey: .tracks)
             if next { try c.encode(true, forKey: .next) }
+        case .queueAutoplay(let tracks, let after):
+            try c.encode("queue.autoplay", forKey: .t)
+            try c.encode(tracks, forKey: .tracks)
+            try c.encode(after, forKey: .after)
         case .queueRemove(let id):
             try c.encode("queue.remove", forKey: .t)
             try c.encode(id, forKey: .id)
@@ -128,6 +141,12 @@ public struct JamErrorCode: OpenValue {
     public static let kicked = JamErrorCode(rawValue: "kicked")
     /// L'account è stato eliminato: subito dopo il socket si chiude (codice 4004).
     public static let accountDeleted = JamErrorCode(rawValue: "account_deleted")
+    /// Un `queue.autoplay` non entrato perché la coda è cambiata in fondo nel frattempo.
+    public static let autoplayStale = JamErrorCode(rawValue: "autoplay_stale")
+
+    /// Vero per i rifiuti di `queue.autoplay` (`autoplay_not_host`, `autoplay_stale`, `autoplay_not_needed`,
+    /// `autoplay_invalid`, `autoplay_duplicates`): non li ha causati una persona, non si mostrano.
+    public var isAutoplay: Bool { rawValue.hasPrefix("autoplay_") }
 }
 
 /// Un messaggio dal server al client.

@@ -147,7 +147,13 @@ final class Server {
         app.servizi.gusti = ServerGusti(server: self)
         app.servizi.riepilogo = ServerRiepilogo(server: self)
         app.servizi.rete = rete
-        app.servizi.jam = JamVera(client: client, lettore: app.lettore)
+        let jam = JamVera(client: client, lettore: app.lettore)
+        // finita la coda di una jam si continua coi consigliati: lo stesso motore della riproduzione automatica da soli,
+        // coi gusti della stanza
+        jam.trovaAltri = { [nucleo = app.nucleo] dopo, evitando, recenti, gusti, quanti in
+            await nucleo.consigli.more(after: dopo, taste: gusti, recentArtists: recenti, avoiding: evitando, count: quanti)
+        }
+        app.servizi.jam = jam
     }
 
     /// All'avvio: le classifiche del catalogo per la Home e, intanto, il controllo del server e della sessione.
