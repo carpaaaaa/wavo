@@ -129,6 +129,7 @@ controlla_elenco() {
 import json, os, sys
 elenco, versione = sys.argv[1], sys.argv[2]
 if not os.path.exists(elenco):
+    print("nessuna versione uscita, si parte da zero")
     sys.exit(0)
 numero = lambda v: tuple(int(p) for p in v.split("+")[0].split("-")[0].split("."))
 uscite = sorted({a["Version"] for a in json.load(open(elenco, encoding="utf-8-sig")).get("Assets", [])}, key=numero)
