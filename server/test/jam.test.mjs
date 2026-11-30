@@ -26,7 +26,10 @@ test('aprire una stanza: codice di 6 caratteri, impostazioni di base, una per vo
 
   const seen = await info(anna, res.body.code.toLowerCase());
   assert.equal(seen.status, 200, 'il codice vale anche in minuscolo');
-  assert.deepEqual(seen.body, { code: res.body.code, host: res.body.host, settings: res.body.settings, people: [], track: null, playing: false });
+  assert.deepEqual(seen.body, {
+    code: res.body.code, host: res.body.host, settings: res.body.settings, people: [], track: null, playing: false,
+    title: null, description: '', public: false,
+  });
 
   const again = await w.call('POST', '/v1/jams', {}, anna.token);
   assert.equal(again.status, 409);

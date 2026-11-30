@@ -23,6 +23,9 @@ function jpeg(size) {
   return out;
 }
 const MB = 1024 * 1024;
+// Sfondo e card sono bonus dei membri (src/perks.js): chi li prova qui ha il badge member.
+const makeMember = (who) =>
+  w.db.prepare(`INSERT INTO user_badges (user_id, badge_id, season, rank, tier, awarded_at) VALUES (?1, 'member', '', NULL, 1, ?2)`).bind(who.id, Date.now()).run();
 
 test('theme: da 1 a 3 colori e un angolo; si vede nelle due viste; null lo toglie', async () => {
   const anna = await w.account('anna');
@@ -59,6 +62,7 @@ test('theme: da 1 a 3 colori e un angolo; si vede nelle due viste; null lo togli
 test('card, name_effect, avatar_ring, location: validati uno per uno, tolti con null', async () => {
   const anna = await w.account('curata');
   const bruno = await w.account('guarda.curata');
+  await makeMember(anna);
   const res = await patch(anna, {
     card: { opacity: 0.6, blur: 18 },
     name_effect: 'shimmer',
@@ -162,6 +166,7 @@ test('links: fino a 6, col tipo da un elenco fisso, solo https', async () => {
 test('sfondo del profilo: come foto e banner, fino a 8 MB, con animated per i GIF a più immagini', async () => {
   const anna = await w.account('sfondo');
   const bruno = await w.account('vede.sfondo');
+  await makeMember(anna);
   const still = await put('/v1/me/background', anna.token, gif(1));
   assert.equal(still.status, 200, await still.clone().text());
   const first = (await still.json()).background;
@@ -180,7 +185,11 @@ test('sfondo del profilo: come foto e banner, fino a 8 MB, con animated per i GI
   assert.equal((await (await put('/v1/me/avatar', anna.token, gif(2))).json()).avatar.animated, true);
   assert.equal((await (await put('/v1/me/banner', anna.token, gif(3))).json()).banner.animated, true);
 
-  assert.equal((await put('/v1/me/background', anna.token, bytes('<svg/>'))).status, 400);
+  // La risposta si legge fino in fondo: lasciata a metà, il caricamento grosso che segue può trovare la connessione
+  // chiusa a metà scrittura (EPIPE) invece del suo 413.
+  const svg = await put('/v1/me/background', anna.token, bytes('<svg/>'));
+  assert.equal(svg.status, 400);
+  assert.equal((await svg.json()).error, 'invalid_image');
   assert.equal((await put('/v1/me/background', anna.token, jpeg(8 * MB + 1))).status, 413);
   assert.equal((await put('/v1/me/background', anna.token, jpeg(8 * MB))).status, 200, '8 MB esatti passano');
   assert.ok((await me(anna)).counts.media_bytes >= 8 * MB, 'conta nello spazio delle immagini');

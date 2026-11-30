@@ -121,14 +121,14 @@ Everyone has one `@handle`, unique in the whole service, separate from the free-
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/me` | `{ user, counts, handle_changes_left }` |
+| GET | `/v1/me` | `{ user, counts, handle_changes_left, perks }`. `perks` is `{ member: true \| false }` (see Member perks) |
 | PATCH | `/v1/me` | any of the fields below. Answers like `GET /v1/me`. All or nothing |
 | PUT | `/v1/me/avatar` | raw image body, 4 MB → `{ avatar }` |
 | DELETE | `/v1/me/avatar` | `204` |
 | PUT | `/v1/me/banner` | raw image body, 8 MB → `{ banner }` |
 | DELETE | `/v1/me/banner` | `204` |
-| PUT | `/v1/me/background` | raw image body, 8 MB → `{ background }`. Shown behind the whole profile page |
-| DELETE | `/v1/me/background` | `204` |
+| PUT | `/v1/me/background` | raw image body, 8 MB → `{ background }`. Shown behind the whole profile card. Members only (`403 members_only`) |
+| DELETE | `/v1/me/background` | `204`. Always allowed |
 | GET | `/v1/users/:handle` | `{ user }`: public profile as the viewer may see it |
 | GET | `/v1/users/:handle/playlists` | public playlists, paginated |
 | GET | `/v1/users/:handle/stats` | public listening numbers (see Listening time) |
@@ -140,14 +140,20 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
 
 - `display_name` (1 to 32), `bio` (0 to 190, line breaks allowed), `pronouns` (0 to 40), `location` (0 to 40)
 - `accent` (`#RRGGBB`), `banner_color` (`#RRGGBB`) used when there is no banner image
-- `theme`: `{ colors: ["#RRGGBB", ...], angle, font? }`, 1 to 3 colours, `angle` a whole number from 0 to 360
-  (default 135), `font` optional: `jakarta`, `grotesk`, `serif` or `wide` (the style of the name). The gradient of
-  the profile card; clients read only hue and saturation and set the lightness themselves, so text stays legible
+- `theme`: `{ colors: ["#RRGGBB", ...], angle, font?, mix? }`, 1 to 3 colours, `angle` a whole number from 0 to 360
+  (default 135), `font` optional: `jakarta`, `grotesk`, `serif` or `wide` (the style of the name). `mix` optional: a
+  whole number from 0 to 100, the share of the card covered by the first colour; when it is missing (or `null`) it
+  is not stored and clients use 50. The gradient of the profile card. Any `#RRGGBB` is accepted, white, black and
+  greys included: the server sets no limit on lightness or saturation. Not a member perk
 - `card`: `{ opacity, blur }`, opacity 0.2 to 1 (default 1), blur 0 to 40 (default 0). How the profile card sits
-  over the background
+  over the background image: `opacity` is the veil over the image, `blur` how much the image behind is blurred.
+  Anyone can save it, but profiles carry it (and `background`) only while the person has the member perks
 - `name_effect`: `none` (default), `tint`, `gradient`, `wave`, `shimmer`, `typewriter` or `offset`. `glow` is still
   accepted for older profiles; current clients show it as `none`
-- `avatar_ring`: `{ color: "#RRGGBB", style, decoration? }` with style `none`, `solid` or `double`. `glow` is still
+- `plate`: `{ style }` with style `gold`, `shadow` or `dither`, or `null` to remove it. The border of the profile
+  card. Members only (see Member perks); removing it is always allowed
+- `avatar_ring`: `{ color: "#RRGGBB", style, decoration? }` with style `none`, `solid` or `double`, and for members
+  `gold`, `shadow` or `dither` (see Member perks). `glow` is still
   accepted for older profiles; current clients show it as `solid`. `decoration` is the id of a drawn decoration
   around the photo (see Photo decorations); it is drawn in `color`, with or without the ring line (`style: "none"`).
   Values saved before decorations existed stay valid. Sending the ring without `decoration` removes it
@@ -170,7 +176,31 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
 - `featured_badges`: up to 6 `{ id, season? }` among the badges the person owns, shown first by clients
 - `handle` (see the rules above), `language` (`en` or `it`)
 
-`theme`, `card` and `avatar_ring` reject unknown keys. Unknown top-level fields are ignored.
+`theme`, `card`, `plate` and `avatar_ring` reject unknown keys. Unknown top-level fields are ignored.
+
+### Member perks
+
+A few choices belong to members: whoever has, among the badges their profile shows, `member` (any tier, while the
+membership lasts: a cancelled one counts until the end of the paid period) or `founder`. Other badges
+(`supporter`, `founder_friend`, `contributor`, ...) do not give them. `GET /v1/me` (and `PATCH /v1/me`) carry
+`perks: { member: true | false }` next to `user`, so a client shows the reserved choices only to members.
+
+| Perk | Where |
+|---|---|
+| The border of the profile card | `plate` in `PATCH /v1/me` |
+| The ring styles `gold`, `shadow`, `dither` | `avatar_ring.style` in `PATCH /v1/me` |
+| The image behind the whole profile card | `PUT /v1/me/background`, shown with its `card` |
+| A room title, description and the public list | `POST /v1/jams`, `PATCH /v1/jams/:code` (see Listening together) |
+
+- Choosing a perk without the right answers `403 members_only` and changes nothing (the whole `PATCH` is refused,
+  and `PUT /v1/me/background` stores nothing). Removing one is always allowed: `plate: null`, a plain ring style,
+  `DELETE /v1/me/background`, an empty room title or `public: false`.
+- Border and ring are independent: a `gold` border and a `shadow` ring can go together, also with a decoration.
+- When the right ends (the membership ends or expires), nothing is deleted, but profiles (the owner's own view and
+  everyone else's) stop showing the perks: `plate`, `background` and `card` become `null`, and a reserved ring style
+  shows as `solid` with the same colour. Everything comes back as it was when the right comes back. An image
+  uploaded before the background became a perk stays stored and counts in `media_bytes`; it is shown only to and
+  for members.
 
 ### Photo decorations
 
@@ -486,8 +516,8 @@ The server knows only badge ids. Names and descriptions are the client's job. Pr
 
 | Id | How it is earned |
 |---|---|
-| `founder`, `founder_friend`, `contributor` | given and removed by admins only |
-| `member` | active membership, with `tier` 1, 2 or 3. Removed when the membership ends |
+| `founder`, `founder_friend`, `contributor` | given and removed by admins only. `founder` gives the member perks |
+| `member` | active membership, with `tier` 1, 2 or 3. Removed when the membership ends. Gives the member perks (see Member perks) |
 | `supporter` | supported the project at least once. Permanent |
 | `early_supporter` | one of the first 100 accounts to verify their email |
 | `season_champion`, `season_podium`, `season_top10` | rank 1, ranks 2 and 3, ranks 4 to 10 of a closed season. Carry `season` and `rank`; one per season, kept forever |
@@ -651,8 +681,10 @@ A room where a group hears the same thing at the same moment and shares one queu
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/jams` | `{ guests_can_add?, guests_can_control? }` → `201 { code, host, settings }` |
-| GET | `/v1/jams/:code` | `{ code, host, settings, people, track, playing }` |
+| POST | `/v1/jams` | `{ guests_can_add?, guests_can_control?, title?, description?, public? }` → `201 { code, host, settings, title, description, public }` |
+| GET | `/v1/jams` | `{ rooms: [public room] }`: the public list, see Public rooms |
+| GET | `/v1/jams/:code` | `{ code, host, settings, people, track, playing, title, description, public }` |
+| PATCH | `/v1/jams/:code` | `{ title?, description?, public? }`, host only → answers like `GET /v1/jams/:code` |
 | POST | `/v1/jams/:code/invite` | `{ user_ids }` → `{ invited: [user_id] }` |
 | POST | `/v1/jams/:code/ticket` | `{ ticket, expires_at }`, a one-use ticket, valid 30 s, to open the socket |
 | GET | `/v1/jams/:code/ws?ticket=` | WebSocket. No bearer token: the ticket is the credential |
@@ -671,6 +703,49 @@ A room where a group hears the same thing at the same moment and shares one queu
 - A used, expired or foreign ticket answers `401 invalid_ticket`. Without the `Upgrade` header: `426`. A full room:
   `409 room_full`. A kicked person: `403 kicked`. Someone blocked by the host gets `404`.
 - The queue holds up to 200 tracks, 50 per `queue.add`.
+
+### Public rooms
+
+A room can have a title, a short description and be listed among the public rooms that `GET /v1/jams` recommends.
+These three are member perks (see Member perks).
+
+- `title`: 1 to 40 characters, one line, trimmed; an empty text or `null` means no title, and the answers carry
+  `null`. `description`: 0 to 80 characters, one line; `null` means empty, and the answers always carry a text
+  (`""` when there is none). `public`: `true` or `false` (default false).
+- `POST /v1/jams` and `PATCH /v1/jams/:code` take the same three fields. Sending a non-empty title, a non-empty
+  description or `public: true` needs the member perks (`403 members_only`); empty values, `null` and
+  `public: false` are allowed to everyone, so a host who is no longer a member, or who took over the room from one,
+  can still clear them.
+- Only public rooms with a title are listed. A public room without a title can be saved (and a title can be
+  removed from a public room): it simply stays out of the list until it has one. Errors: `400 invalid_title`,
+  `400 invalid_description`, `400 invalid_public`.
+- `PATCH` is for the current host only (`403 not_host`); it changes only the fields it carries and answers like
+  `GET /v1/jams/:code`. An unknown room, or one whose host is in a block with the caller, is `404`.
+- `GET /v1/jams` lists at most 20 open public rooms with a title, of other people: never the caller's own, never
+  one whose host blocked or was blocked by the caller. Rooms with no one inside are listed too (`listeners: 0`).
+  Order: `listeners` descending, then `created_at` ascending (older first). When there are more than 20 such
+  rooms, the 20 asked are those with the most people inside, then the oldest.
+  A closed room is gone from the list (an empty room closes after 5 minutes), and a room that does not answer in
+  time is left out. The route counts against the search limiter (30 a minute per account).
+
+`public room` (in `GET /v1/jams`)
+
+```json
+{
+  "code": "K7M2QX",
+  "title": "Sunday slow records",
+  "description": "Vinyl only, no skips",
+  "host": { "id": "98aabc53-e2db-4236-b032-22842fd7556d", "handle": "ada", "display_name": "Ada", "avatar": null, "accent": "#FF8800" },
+  "listeners": 4,
+  "now_playing": { "title": "A track", "artist": "An artist", "artwork": "https://…" },
+  "created_at": 1795769010369
+}
+```
+
+`listeners` is how many people are in the room right now (one person with several devices counts once).
+`now_playing` is the current track of the room (playing or paused), or `null` when nothing was started: `title`,
+`artist` (the first artist of the snapshot, `""` when it has none) and `artwork`, present only when the snapshot has
+an http or https artwork. `title` is always a text here, since only rooms with a title are listed.
 
 Socket messages are JSON with a `t` field.
 
@@ -724,8 +799,9 @@ activity, reactions, pulse_seconds, presence_seconds }`, the first two shaped li
 
 Requests are rate limited per network on the sign-in routes, per account everywhere else, and per network overall
 (`429 rate_limited` with `Retry-After`). Follow, unfollow, remove follower and reaction writes have their own
-per-account limiter (30 a minute). Bodies are capped at 256 KB, except image uploads and the two bulk routes
-(`/v1/library/import` and `POST /v1/playlists/:id/items`), which accept 1.5 MB.
+per-account limiter (30 a minute). People search, playlist search, link previews and the public rooms list
+(`GET /v1/jams`) share the search limiter (30 a minute per account). Bodies are capped at 256 KB, except image
+uploads and the two bulk routes (`/v1/library/import` and `POST /v1/playlists/:id/items`), which accept 1.5 MB.
 
 ## Shapes
 
@@ -757,10 +833,11 @@ Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badg
   "avatar": { "url": "/v1/media/pntw5k5qczr45bzcnt7cag5rohhp6ldd", "type": "image/gif", "animated": true },
   "banner": null,
   "background": null,
-  "theme": { "colors": ["#FF0066", "#3300FF"], "angle": 135 },
+  "theme": { "colors": ["#FF0066", "#3300FF"], "angle": 135, "mix": 65 },
   "card": { "opacity": 0.8, "blur": 12 },
+  "plate": { "style": "gold" },
   "name_effect": "glow",
-  "avatar_ring": { "color": "#FF8800", "style": "solid" },
+  "avatar_ring": { "color": "#FF8800", "style": "shadow" },
   "status": { "emoji": "🎧", "text": "headphones on", "expires_at": null },
   "note": { "text": "slow records only today", "expires_at": 1795855410369, "created_at": 1795769010369 },
   "showcase": [{ "kind": "album", "key": "h:album1", "title": "An album" }],
@@ -810,9 +887,13 @@ Discord without a verified email.
   "user": { },
   "counts": { "friends": 1, "friend_requests": 0, "playlists": 0, "unread_notifications": 3,
               "media_bytes": 66, "media_allowance_bytes": 67108864, "views_today": 0, "followers": 3, "following": 7 },
-  "handle_changes_left": 2
+  "handle_changes_left": 2,
+  "perks": { "member": true }
 }
 ```
+
+`plate`, `background` and `card` are `null`, and a `gold`, `shadow` or `dither` ring shows as `solid`, while the
+person does not have the member perks (see Member perks); the same holds in the public view.
 
 `user`, public view (`GET /v1/users/:handle`): the same fields from `id` to `created_at`, then
 

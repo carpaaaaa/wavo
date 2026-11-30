@@ -4,6 +4,7 @@
 import { tasteJson, tasteFor } from './taste.js';
 import { visibleRing } from './decorations.js';
 import { noteOf } from './note.js';
+import { hasPerks, visiblePlate, visibleRingStyle } from './perks.js';
 
 // Dove stanno le immagini per chi le scarica: di base GET /v1/media/<chiave> su questo server; con MEDIA_PUBLIC_URL
 // (lo spazio R2 aperto su un suo indirizzo) le scarica direttamente da lì, senza passare dal Worker e senza contare
@@ -61,7 +62,10 @@ function songsOf(u) {
 }
 
 // La parte del profilo uguale nelle due viste. `extras`: { badges, featured } da src/badges.js.
+// I bonus dei membri (src/perks.js) escono solo se la persona ha ancora il diritto: il bordo della scheda, gli stili
+// riservati dell'anello, l'immagine dietro la scheda e il suo card. Quello che c'era resta salvato e torna col diritto.
 function profileOf(u, now, extras) {
+  const perks = hasPerks(extras?.badges);
   return {
     id: u.id,
     handle: u.handle,
@@ -73,11 +77,12 @@ function profileOf(u, now, extras) {
     banner_color: u.banner_color ?? null,
     avatar: mediaJson(u.avatar),
     banner: mediaJson(u.banner),
-    background: mediaJson(u.background),
+    background: perks ? mediaJson(u.background) : null,
     theme: parse(u.theme, null),
-    card: parse(u.card, null),
+    card: perks ? parse(u.card, null) : null,
+    plate: visiblePlate(parse(u.plate, null), perks),
     name_effect: u.name_effect || 'none',
-    avatar_ring: visibleRing(parse(u.avatar_ring, null), extras?.badges),
+    avatar_ring: visibleRingStyle(visibleRing(parse(u.avatar_ring, null), extras?.badges), perks),
     status: statusOf(u, now),
     showcase: parse(u.showcase, []),
     // Le canzoni del profilo stanno nella colonna anthem: un brano solo (come prima) o un elenco fino a 3.

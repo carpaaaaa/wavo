@@ -1,0 +1,499 @@
+// I bonus dei membri (src/perks.js): chi ha il badge member (qualsiasi livello) o founder. Il bordo della scheda, gli
+// stili riservati dell'anello, l'immagine dietro la scheda, le stanze col titolo nei consigliati. E theme.mix, che è
+// per tutti. Tre worker: uno per profili e stanze, uno per l'elenco dei consigliati (lì il registro si azzera a ogni
+// prova), uno con le stanze vuote che si chiudono in fretta e il limitatore delle ricerche stretto.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startWorker, track } from './worker.mjs';
+
+let w;
+let wl;
+before(async () => {
+  w = await startWorker();
+  wl = await startWorker();
+});
+after(async () => {
+  await w?.dispose();
+  await wl?.dispose();
+});
+
+// Un badge dato a mano, come fanno le prove dei badge. `expires`: l'istante in cui un member disdetto finisce.
+const giveBadge = (worker, who, id, { tier = null, expires = null } = {}) =>
+  worker.db
+    .prepare(`INSERT INTO user_badges (user_id, badge_id, season, rank, tier, expires_at, awarded_at) VALUES (?1, ?2, '', NULL, ?3, ?4, ?5)`)
+    .bind(who.id, id, id === 'member' ? (tier ?? 1) : tier, expires, Date.now())
+    .run();
+const expireMember = (worker, who) =>
+  worker.db.prepare(`UPDATE user_badges SET expires_at = ?2 WHERE user_id = ?1 AND badge_id = 'member'`).bind(who.id, Date.now() - 1000).run();
+const renewMember = (worker, who) =>
+  worker.db.prepare(`UPDATE user_badges SET expires_at = NULL WHERE user_id = ?1 AND badge_id = 'member'`).bind(who.id).run();
+
+const patch = (who, body) => w.call('PATCH', '/v1/me', body, who.token);
+const me = async (who) => (await w.call('GET', '/v1/me', null, who.token)).body;
+const seenBy = async (viewer, target) => (await w.call('GET', `/v1/users/${target.handle}`, null, viewer.token)).body.user;
+const put = (path, token, body) => w.raw(path, { method: 'PUT', headers: { authorization: `Bearer ${token}` }, body });
+const png = () => Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+const refusedAsMembersOnly = (res, label) => {
+  assert.equal(res.status, 403, `${label}: ${res.text}`);
+  assert.equal(res.body.error, 'members_only', label);
+  assert.equal(typeof res.body.message, 'string');
+};
+
+// ---------- Il diritto ----------
+
+test('perks in GET /v1/me: member di qualsiasi livello o founder sì; supporter, founder_friend e member scaduto no', async () => {
+  const plain = await w.account('senza.bonus');
+  assert.deepEqual((await me(plain)).perks, { member: false });
+
+  for (const tier of [1, 2, 3]) {
+    const member = await w.account(`membro.${tier}`);
+    await giveBadge(w, member, 'member', { tier });
+    assert.deepEqual((await me(member)).perks, { member: true }, `member livello ${tier}`);
+  }
+  const founder = await w.account('fondatore');
+  await giveBadge(w, founder, 'founder');
+  assert.deepEqual((await me(founder)).perks, { member: true }, 'founder ha tutto');
+
+  for (const id of ['supporter', 'founder_friend', 'contributor', 'early_supporter']) {
+    const other = await w.account(`solo.${id.replace('_', '.')}`);
+    await giveBadge(w, other, id);
+    assert.deepEqual((await me(other)).perks, { member: false }, `${id} da solo non basta`);
+  }
+
+  // Un member disdetto vale fino alla fine del periodo pagato: passata quella, niente bonus.
+  const leaving = await w.account('disdetto');
+  await giveBadge(w, leaving, 'member', { expires: Date.now() + 3_600_000 });
+  assert.deepEqual((await me(leaving)).perks, { member: true }, 'periodo pagato ancora in corso');
+  await expireMember(w, leaving);
+  assert.deepEqual((await me(leaving)).perks, { member: false }, 'scaduto');
+  // PATCH risponde come GET: anche lui porta perks.
+  assert.deepEqual((await patch(leaving, { bio: 'ciao' })).body.perks, { member: false });
+});
+
+// ---------- Il bordo della scheda ----------
+
+test('plate: senza diritto 403 members_only e niente cambia; forma sbagliata 400; toglierlo si può sempre', async () => {
+  const anna = await w.account('bordo.no');
+  for (const style of ['gold', 'shadow', 'dither']) refusedAsMembersOnly(await patch(anna, { plate: { style } }), style);
+  // Tutto o niente: con un bordo rifiutato non passa nemmeno il resto.
+  refusedAsMembersOnly(await patch(anna, { bio: 'nuova', plate: { style: 'gold' } }), 'insieme ad altro');
+  assert.equal((await me(anna)).user.bio, '');
+  assert.equal((await me(anna)).user.plate, null);
+
+  for (const bad of [{ style: 'silver' }, { style: 'gold', color: '#000000' }, {}, { style: 3 }, 'gold', ['gold'], 7]) {
+    const refused = await patch(anna, { plate: bad });
+    assert.equal(refused.status, 400, JSON.stringify(bad));
+    assert.equal(refused.body.error, 'invalid_plate');
+  }
+  const cleared = await patch(anna, { plate: null });
+  assert.equal(cleared.status, 200, 'toglierlo non chiede il diritto');
+  assert.equal(cleared.body.user.plate, null);
+
+  for (const id of ['supporter', 'founder_friend']) {
+    const other = await w.account(`bordo.${id.replace('_', '.')}`);
+    await giveBadge(w, other, id);
+    refusedAsMembersOnly(await patch(other, { plate: { style: 'gold' } }), id);
+  }
+});
+
+test('plate: con member o founder si salva e si vede nelle due viste; quando member scade sparisce, e torna col diritto', async () => {
+  const anna = await w.account('bordo.si');
+  const bruno = await w.account('bordo.guarda');
+  await giveBadge(w, anna, 'member', { tier: 1 });
+  for (const style of ['gold', 'shadow', 'dither']) {
+    const res = await patch(anna, { plate: { style } });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.user.plate, { style });
+  }
+  assert.deepEqual((await me(anna)).user.plate, { style: 'dither' });
+  assert.deepEqual((await seenBy(bruno, anna)).plate, { style: 'dither' });
+
+  const founder = await w.account('bordo.fondatore');
+  await giveBadge(w, founder, 'founder');
+  assert.deepEqual((await patch(founder, { plate: { style: 'gold' } })).body.user.plate, { style: 'gold' });
+  assert.deepEqual((await seenBy(bruno, founder)).plate, { style: 'gold' });
+
+  // L'abbonamento finisce: il bordo non esce più (né per lei né per gli altri), ma resta salvato.
+  await expireMember(w, anna);
+  assert.equal((await me(anna)).user.plate, null);
+  assert.equal((await seenBy(bruno, anna)).plate, null);
+  assert.equal((await w.db.prepare('SELECT plate FROM users WHERE id = ?1').bind(anna.id).first()).plate, '{"style":"dither"}');
+  refusedAsMembersOnly(await patch(anna, { plate: { style: 'gold' } }), 'scaduto');
+  // Cambiare altro non lo tocca; col diritto di nuovo torna com'era.
+  assert.equal((await patch(anna, { bio: 'di nuovo' })).body.user.plate, null);
+  await renewMember(w, anna);
+  assert.deepEqual((await seenBy(bruno, anna)).plate, { style: 'dither' });
+  assert.equal((await patch(anna, { plate: null })).body.user.plate, null);
+  assert.equal((await w.db.prepare('SELECT plate FROM users WHERE id = ?1').bind(anna.id).first()).plate, null);
+});
+
+// ---------- L'anello della foto ----------
+
+test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo; scaduto il diritto diventano solid', async () => {
+  const anna = await w.account('anello.no');
+  const bruno = await w.account('anello.guarda');
+  for (const style of ['gold', 'shadow', 'dither']) {
+    refusedAsMembersOnly(await patch(anna, { avatar_ring: { color: '#ff8800', style } }), style);
+  }
+  assert.equal((await me(anna)).user.avatar_ring, null, 'un rifiuto non cambia niente');
+  // Gli stili di sempre restano per tutti.
+  for (const style of ['none', 'solid', 'double', 'glow']) {
+    assert.equal((await patch(anna, { avatar_ring: { color: '#ff8800', style } })).status, 200, style);
+  }
+  assert.equal((await patch(anna, { avatar_ring: { color: '#ff8800', style: 'silver' } })).body.error, 'invalid_avatar_ring');
+
+  const carla = await w.account('anello.si');
+  await giveBadge(w, carla, 'member', { tier: 3 });
+  for (const style of ['gold', 'shadow', 'dither']) {
+    const res = await patch(carla, { avatar_ring: { color: '#00ffaa', style } });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.user.avatar_ring, { color: '#00FFAA', style });
+  }
+  // Bordo gold e anello shadow, con una decorazione libera: tutto insieme.
+  const both = await patch(carla, { plate: { style: 'gold' }, avatar_ring: { color: '#00ffaa', style: 'shadow', decoration: 'beads' } });
+  assert.equal(both.status, 200, both.text);
+  assert.deepEqual(both.body.user.plate, { style: 'gold' });
+  assert.deepEqual(both.body.user.avatar_ring, { color: '#00FFAA', style: 'shadow', decoration: 'beads' });
+  assert.deepEqual((await seenBy(bruno, carla)).avatar_ring, { color: '#00FFAA', style: 'shadow', decoration: 'beads' });
+
+  const founder = await w.account('anello.fondatore');
+  await giveBadge(w, founder, 'founder');
+  assert.equal((await patch(founder, { avatar_ring: { color: '#123456', style: 'dither' } })).status, 200);
+
+  // Il diritto finisce: lo stile esce come solid, il colore e la decorazione libera restano; il bordo sparisce.
+  await expireMember(w, carla);
+  assert.deepEqual((await me(carla)).user.avatar_ring, { color: '#00FFAA', style: 'solid', decoration: 'beads' });
+  assert.deepEqual((await seenBy(bruno, carla)).avatar_ring, { color: '#00FFAA', style: 'solid', decoration: 'beads' });
+  assert.equal((await seenBy(bruno, carla)).plate, null);
+  await renewMember(w, carla);
+  assert.equal((await seenBy(bruno, carla)).avatar_ring.style, 'shadow', 'col diritto torna');
+});
+
+// ---------- Il peso dei due colori ----------
+
+test('theme.mix: da 0 a 100, facoltativo e non scritto se manca; fuori intervallo 400; bianco, nero e grigi valgono', async () => {
+  const anna = await w.account('mescola');
+  const bruno = await w.account('mescola.guarda');
+  for (const mix of [0, 50, 73, 100]) {
+    const res = await patch(anna, { theme: { colors: ['#ff0066', '#3300ff'], angle: 90, mix } });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body.user.theme, { colors: ['#FF0066', '#3300FF'], angle: 90, mix });
+  }
+  assert.deepEqual((await seenBy(bruno, anna)).theme, { colors: ['#FF0066', '#3300FF'], angle: 90, mix: 100 });
+  // Senza mix (o con null) non si scrive: i client contano 50.
+  assert.deepEqual((await patch(anna, { theme: { colors: ['#ff0066', '#3300ff'] } })).body.user.theme, { colors: ['#FF0066', '#3300FF'], angle: 135 });
+  assert.deepEqual((await patch(anna, { theme: { colors: ['#ff0066'], mix: null } })).body.user.theme, { colors: ['#FF0066'], angle: 135 });
+  // Con il carattere del nome.
+  assert.deepEqual(
+    (await patch(anna, { theme: { colors: ['#ff0066', '#3300ff'], font: 'wide', mix: 30 } })).body.user.theme,
+    { colors: ['#FF0066', '#3300FF'], angle: 135, font: 'wide', mix: 30 },
+  );
+
+  for (const mix of [-1, 101, 50.5, '50', true, [50], {}]) {
+    const refused = await patch(anna, { theme: { colors: ['#000000', '#ffffff'], mix } });
+    assert.equal(refused.status, 400, JSON.stringify(mix));
+    assert.equal(refused.body.error, 'invalid_theme');
+  }
+  assert.equal((await me(anna)).user.theme.mix, 30, 'un rifiuto non cambia niente');
+
+  // Nessun limite sui colori: bianco, nero e grigi, anche scritti in minuscolo. E non serve essere membri.
+  for (const colors of [['#FFFFFF', '#000000'], ['#ffffff'], ['#000000'], ['#808080', '#c0c0c0', '#1a1a1a']]) {
+    const res = await patch(anna, { theme: { colors, mix: 60 } });
+    assert.equal(res.status, 200, JSON.stringify(colors));
+    assert.deepEqual(res.body.user.theme.colors, colors.map((color) => color.toUpperCase()));
+  }
+  assert.deepEqual((await seenBy(bruno, anna)).theme, { colors: ['#808080', '#C0C0C0', '#1A1A1A'], angle: 135, mix: 60 });
+  for (const field of ['accent', 'banner_color']) {
+    assert.equal((await patch(anna, { [field]: '#ffffff' })).body.user[field], '#FFFFFF');
+    assert.equal((await patch(anna, { [field]: '#000000' })).body.user[field], '#000000');
+  }
+});
+
+// ---------- L'immagine dietro la scheda ----------
+
+test('background: caricarla è dei membri (403 senza, niente salvato); senza diritto background e card non escono, ma restano', async () => {
+  const anna = await w.account('sfondo.no');
+  const bruno = await w.account('sfondo.guarda');
+  const objects = async () => (await w.bucket.list()).objects.length;
+  const before = await objects();
+  const refused = await put('/v1/me/background', anna.token, png());
+  assert.equal(refused.status, 403);
+  assert.equal((await refused.json()).error, 'members_only');
+  assert.equal(await objects(), before, 'niente in R2');
+  assert.equal((await w.db.prepare('SELECT count(*) AS n FROM media WHERE user_id = ?1').bind(anna.id).first()).n, 0);
+  // card si salva (non è riservato) ma senza diritto non esce.
+  assert.equal((await patch(anna, { card: { opacity: 0.5, blur: 10 } })).body.user.card, null);
+  for (const id of ['supporter', 'founder_friend']) {
+    const other = await w.account(`sfondo.${id.replace('_', '.')}`);
+    await giveBadge(w, other, id);
+    assert.equal((await put('/v1/me/background', other.token, png())).status, 403, id);
+  }
+
+  // Col badge member: si carica e si vede, col suo card.
+  await giveBadge(w, anna, 'member', { tier: 2 });
+  const ok = await put('/v1/me/background', anna.token, png());
+  assert.equal(ok.status, 200);
+  const { background } = await ok.json();
+  assert.deepEqual((await me(anna)).user.background, background);
+  assert.deepEqual((await me(anna)).user.card, { opacity: 0.5, blur: 10 });
+  const seen = await seenBy(bruno, anna);
+  assert.deepEqual([seen.background, seen.card], [background, { opacity: 0.5, blur: 10 }]);
+
+  // Il diritto finisce: non si vede più da nessuna parte, ma il database e R2 la tengono.
+  await expireMember(w, anna);
+  const mine = (await me(anna)).user;
+  assert.deepEqual([mine.background, mine.card], [null, null]);
+  const theirs = await seenBy(bruno, anna);
+  assert.deepEqual([theirs.background, theirs.card], [null, null]);
+  assert.ok((await w.db.prepare('SELECT background FROM users WHERE id = ?1').bind(anna.id).first()).background);
+  assert.equal((await w.raw(background.url)).status, 200, 'l’immagine c’è ancora');
+  assert.equal((await put('/v1/me/background', anna.token, png())).status, 403, 'e non se ne carica un’altra');
+  // Torna col diritto.
+  await renewMember(w, anna);
+  assert.deepEqual((await seenBy(bruno, anna)).background, background);
+  // Toglierla si può anche senza diritto: libera lo spazio.
+  await expireMember(w, anna);
+  assert.equal((await w.call('DELETE', '/v1/me/background', null, anna.token)).status, 204);
+  assert.equal((await w.raw(background.url)).status, 404);
+  await renewMember(w, anna);
+  assert.equal((await me(anna)).user.background, null);
+
+  const founder = await w.account('sfondo.fondatore');
+  await giveBadge(w, founder, 'founder');
+  assert.equal((await put('/v1/me/background', founder.token, png())).status, 200, 'founder sì');
+});
+
+// ---------- Stanze col titolo ----------
+
+test('POST /v1/jams: titolo, descrizione e pubblica sono dei membri; vuoti o falsi passano a tutti; controlli', async () => {
+  const anna = await w.account('stanza.no');
+  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { title: 'Serata' }, anna.token), 'titolo');
+  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { description: 'Solo vinili' }, anna.token), 'descrizione');
+  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { public: true, title: 'Serata' }, anna.token), 'pubblica');
+  refusedAsMembersOnly(await w.call('POST', '/v1/jams', { public: true }, anna.token), 'pubblica senza titolo, senza diritto');
+  assert.equal(await w.db.prepare('SELECT 1 AS x FROM jams WHERE host_id = ?1').bind(anna.id).first(), null, 'nessuna stanza aperta');
+  const plain = await w.call('POST', '/v1/jams', { title: '  ', description: '', public: false }, anna.token);
+  assert.equal(plain.status, 201, plain.text);
+  assert.deepEqual([plain.body.title, plain.body.description, plain.body.public], [null, '', false]);
+
+  const bruno = await w.account('stanza.si');
+  await giveBadge(w, bruno, 'member', { tier: 1 });
+  const bad = [
+    [{ title: 'x'.repeat(41) }, 'invalid_title'], [{ title: 7 }, 'invalid_title'], [{ title: 'a\nb' }, 'invalid_title'],
+    [{ description: 'x'.repeat(81) }, 'invalid_description'], [{ description: ['no'] }, 'invalid_description'],
+    [{ public: 'yes' }, 'invalid_public'], [{ public: 1 }, 'invalid_public'],
+  ];
+  for (const [body, error] of bad) {
+    const refused = await w.call('POST', '/v1/jams', body, bruno.token);
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.equal(refused.body.error, error, JSON.stringify(body));
+  }
+  const res = await w.call('POST', '/v1/jams', { title: ' Notte lunga ', description: 'x'.repeat(80), public: true, guests_can_add: false }, bruno.token);
+  assert.equal(res.status, 201, res.text);
+  assert.deepEqual([res.body.title, res.body.description, res.body.public], ['Notte lunga', 'x'.repeat(80), true]);
+  assert.deepEqual(res.body.settings, { guests_can_add: false, guests_can_control: false });
+  const seen = await w.call('GET', `/v1/jams/${res.body.code}`, null, anna.token);
+  assert.equal(seen.status, 200);
+  assert.deepEqual([seen.body.title, seen.body.description, seen.body.public], ['Notte lunga', 'x'.repeat(80), true]);
+
+  const founder = await w.account('stanza.fondatore');
+  await giveBadge(w, founder, 'founder');
+  const titled = await w.call('POST', '/v1/jams', { title: 'Del fondatore', public: true }, founder.token);
+  assert.equal(titled.status, 201, titled.text);
+  assert.equal(titled.body.title, 'Del fondatore');
+
+  // Pubblica senza titolo: si apre (nei consigliati entrerà solo col titolo).
+  const untitled = await w.account('stanza.senza.titolo');
+  await giveBadge(w, untitled, 'member');
+  const open = await w.call('POST', '/v1/jams', { public: true, title: '' }, untitled.token);
+  assert.equal(open.status, 201, open.text);
+  assert.deepEqual([open.body.title, open.body.description, open.body.public], [null, '', true]);
+});
+
+test('PATCH /v1/jams/:code: solo l’ospite; stesse regole; togliere si può anche senza diritto', async () => {
+  const host = await w.account('patch.ospite');
+  const other = await w.account('patch.altro');
+  await giveBadge(w, host, 'member', { tier: 1 });
+  await giveBadge(w, other, 'member', { tier: 3 });
+  const { code } = (await w.call('POST', '/v1/jams', {}, host.token)).body;
+
+  const notHost = await w.call('PATCH', `/v1/jams/${code}`, { title: 'Mia' }, other.token);
+  assert.equal(notHost.status, 403);
+  assert.equal(notHost.body.error, 'not_host');
+  assert.equal((await w.call('PATCH', '/v1/jams/ZZZZZZ', { title: 'Mia' }, host.token)).status, 404);
+  assert.equal((await w.call('PATCH', `/v1/jams/${code}`, { title: 'Mia' }, null)).status, 401);
+
+  const set = await w.call('PATCH', `/v1/jams/${code}`, { title: 'Domenica', description: 'Lenta', public: true }, host.token);
+  assert.equal(set.status, 200, set.text);
+  assert.deepEqual(
+    [set.body.code, set.body.title, set.body.description, set.body.public, set.body.host.id, set.body.people],
+    [code, 'Domenica', 'Lenta', true, host.id, []],
+    'risponde come GET',
+  );
+  // Solo quello che arriva cambia; il titolo si può togliere anche a una pubblica, e rimettere.
+  assert.equal((await w.call('PATCH', `/v1/jams/${code}`, { description: 'Lentissima' }, host.token)).body.title, 'Domenica');
+  const untitled = await w.call('PATCH', `/v1/jams/${code}`, { title: null }, host.token);
+  assert.equal(untitled.status, 200, untitled.text);
+  assert.deepEqual([untitled.body.title, untitled.body.description, untitled.body.public], [null, 'Lentissima', true]);
+  assert.equal((await w.call('PATCH', `/v1/jams/${code}`, { title: 'Domenica' }, host.token)).body.title, 'Domenica');
+  assert.equal((await w.call('PATCH', `/v1/jams/${code}`, { title: 'x'.repeat(41) }, host.token)).body.error, 'invalid_title');
+  assert.equal((await w.call('PATCH', `/v1/jams/${code}`, { public: 'no' }, host.token)).body.error, 'invalid_public');
+  assert.equal((await w.call('GET', `/v1/jams/${code}`, null, other.token)).body.description, 'Lentissima', 'un rifiuto non cambia niente');
+
+  // Il diritto finisce: niente di nuovo, ma togliere sì (e tutto insieme).
+  await expireMember(w, host);
+  refusedAsMembersOnly(await w.call('PATCH', `/v1/jams/${code}`, { title: 'Lunedì' }, host.token), 'titolo nuovo');
+  refusedAsMembersOnly(await w.call('PATCH', `/v1/jams/${code}`, { public: true }, host.token), 'pubblica di nuovo');
+  const cleared = await w.call('PATCH', `/v1/jams/${code}`, { public: false, title: null, description: null }, host.token);
+  assert.equal(cleared.status, 200, cleared.text);
+  assert.deepEqual([cleared.body.title, cleared.body.description, cleared.body.public], [null, '', false]);
+  assert.equal((await w.call('PATCH', `/v1/jams/${code}`, {}, host.token)).status, 200, 'un PATCH vuoto non cambia niente');
+});
+
+// ---------- I consigliati ----------
+
+// Il registro delle stanze si azzera a ogni prova dell'elenco: le stanze delle prove prima non contano.
+const listOf = async (viewer) => {
+  const res = await wl.call('GET', '/v1/jams', null, viewer.token);
+  assert.equal(res.status, 200, res.text);
+  return res.body.rooms;
+};
+const member = async (handle, badge = 'member') => {
+  const who = await wl.account(handle, { display_name: handle });
+  await giveBadge(wl, who, badge);
+  return who;
+};
+// Ogni stanza aperta qui ha un created_at suo, un secondo dopo la precedente: l'ordine per età non dipende da
+// due stanze aperte nello stesso millisecondo.
+let stamp = Date.now();
+const openRoom = async (host, body) => {
+  const res = await wl.call('POST', '/v1/jams', body, host.token);
+  assert.equal(res.status, 201, res.text);
+  stamp += 1000;
+  await wl.db.prepare('UPDATE jams SET created_at = ?2 WHERE code = ?1').bind(res.body.code, stamp).run();
+  return res.body.code;
+};
+
+test('GET /v1/jams: le pubbliche degli altri, non le private, non la propria, non quelle dei blocchi; per persone, poi per età', async () => {
+  await wl.db.prepare('DELETE FROM jams').run();
+  const viewer = await member('guarda.lista');
+  const anna = await member('lista.anna');
+  const bruno = await member('lista.bruno', 'founder');
+  const carla = await member('lista.carla');
+  const dario = await member('lista.dario');
+  const elena = await member('lista.elena');
+  const fede = await member('lista.fede');
+
+  assert.deepEqual(await listOf(viewer), [], 'nessuna stanza: elenco vuoto');
+  const brunoRoom = await openRoom(bruno, { title: 'Di Bruno', description: 'Jazz', public: true });
+  const annaRoom = await openRoom(anna, { title: 'Di Anna', public: true });
+  await openRoom(carla, { title: 'Privata di Carla', public: false });
+  await openRoom(dario, { title: 'Di Dario', public: true });
+  await openRoom(elena, { title: 'Di Elena', public: true });
+  await openRoom(viewer, { title: 'La mia', public: true });
+  const fedeRoom = await openRoom(fede, { title: 'Di Fede', public: true });
+  // Chi guarda blocca Dario; Elena blocca chi guarda.
+  assert.equal((await wl.call('POST', '/v1/blocks', { user_id: dario.id }, viewer.token)).status, 204);
+  assert.equal((await wl.call('POST', '/v1/blocks', { user_id: viewer.id }, elena.token)).status, 204);
+
+  // Senza nessuno dentro: tutte a 0, dalla più vecchia.
+  let rooms = await listOf(viewer);
+  assert.deepEqual(rooms.map((r) => r.code), [brunoRoom, annaRoom, fedeRoom]);
+  assert.deepEqual(Object.keys(rooms[0]).sort(), ['code', 'created_at', 'description', 'host', 'listeners', 'now_playing', 'title']);
+  assert.deepEqual(rooms[0].host, { id: bruno.id, handle: 'lista.bruno', display_name: 'lista.bruno', avatar: null, accent: null });
+  assert.deepEqual([rooms[0].title, rooms[0].description, rooms[0].listeners, rooms[0].now_playing], ['Di Bruno', 'Jazz', 0, null]);
+  assert.equal(rooms[1].description, '', 'senza descrizione: testo vuoto');
+  assert.ok(rooms[0].created_at < rooms[1].created_at && rooms[1].created_at < rooms[2].created_at);
+  // Dall'altra parte del blocco, lo stesso: Dario ed Elena non vedono la stanza di chi guarda.
+  assert.ok(!(await listOf(dario)).map((r) => r.title).includes('La mia'));
+  assert.ok(!(await listOf(elena)).map((r) => r.title).includes('La mia'));
+
+  // Persone e brano: Anna con due persone e un brano con la copertina, Fede con una e un brano senza.
+  const a1 = await wl.socket(annaRoom, anna.token);
+  const a2 = await wl.socket(annaRoom, carla.token);
+  await a1.state((s) => s.people.length === 2);
+  a1.send({ t: 'queue.add', tracks: [track(1, { title: 'Blue', artists: [{ name: 'Joni' }, { name: 'Altri' }], artwork: 'https://img.example/blue.jpg' })] });
+  await a1.state((s) => s.queue.length === 1);
+  a1.send({ t: 'play' });
+  await a1.state((s) => s.current?.playing);
+  const f1 = await wl.socket(fedeRoom, fede.token);
+  f1.send({ t: 'queue.add', tracks: [track(2, { title: 'Senza copertina' })] });
+  await f1.state((s) => s.queue.length === 1);
+  f1.send({ t: 'play' });
+  await f1.state((s) => s.current?.playing);
+
+  rooms = await listOf(viewer);
+  assert.deepEqual(rooms.map((r) => [r.code, r.listeners]), [[annaRoom, 2], [fedeRoom, 1], [brunoRoom, 0]]);
+  assert.deepEqual(rooms[0].now_playing, { title: 'Blue', artist: 'Joni', artwork: 'https://img.example/blue.jpg' });
+  assert.deepEqual(rooms[1].now_playing, { title: 'Senza copertina', artist: 'Artista di prova' }, 'senza artwork la chiave non c’è');
+
+  // Una stanza che diventa privata esce; una chiusa sparisce dal registro e dall'elenco.
+  assert.equal((await wl.call('PATCH', `/v1/jams/${fedeRoom}`, { public: false }, fede.token)).status, 200);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+  a1.send({ t: 'end' });
+  await a2.next((m) => m.t === 'ended');
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
+  // Una riga rimasta nel registro senza stanza viva (il Durable Object non la conosce): non risponde, si salta.
+  await wl.db.prepare(`INSERT INTO jams (code, host_id, created_at, title, description, public) VALUES ('QQQQQQ', ?1, 1, 'Fantasma', '', 1)`).bind(anna.id).run();
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
+  // Pubblica senza titolo: non entra; entra quando il titolo arriva, ed esce se lo perde.
+  const gino = await member('lista.gino');
+  const ginoRoom = await openRoom(gino, { public: true });
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
+  assert.equal((await wl.call('PATCH', `/v1/jams/${ginoRoom}`, { title: 'Arrivata' }, gino.token)).status, 200);
+  rooms = await listOf(viewer);
+  assert.deepEqual(rooms.map((r) => [r.code, r.title]), [[brunoRoom, 'Di Bruno'], [ginoRoom, 'Arrivata']]);
+  assert.equal((await wl.call('PATCH', `/v1/jams/${ginoRoom}`, { title: '' }, gino.token)).status, 200);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
+  f1.close();
+  assert.equal((await wl.call('GET', '/v1/jams', null, null)).status, 401, 'serve una sessione');
+});
+
+test('GET /v1/jams: al massimo 20 stanze; fra tante, prima quelle con gente dentro', async () => {
+  await wl.db.prepare('DELETE FROM jams').run();
+  const viewer = await wl.account('guarda.tante');
+  const hosts = [];
+  for (let i = 0; i < 22; i++) hosts.push(await member(`tante.${i}`));
+  const codes = [];
+  for (const host of hosts) codes.push(await openRoom(host, { title: `Stanza ${hosts.indexOf(host)}`, public: true }));
+  // L'ultima aperta, la più giovane, ha una persona dentro: deve entrare fra le 20 (e stare in cima).
+  const inside = await wl.socket(codes.at(-1), hosts.at(-1).token);
+  await inside.state((s) => s.people.length === 1);
+  await wl.until(async () => (await wl.db.prepare('SELECT 1 AS x FROM jam_members WHERE code = ?1').bind(codes.at(-1)).first()) !== null);
+
+  const rooms = await listOf(viewer);
+  assert.equal(rooms.length, 20);
+  assert.equal(rooms[0].code, codes.at(-1));
+  assert.equal(rooms[0].listeners, 1);
+  assert.deepEqual(rooms.slice(1).map((r) => r.code), codes.slice(0, 19), 'le altre dalla più vecchia');
+  inside.close();
+});
+
+test('GET /v1/jams: una stanza pubblica vuota si chiude da sola ed esce dall’elenco; la lista ha il tetto delle ricerche', async () => {
+  const quick = await startWorker({ bindings: { JAM_EMPTY_MS: '600' }, ratelimits: { RL_SEARCH: { limit: 2 } } });
+  try {
+    const host = await quick.account('chiude.presto');
+    await giveBadge(quick, host, 'member');
+    const viewer = await quick.account('guarda.chiude');
+    const created = await quick.call('POST', '/v1/jams', { title: 'Breve', public: true }, host.token);
+    assert.equal(created.status, 201, created.text);
+    const first = await quick.call('GET', '/v1/jams', null, viewer.token);
+    assert.deepEqual(first.body.rooms.map((r) => r.code), [created.body.code]);
+    // Nessuno entra: la sveglia del Durable Object la chiude e cancella la riga del registro.
+    await quick.until(async () => (await quick.db.prepare('SELECT 1 AS x FROM jams WHERE code = ?1').bind(created.body.code).first()) === null);
+    const after = await quick.call('GET', '/v1/jams', null, viewer.token);
+    assert.equal(after.status, 200);
+    assert.deepEqual(after.body.rooms, []);
+
+    // Il tetto è quello delle ricerche (RL_SEARCH), per account: qui 2 al minuto, già usate tutte e due.
+    const limited = await quick.call('GET', '/v1/jams', null, viewer.token);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.body.error, 'rate_limited');
+    assert.equal((await quick.call('GET', '/v1/jams', null, host.token)).status, 200, 'un altro account ha il suo conto');
+    // Le altre rotte delle stanze non lo usano.
+    const own = await quick.call('POST', '/v1/jams', {}, viewer.token);
+    for (let i = 0; i < 4; i++) assert.equal((await quick.call('GET', `/v1/jams/${own.body.code}`, null, viewer.token)).status, 200);
+  } finally {
+    await quick.dispose();
+  }
+});

@@ -56,6 +56,9 @@ test('non resta niente: righe, sessioni, immagini, playlist, amicizie, stanze, a
   await w.call('PATCH', '/v1/me', { handle: 'se.ne.va.davvero', bio: 'Ciao', status: { text: 'in partenza' }, theme: { colors: ['#112233'] } }, anna.token);
   const avatar = (await (await put('/v1/me/avatar', anna.token)).json()).avatar;
   const banner = (await (await put('/v1/me/banner', anna.token)).json()).banner;
+  // L'immagine dietro la scheda e la stanza col titolo sono bonus dei membri: Anna ha il badge member.
+  await w.db.prepare(`INSERT INTO user_badges (user_id, badge_id, season, rank, tier, awarded_at) VALUES (?1, 'member', '', NULL, 1, ?2)`).bind(anna.id, Date.now()).run();
+  await w.call('PATCH', '/v1/me', { plate: { style: 'gold' } }, anna.token);
   const background = (await (await put('/v1/me/background', anna.token)).json()).background;
   const own = (await w.call('POST', '/v1/playlists', { name: 'Sua', visibility: 'public' }, anna.token)).body.playlist;
   const cover = (await (await put(`/v1/playlists/${own.id}/cover`, anna.token)).json()).cover;
@@ -92,7 +95,7 @@ test('non resta niente: righe, sessioni, immagini, playlist, amicizie, stanze, a
   assert.ok((await w.db.prepare('SELECT count(*) AS n FROM playlist_activity').first()).n >= 3, 'il registro ha righe sue');
   await w.call('POST', '/v1/auth/password/forgot', { email: anna.email }, null, from(freshIp()));
   // Una stanza sua con dentro un'altra persona, e una stanza di un altro in cui è entrata e ha messo un brano.
-  const mine = (await w.call('POST', '/v1/jams', {}, anna.token)).body.code;
+  const mine = (await w.call('POST', '/v1/jams', { title: 'Se ne va', public: true }, anna.token)).body.code;
   const inMine = await w.socket(mine, bruno.token);
   const hostSocket = await w.socket(mine, anna.token);
   await inMine.state((s) => s.people.length === 2);

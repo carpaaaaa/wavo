@@ -24,8 +24,9 @@ CREATE TABLE IF NOT EXISTS users (
   banner          TEXT,                          -- come avatar
   background      TEXT,                          -- come avatar: l'immagine dietro a tutta la pagina del profilo
   card            TEXT,                          -- JSON { opacity, blur }: come la scheda sta sopra lo sfondo
+  plate           TEXT,                          -- JSON { style }: il bordo della scheda (gold, shadow, dither), bonus dei membri (src/perks.js)
   name_effect     TEXT,                          -- none, glow, gradient, shimmer o typewriter (null = none)
-  avatar_ring     TEXT,                          -- JSON { color, style }
+  avatar_ring     TEXT,                          -- JSON { color, style, decoration? }
   anthem          TEXT,                          -- istantanea del brano scelto come canzone del profilo, JSON
   status          TEXT,                          -- JSON { emoji, text, expires_at }
   note            TEXT,                          -- JSON { text, expires_at, created_at }: la nota veloce, dura 24 ore e la vedono solo gli amici
@@ -42,7 +43,7 @@ CREATE TABLE IF NOT EXISTS users (
   share_taste     INTEGER NOT NULL DEFAULT 0,    -- 1: la sintesi dei gusti (taste) si vede agli amici (src/taste.js)
   taste           TEXT,                          -- JSON { top_artists, top_genres, updated_at }; null se non condivisa
   views           INTEGER NOT NULL DEFAULT 0,    -- visite al profilo: una per visitatore al giorno
-  theme           TEXT,                          -- JSON { colors: [#RRGGBB, ...], angle }: la sfumatura dietro al profilo
+  theme           TEXT,                          -- JSON { colors: [#RRGGBB, ...], angle, font?, mix? }: la sfumatura dietro al profilo
   featured_badges TEXT NOT NULL DEFAULT '[]',    -- JSON, fino a 6 { id, season? } da mostrare per primi
   -- Chi segue chi (src/follows.js). Senza CHECK apposta: i valori si controllano nel codice, e una colonna aggiunta con
   -- ALTER TABLE (migrations/2026-11-28-social-graph.sql) non può averne.
@@ -288,12 +289,19 @@ CREATE INDEX IF NOT EXISTS playlist_activity_subject ON playlist_activity (subje
 
 -- Registro delle stanze aperte: il Worker risponde 404 a un codice sconosciuto senza svegliare un Durable Object.
 -- Lo stato vero (coda, tempo, persone) sta nel Durable Object; lui tiene aggiornate queste righe.
+-- title, description e public sono bonus dei membri (src/jams.js): le pubbliche col titolo vanno nei consigliati
+-- (GET /v1/jams). Senza CHECK apposta: nei database nati prima sono colonne aggiunte con ALTER TABLE
+-- (migrations/2026-11-30-member-perks.sql), e i valori si controllano nel codice.
 CREATE TABLE IF NOT EXISTS jams (
-  code       TEXT PRIMARY KEY,
-  host_id    TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  code        TEXT PRIMARY KEY,
+  host_id     TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  title       TEXT,                          -- da 1 a 40 caratteri, null se non c'è
+  description TEXT NOT NULL DEFAULT '',      -- da 0 a 80 caratteri
+  public      INTEGER NOT NULL DEFAULT 0     -- 1: nei consigliati, quando ha anche il titolo
 );
 CREATE INDEX IF NOT EXISTS jams_host ON jams (host_id);
+CREATE INDEX IF NOT EXISTS jams_public ON jams (created_at) WHERE public = 1;
 
 -- Chi è dentro a quale stanza, per toglierlo quando elimina l'account.
 CREATE TABLE IF NOT EXISTS jam_members (

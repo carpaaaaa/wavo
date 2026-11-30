@@ -1,14 +1,23 @@
 // Ascoltare insieme: la parte HTTP. Qui si apre una stanza, si chiede il biglietto per il WebSocket e si invitano
 // gli amici; lo stato vivo (coda, tempo, persone) sta nel Durable Object JamRoom (src/room.js), uno per codice.
+// Una stanza può avere un titolo, una descrizione e stare fra le pubbliche (i consigliati di GET /v1/jams): sono
+// bonus dei membri (src/perks.js) e stanno nel registro jams, non nel Durable Object.
 
 import * as auth from './auth.js';
-import { fail, json, notFound, readJson, invalid, checkBool, UUID_RE } from './http.js';
-import { compactUser, blockedBetween } from './users.js';
+import { fail, json, notFound, readJson, invalid, checkBool, checkText, UUID_RE } from './http.js';
+import { compactUser, compactFrom, blockedBetween, blockedSql, U_COLUMNS } from './users.js';
 import { notify } from './notifications.js';
+import { loadBadges } from './badges.js';
+import { requirePerks } from './perks.js';
 
 // Un biglietto apre un solo WebSocket e vale 30 secondi: sta nell'indirizzo, dove un token di sessione non deve stare.
 const TICKET_TTL_MS = 30 * 1000;
 const MAX_INVITES = 32;
+// I consigliati: al massimo 20 stanze, e a ognuna si chiede chi c'è e cosa suona. Chi non risponde in tempo si salta.
+const MAX_LISTED = 20;
+const INFO_TIMEOUT_MS = 2000;
+const MAX_TITLE = 40;
+const MAX_DESCRIPTION = 80;
 
 export const roomStub = (env, code) => env.JAM.get(env.JAM.idFromName(code));
 
@@ -21,7 +30,7 @@ function checkCode(raw) {
 // La stanza nel registro, o 404. Chi è bloccato dall'ospite (o lo ha bloccato) non la vede.
 async function findRoom(c, rawCode) {
   const code = checkCode(rawCode);
-  const row = await c.db.prepare('SELECT code, host_id FROM jams WHERE code = ?1').bind(code).first();
+  const row = await c.db.prepare('SELECT code, host_id, title, description, public FROM jams WHERE code = ?1').bind(code).first();
   if (!row) notFound('Room not found.');
   if (row.host_id !== c.me.id && (await blockedBetween(c.db, c.me.id, row.host_id))) notFound('Room not found.');
   return row;
@@ -40,10 +49,34 @@ function settingsFrom(body) {
   return settings;
 }
 
+// Titolo (da 1 a 40, vuoto o null = nessuno), descrizione (da 0 a 80, null = vuota) e pubblica (vero o falso):
+// solo quelli che arrivano. Una riga sola ciascuno.
+function listingFrom(body) {
+  const out = {};
+  if ('title' in body) out.title = body.title == null ? null : checkText(body.title, 'title', 0, MAX_TITLE) || null;
+  if ('description' in body) out.description = body.description == null ? '' : checkText(body.description, 'description', 0, MAX_DESCRIPTION);
+  if (body.public != null) out.public = checkBool(body.public, 'public');
+  return out;
+}
+
+// Scegliere un titolo, una descrizione o i consigliati è dei membri; toglierli si può sempre (anche a chi ha
+// ereditato la stanza da un membro, o non lo è più). `fields`: quello che è arrivato. Una pubblica senza titolo si
+// può salvare, ma nei consigliati entra solo quando il titolo c'è (vedi listJams).
+async function checkListing(c, fields) {
+  if (fields.title || fields.description || fields.public === true) {
+    requirePerks(await loadBadges(c.db, c.me.id, c.now), 'A room title, description or public listing');
+  }
+}
+
+const listingJson = (row) => ({ title: row.title ?? null, description: row.description ?? '', public: Boolean(row.public) });
+
 // Una stanza per volta a testa: chi ne ospita già una riceve 409 col suo codice, così può rientrarci o chiuderla.
 export async function createJam(c) {
   const body = await readJson(c.request);
   const settings = { guests_can_add: true, guests_can_control: false, ...settingsFrom(body) };
+  const fields = listingFrom(body);
+  const listing = { title: null, description: '', public: false, ...fields };
+  await checkListing(c, fields);
   const mine = await c.db.prepare('SELECT code FROM jams WHERE host_id = ?1').bind(c.me.id).first();
   if (mine) fail(409, 'already_hosting', 'You are already hosting a room.', { code: mine.code });
 
@@ -51,7 +84,10 @@ export async function createJam(c) {
   let code = null;
   for (let attempt = 0; attempt < 5 && !code; attempt++) {
     const candidate = auth.newRoomCode();
-    const result = await c.db.prepare('INSERT OR IGNORE INTO jams (code, host_id, created_at) VALUES (?1, ?2, ?3)').bind(candidate, c.me.id, now).run();
+    const result = await c.db
+      .prepare('INSERT OR IGNORE INTO jams (code, host_id, created_at, title, description, public) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+      .bind(candidate, c.me.id, now, listing.title, listing.description, listing.public ? 1 : 0)
+      .run();
     if (result.meta.changes === 1) code = candidate;
   }
   if (!code) fail(503, 'try_again', 'Could not open a room right now: try again.');
@@ -63,12 +99,15 @@ export async function createJam(c) {
     await c.db.prepare('DELETE FROM jams WHERE code = ?1').bind(code).run();
     fail(503, 'try_again', 'Could not open a room right now: try again.');
   }
-  return json({ code, host: compactUser(c.me), settings }, 201);
+  return json({ code, host: compactUser(c.me), settings, ...listingJson(listing) }, 201);
 }
 
-// Chi ospita, chi c'è e cosa suona. Basta avere il codice.
+// Chi ospita, chi c'è e cosa suona, col titolo, la descrizione e se è pubblica. Basta avere il codice.
 export async function getJam(c, rawCode) {
-  const room = await findRoom(c, rawCode);
+  return jamJson(c, await findRoom(c, rawCode));
+}
+
+async function jamJson(c, room) {
   const info = await roomInfo(c, room.code);
   let host = info.people.find((p) => p.user_id === info.host_id) ?? null;
   if (host) {
@@ -77,7 +116,83 @@ export async function getJam(c, rawCode) {
     const row = await c.db.prepare('SELECT id, handle, display_name, avatar, accent FROM users WHERE id = ?1').bind(info.host_id).first();
     host = row ? compactUser(row) : null;
   }
-  return json({ code: room.code, host, settings: info.settings, people: info.people, track: info.track, playing: info.playing });
+  return json({ code: room.code, host, settings: info.settings, people: info.people, track: info.track, playing: info.playing, ...listingJson(room) });
+}
+
+// PATCH /v1/jams/<codice>: titolo, descrizione e pubblica, solo l'ospite di adesso. Risponde come GET.
+export async function patchJam(c, rawCode) {
+  const room = await findRoom(c, rawCode);
+  if (room.host_id !== c.me.id) fail(403, 'not_host', 'Only the host can change the room.');
+  const body = await readJson(c.request);
+  const fields = listingFrom(body);
+  await checkListing(c, fields);
+  const next = { ...listingJson(room), ...fields };
+  if (Object.keys(fields).length) {
+    await c.db
+      .prepare('UPDATE jams SET title = ?2, description = ?3, public = ?4 WHERE code = ?1')
+      .bind(room.code, next.title, next.description, next.public ? 1 : 0)
+      .run();
+  }
+  return jamJson(c, { ...room, ...next });
+}
+
+// Il brano che suona in una stanza come esce nei consigliati: titolo, primo artista e copertina se c'è.
+function nowPlaying(track) {
+  if (!track || typeof track !== 'object') return null;
+  const clip = (text) => (typeof text === 'string' ? text.slice(0, 120) : '');
+  const out = { title: clip(track.title), artist: clip(track.artists?.[0]?.name) };
+  if (typeof track.artwork === 'string' && /^https?:\/\//.test(track.artwork)) out.artwork = track.artwork;
+  return out;
+}
+
+// Chi c'è e cosa suona in una stanza, chiesto al suo Durable Object; null se non risponde (o non in tempo).
+async function peek(env, code) {
+  let timer = null;
+  try {
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, INFO_TIMEOUT_MS, null);
+    });
+    const res = await Promise.race([roomStub(env, code).fetch('https://room/info'), late]);
+    return res?.ok ? await res.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// GET /v1/jams: i consigliati, le stanze pubbliche aperte di altri che hanno un titolo (mai quelle di un blocco, in
+// un verso o nell'altro), al massimo 20. Fra le pubbliche si scelgono prima quelle con più persone nel registro jam_members
+// (senza svegliare nessuno), poi le più vecchie; il numero vero e il brano li dice ogni stanza, in parallelo. Una
+// stanza chiusa non è più nel registro (la sveglia del Durable Object cancella la riga); una che non risponde si salta.
+export async function listJams(c) {
+  const { results } = await c.db
+    .prepare(
+      `SELECT j.code, j.title, j.description, j.created_at, ${U_COLUMNS}
+       FROM jams j JOIN users u ON u.id = j.host_id
+       WHERE j.public = 1 AND j.title IS NOT NULL AND j.host_id != ?1 AND NOT ${blockedSql('?1', 'j.host_id')}
+       ORDER BY (SELECT count(*) FROM jam_members m WHERE m.code = j.code) DESC, j.created_at, j.code
+       LIMIT ?2`,
+    )
+    .bind(c.me.id, MAX_LISTED)
+    .all();
+  const infos = await Promise.all(results.map((row) => peek(c.env, row.code)));
+  const rooms = [];
+  results.forEach((row, i) => {
+    const info = infos[i];
+    if (!info) return;
+    rooms.push({
+      code: row.code,
+      title: row.title,
+      description: row.description ?? '',
+      host: compactFrom(row),
+      listeners: Array.isArray(info.people) ? info.people.length : 0,
+      now_playing: nowPlaying(info.track),
+      created_at: row.created_at,
+    });
+  });
+  rooms.sort((a, b) => b.listeners - a.listeners || a.created_at - b.created_at || (a.code < b.code ? -1 : 1));
+  return json({ rooms });
 }
 
 // Inviti: solo agli amici, e solo da chi è nella stanza (o la ospita). Chi non è amico si salta in silenzio;

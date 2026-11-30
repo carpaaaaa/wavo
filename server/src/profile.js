@@ -5,7 +5,7 @@ import * as auth from './auth.js';
 import { remaining, hit, waitFor } from './limits.js';
 import {
   fail, json, noContent, notFound, readJson, invalid, checkText, checkBool, checkChoice, optColor, checkTime,
-  charLength, byteLength, isUniqueError, decodeCursor, pageLimit, page, COLOR_RE,
+  charLength, byteLength, isUniqueError, decodeCursor, pageLimit, page, COLOR_RE, tooLarge,
 } from './http.js';
 import { checkHandle, handleTaken, handleTakenError, normalizeHandle, HANDLE_RE, HANDLE_HOLD_MS, HANDLE_CHANGES } from './handles.js';
 import { checkDisplayName, checkLanguage } from './accounts.js';
@@ -21,6 +21,7 @@ import { normalizeLink } from './links.js';
 import { checkNote } from './note.js';
 import { liveFields } from './live.js';
 import { followView, socialCounts, socialPrivacy } from './follows.js';
+import { hasPerks, requirePerks, checkPlate, MEMBER_STYLES } from './perks.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -28,8 +29,9 @@ const SHOWCASE_KINDS = ['track', 'album', 'artist', 'playlist'];
 const LINK_KINDS = ['website', 'instagram', 'tiktok', 'youtube', 'x', 'twitch', 'discord', 'github', 'soundcloud', 'spotify', 'other'];
 // «glow» resta accettato per i profili salvati prima; le app nuove non lo propongono più.
 const NAME_EFFECTS = ['none', 'glow', 'gradient', 'shimmer', 'typewriter', 'tint', 'wave', 'offset'];
-// «glow» resta accettato per i profili salvati prima; le app nuove usano «solid» e «double».
-const RING_STYLES = ['none', 'solid', 'glow', 'double'];
+// «glow» resta accettato per i profili salvati prima; le app nuove usano «solid» e «double». Gli stili dei membri
+// (gold, shadow, dither: src/perks.js) si accettano solo a chi ha i bonus.
+const RING_STYLES = ['none', 'solid', 'glow', 'double', ...MEMBER_STYLES];
 // Il carattere del nome, facoltativo dentro theme.
 const NAME_FONTS = ['jakarta', 'grotesk', 'serif', 'wide'];
 const SEARCH_RESULTS = 20;
@@ -63,10 +65,13 @@ async function counts(c) {
 
 export async function getMe(c) {
   const now = c.now;
+  const extras = await profileExtras(c.db, c.me, now);
   return json({
-    user: privateUser(c.me, now, await profileExtras(c.db, c.me, now)),
+    user: privateUser(c.me, now, extras),
     counts: await counts(c),
     handle_changes_left: await remaining(c.db, `handle:${c.me.id}`, HANDLE_CHANGES, now),
+    // I bonus dei membri (src/perks.js): l'app mostra le scelte riservate solo a chi li ha.
+    perks: { member: hasPerks(extras.badges) },
   });
 }
 
@@ -93,17 +98,21 @@ function checkStatus(raw, now) {
   return { emoji, text, expires_at: expiresAt };
 }
 
-// La sfumatura della scheda: da 1 a 3 colori e un angolo in gradi (di base 135); facoltativo il carattere del nome.
+// La sfumatura della scheda: da 1 a 3 colori e un angolo in gradi (di base 135); facoltativi il carattere del nome
+// e mix, la parte della scheda (da 0 a 100) coperta dal primo colore: se manca non si scrive e i client contano 50.
+// I colori sono #RRGGBB qualsiasi, bianco, nero e grigi compresi.
 function checkTheme(raw) {
   if (raw == null) return null;
-  checkShape(raw, 'theme', ['colors', 'angle', 'font'], '{ "colors": ["#RRGGBB"], "angle": 135 }');
+  checkShape(raw, 'theme', ['colors', 'angle', 'font', 'mix'], '{ "colors": ["#RRGGBB"], "angle": 135 }');
   if (!Array.isArray(raw.colors) || raw.colors.length < 1 || raw.colors.length > 3) invalid('theme', 'theme.colors must be a list of 1 to 3 colors.');
   if (raw.colors.some((color) => typeof color !== 'string' || !COLOR_RE.test(color))) invalid('theme', 'Every theme color must look like #RRGGBB.');
   const angle = raw.angle ?? 135;
   if (!Number.isInteger(angle) || angle < 0 || angle > 360) invalid('theme', 'theme.angle must be a whole number of degrees from 0 to 360.');
   if (raw.font != null && !NAME_FONTS.includes(raw.font)) invalid('theme', `theme.font must be one of: ${NAME_FONTS.join(', ')}.`);
+  if (raw.mix != null && (!Number.isInteger(raw.mix) || raw.mix < 0 || raw.mix > 100)) invalid('theme', 'theme.mix must be a whole number from 0 to 100.');
   const theme = { colors: raw.colors.map((color) => color.toUpperCase()), angle };
   if (raw.font != null) theme.font = raw.font;
+  if (raw.mix != null) theme.mix = raw.mix;
   return theme;
 }
 
@@ -192,6 +201,9 @@ export async function patchMe(c) {
   const body = await readJson(c.request);
   const now = c.now;
   const set = {};
+  // I badge servono a più controlli (decorazioni, bonus dei membri, badge in evidenza): si leggono una volta sola.
+  let owned = null;
+  const badges = async () => (owned ??= await loadBadges(c.db, c.me.id, now));
   const clearable = (value, check) => (value == null ? null : check(value));
   if ('display_name' in body) {
     set.display_name = checkDisplayName(body.display_name);
@@ -216,8 +228,16 @@ export async function patchMe(c) {
   if ('avatar_ring' in body) {
     const ring = body.avatar_ring == null ? null : checkRing(body.avatar_ring);
     // Una decorazione che non si è sbloccata non si salva: la regola sta qui, non solo nell'app.
-    if (ring?.decoration) requireUnlocked(ring.decoration, await loadBadges(c.db, c.me.id, now));
+    if (ring?.decoration) requireUnlocked(ring.decoration, await badges());
+    // Gli stili dei membri, lo stesso.
+    if (ring && MEMBER_STYLES.includes(ring.style)) requirePerks(await badges(), 'This ring style');
     set.avatar_ring = ring ? JSON.stringify(ring) : null;
+  }
+  // Il bordo della scheda: solo per i membri. Toglierlo (null) si può sempre.
+  if ('plate' in body) {
+    const plate = checkPlate(body.plate);
+    if (plate) requirePerks(await badges(), 'The profile card border');
+    set.plate = plate ? JSON.stringify(plate) : null;
   }
   if ('name_effect' in body) set.name_effect = clearable(body.name_effect, (v) => checkChoice(v, 'name_effect', NAME_EFFECTS));
   // La canzone del profilo: un'istantanea di brano, come tutte le altre. anthems ne porta fino a 3 e vince su anthem;
@@ -225,7 +245,7 @@ export async function patchMe(c) {
   if ('anthem' in body) set.anthem = clearable(body.anthem, (v) => checkSnapshot(v, 'anthem'));
   if ('anthems' in body) set.anthem = checkAnthems(body.anthems);
   if ('featured_badges' in body) {
-    set.featured_badges = JSON.stringify(checkFeatured(body.featured_badges ?? [], await loadBadges(c.db, c.me.id, now)));
+    set.featured_badges = JSON.stringify(checkFeatured(body.featured_badges ?? [], await badges()));
   }
   if ('privacy' in body) Object.assign(set, checkPrivacy(body.privacy, now));
   // i gusti condivisi (src/taste.js): la sintesi, e la cancellazione quando la condivisione si spegne
@@ -309,7 +329,16 @@ export const putAvatar = (c) => putImage(c, 'avatar', MAX_AVATAR_BYTES);
 export const deleteAvatar = (c) => deleteImage(c, 'avatar');
 export const putBanner = (c) => putImage(c, 'banner', MAX_BANNER_BYTES);
 export const deleteBanner = (c) => deleteImage(c, 'banner');
-export const putBackground = (c) => putImage(c, 'background', MAX_BACKGROUND_BYTES);
+// L'immagine dietro la scheda è un bonus dei membri (src/perks.js): il controllo viene prima di leggere il corpo.
+// Prima ancora la misura dichiarata, come per foto e banner: un corpo troppo grande ha la risposta subito, senza
+// aspettare il database mentre il client sta ancora mandando megabyte.
+// Toglierla si può sempre; chi l'aveva caricata prima la tiene salvata, ma non si vede finché non ha il diritto.
+export async function putBackground(c) {
+  const declared = c.request.headers.get('content-length');
+  if (declared !== null && Number(declared) > MAX_BACKGROUND_BYTES) tooLarge();
+  requirePerks(await loadBadges(c.db, c.me.id, c.now), 'The profile background image');
+  return putImage(c, 'background', MAX_BACKGROUND_BYTES);
+}
 export const deleteBackground = (c) => deleteImage(c, 'background');
 
 // ---------- Il profilo degli altri ----------

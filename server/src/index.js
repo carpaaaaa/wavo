@@ -242,8 +242,17 @@ async function routeAuthed(c, parts, method) {
   }
 
   if (a === 'jams') {
-    if (n === 2) return only(method, 'POST', () => jams.createJam(c));
-    if (n === 3) return only(method, 'GET', () => jams.getJam(c, b));
+    if (n === 2) {
+      return by({
+        // I consigliati leggono molte righe e chiedono a fino a 20 stanze chi c'è: lo stesso tetto delle ricerche.
+        GET: async () => {
+          await rateLimit(c.env.RL_SEARCH, c.me.id);
+          return jams.listJams(c);
+        },
+        POST: () => jams.createJam(c),
+      });
+    }
+    if (n === 3) return by({ GET: () => jams.getJam(c, b), PATCH: () => jams.patchJam(c, b) });
     if (n === 4 && x === 'invite') return only(method, 'POST', () => jams.inviteToJam(c, b));
     if (n === 4 && x === 'ticket') return only(method, 'POST', () => jams.createTicket(c, b));
     notFound();
