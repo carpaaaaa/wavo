@@ -127,6 +127,8 @@ struct Novita: Identifiable, Hashable {
     enum Tipo: Hashable {
         case segue(quanti: Int)
         case reazione(brano: String, titolo: String, artista: String, quanti: Int, segni: [Reazione: Int])
+        /// Un amico ha condiviso il suo Year in music: si apre il suo profilo.
+        case anno
     }
 
     var id: String
@@ -143,6 +145,7 @@ struct Novita: Identifiable, Hashable {
         case .segue(let quanti): return Self.insieme(nome, quanti, "started following you")
         case .reazione(_, let titolo, _, let quanti, _):
             return Self.insieme(nome, quanti, "reacted to") + (titolo.isEmpty ? " your song" : " \(titolo)")
+        case .anno: return "\(nome) shared their year in music"
         }
     }
 

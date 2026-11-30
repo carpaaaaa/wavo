@@ -30,6 +30,7 @@ import * as links from './links.js';
 import * as follows from './follows.js';
 import * as reactions from './reactions.js';
 import * as playlistActivity from './playlist-activity.js';
+import * as recaps from './recaps.js';
 
 export { JamRoom } from './room.js';
 
@@ -92,6 +93,8 @@ async function route(request, env, execCtx) {
   await rateLimit(env.RL_IP, ip);
   // Le immagini: pubbliche, in cache per un anno.
   if (a === 'media' && n === 3) return only(method, 'GET', () => media.getMedia(c, b));
+  // La pagina pubblica di un «Year in music» aperto a tutti (src/recaps.js): senza accesso, solo il limite per rete.
+  if (a === 'recap' && n === 3) return only(method, 'GET', () => recaps.publicRecapPage(c, b));
 
   if (a === 'auth') {
     const authed = n === 3 ? b === 'logout' || b === 'sessions' : n === 4 && b === 'sessions';
@@ -161,6 +164,9 @@ async function routeAuthed(c, parts, method) {
     if (n === 3 && b === 'presence') return by({ PUT: () => presence.putPresence(c), DELETE: () => presence.deletePresence(c) });
     if (n === 3 && b === 'pulse') return only(method, 'GET', () => presence.pulse(c));
     if (n === 3 && b === 'stats') return only(method, 'GET', () => stats.getMyStats(c));
+    // «Year in music» condiviso sul profilo (src/recaps.js) e l'immagine per l'anteprima del link pubblico.
+    if (n === 3 && b === 'recap') return by({ GET: () => recaps.getMyRecap(c), PUT: () => recaps.putMyRecap(c), DELETE: () => recaps.deleteMyRecap(c) });
+    if (n === 4 && b === 'recap' && x === 'image') return only(method, 'PUT', () => recaps.putMyRecapImage(c));
     // Toglie uno dai miei follower (src/follows.js).
     if (n === 4 && b === 'followers') return only(method, 'DELETE', () => follows.removeFollower(c, x));
     notFound();
@@ -176,6 +182,7 @@ async function routeAuthed(c, parts, method) {
     if (n === 3) return only(method, 'GET', () => profile.getUser(c, b));
     if (n === 4 && x === 'playlists') return only(method, 'GET', () => profile.getUserPlaylists(c, b));
     if (n === 4 && x === 'stats') return only(method, 'GET', async () => stats.getUserStats(c, await profile.visibleUser(c, b)));
+    if (n === 4 && x === 'recap') return only(method, 'GET', () => recaps.getUserRecap(c, b));
     // L'anteprima ricca di un link del profilo (src/links.js): un tetto per account, come le ricerche.
     if (n === 4 && x === 'link-preview') {
       await rateLimit(c.env.RL_SEARCH, c.me.id);

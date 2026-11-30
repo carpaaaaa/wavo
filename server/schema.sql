@@ -451,3 +451,15 @@ CREATE TABLE IF NOT EXISTS link_previews (
   fetched_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS link_previews_fetched ON link_previews (fetched_at);
+
+-- «Year in music» condiviso (src/recaps.js): una scheda per account, solo i numeri che la persona ha scelto di
+-- mostrare, mai la lista degli ascolti. visibility: friends (solo amici) o everyone (anche una pagina pubblica).
+-- image: l'immagine della scheda per l'anteprima del link, JSON { key, type } come avatar, solo con everyone.
+CREATE TABLE IF NOT EXISTS recaps (
+  user_id    TEXT PRIMARY KEY,
+  data       TEXT NOT NULL,
+  visibility TEXT NOT NULL,
+  image      TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);

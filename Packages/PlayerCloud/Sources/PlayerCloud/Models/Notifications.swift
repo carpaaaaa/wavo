@@ -26,6 +26,8 @@ public enum NotificationPayload: Sendable, Hashable {
     case follow(count: Int)
     /// `count` persone hanno reagito a un brano, con questi segni; l'ultima è `from`.
     case songReaction(trackKey: String, title: String, artist: String, count: Int, reactions: [SongReaction: Int])
+    /// Un amico (`from`) ha condiviso il suo Year in music: la scheda si legge dal suo profilo.
+    case recapShared
     /// Un tipo che questo client non conosce, o dati che non hanno la forma attesa: restano in `data`.
     case unknown
 }
@@ -80,6 +82,8 @@ public struct AppNotification: Codable, Hashable, Sendable, Identifiable {
             }
             return .songReaction(trackKey: key, title: data["title"]?.stringValue ?? "", artist: data["artist"]?.stringValue ?? "",
                                  count: max(1, data["count"]?.intValue ?? 1), reactions: tally)
+        case .recapShared:
+            return .recapShared
         default:
             return .unknown
         }

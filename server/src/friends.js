@@ -147,7 +147,8 @@ export async function removeFriend(c, rawId) {
     c.db.prepare('DELETE FROM friends WHERE (user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1)').bind(c.me.id, other),
     uncollaborate(c.db, c.me.id, other),
     c.db
-      .prepare(`DELETE FROM notifications WHERE kind = 'playlist_invite' AND ((user_id = ?1 AND from_id = ?2) OR (user_id = ?2 AND from_id = ?1))`)
+      // anche l'avviso di un Year in music condiviso (src/recaps.js): chi non è più amico non deve saperne niente
+      .prepare(`DELETE FROM notifications WHERE kind IN ('playlist_invite', 'recap_shared') AND ((user_id = ?1 AND from_id = ?2) OR (user_id = ?2 AND from_id = ?1))`)
       .bind(c.me.id, other),
   ]);
   if (removed.meta.changes === 0) notFound('This person is not among your friends.');

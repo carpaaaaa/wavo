@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import PlayerCloud
+import PlayerCore
 import PlayerModels
 
 /// La prova del server, fuori schermo e senza nessuno davanti (`SCATTO_SERVER=1`, `SERVER=<indirizzo>`).
@@ -358,6 +359,71 @@ enum ProvaServer {
             fatti.passo("friend_profile", ok: ben.amicizia == .amico && ben.ascolta?.key == brani[6].key && ben.foto != nil, ["profile": riassunto(ben)])
         } catch {
             fatti.passo("friend_profile", ok: false, ["error": error.localizedDescription])
+        }
+
+        // 12b. Year in music condiviso: la scheda va sul profilo per tutti, l'amico la legge e riceve l'avviso, la pagina
+        // pubblica c'è con l'anteprima; poi solo amici (pagina via), poi Remove (sparisce tutto)
+        do {
+            let riepilogo = app.servizi.riepilogo
+            let scheda = ProvaRiepilogo.esempio
+            let fatta = try await riepilogo.condividi(scheda, visibilita: .everyone, avvisaAmici: true)
+            var immagineOk = false
+            if let png = EsportaScheda.png(RiepilogoCondiviso.dati(fatta.recap), stile: .scuro) {
+                do { try await riepilogo.caricaImmagine(png: png); immagineOk = true } catch {}
+            }
+            let mia = await SezioneAnnoCondiviso.leggi(try await sociale.profilo(handle: nil), app)
+            let vistaDaB = try await clientB.recap(of: handleA)
+            let avvisiB = try await clientB.notifications().items.filter { $0.kind == .recapShared }
+            var pagina = (stato: 0, anteprima: false, tipo: false)
+            // senza la cache dell'app: si vuole sapere cosa dice il server adesso
+            func leggiPagina(_ url: URL) async throws -> (Data, URLResponse) {
+                try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+            }
+            if let link = fatta.recap.publicURL, let url = URL(string: link) {
+                let (dati, risposta) = try await leggiPagina(url)
+                let html = String(decoding: dati, as: UTF8.self)
+                pagina = ((risposta as? HTTPURLResponse)?.statusCode ?? 0, html.contains("og:image"), html.contains("Night owl"))
+            }
+            // solo amici: la pagina pubblica sparisce, l'amico la vede ancora
+            let soloAmici = try await riepilogo.condividi(scheda, visibilita: .friends, avvisaAmici: true)
+            var paginaDopo = 0
+            if let link = fatta.recap.publicURL, let url = URL(string: link) {
+                paginaDopo = ((try? await leggiPagina(url))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            }
+            let vistaDopo = try await clientB.recap(of: handleA)
+            // la strada vera del foglio: dal riassunto di questo Mac (un libro di due giorni, come il primo di carpa) con le
+            // classifiche spente; quello che torna non deve averle, e il «da quando» va in date gregoriane
+            var libro = ListeningLedger()
+            let ieri = Date().addingTimeInterval(-86_400)
+            for (posto, brano) in brani.prefix(4).enumerated() { libro.record(brano, at: ieri.addingTimeInterval(Double(posto) * 300)) }
+            libro.record(brani[4], at: Date())
+            let riassunto = YearInMusic.summarize(period: .year, ledger: libro)
+            let dalRiassunto = RiepilogoCondiviso.scheda(da: riassunto, parti: PartiScheda(ore: true, tipo: true, classifiche: false, generi: true, serieEGiorno: false))
+            let vera = try await riepilogo.condividi(dalRiassunto, visibilita: .friends, avvisaAmici: false)
+            let veraDaB = try await clientB.recap(of: handleA)
+            let ieriGregoriano = ListeningLedger.dayKey(ieri, calendar: RiepilogoCondiviso.gregoriano)
+            let stradaVera = veraDaB?.topArtists == nil && veraDaB?.topSongs == nil && veraDaB?.totalSeconds != nil
+                && veraDaB?.listener == "starting" && veraDaB?.since == ieriGregoriano && vera.recap.year == RiepilogoCondiviso.gregoriano.component(.year, from: Date())
+            // Remove: via la scheda e l'avviso
+            try await riepilogo.togli()
+            let vistaTolta = try await clientB.recap(of: handleA)
+            let avvisiTolti = try await clientB.notifications().items.filter { $0.kind == .recapShared }
+            let mioTolto = try await riepilogo.mio()
+            fatti.passo("year_in_music_shared",
+                        ok: fatta.toldFriends && fatta.recap.publicURL != nil && immagineOk && mia?.listener == "night-owl"
+                            && vistaDaB?.topSongs?.first?.title == "Dracula" && vistaDaB?.publicURL == nil && avvisiB.first?.from?.handle == handleA
+                            && pagina.stato == 200 && pagina.anteprima && pagina.tipo
+                            && !soloAmici.toldFriends && soloAmici.recap.publicURL == nil && paginaDopo == 404 && vistaDopo != nil
+                            && vistaTolta == nil && avvisiTolti.isEmpty && mioTolto == nil && stradaVera,
+                        ["told_friends": fatta.toldFriends, "public_url": fatta.recap.publicURL ?? "", "image_uploaded": immagineOk,
+                         "mine_on_profile": mia?.listener ?? "", "b_sees": vistaDaB?.topArtists ?? [], "b_notified": avvisiB.count,
+                         "public_page": pagina.stato, "page_has_preview": pagina.anteprima, "page_has_type": pagina.tipo,
+                         "friends_only_told_again": soloAmici.toldFriends, "public_page_after_friends_only": paginaDopo,
+                         "b_sees_friends_only": vistaDopo != nil, "b_after_remove": vistaTolta != nil, "b_notifications_after_remove": avvisiTolti.count,
+                         "from_summary_ok": stradaVera, "from_summary_sent": ["since": veraDaB?.since ?? "", "listener": veraDaB?.listener ?? "",
+                                                                             "has_artists": veraDaB?.topArtists != nil, "seconds": veraDaB?.totalSeconds ?? -1]])
+        } catch {
+            fatti.passo("year_in_music_shared", ok: false, ["error": error.localizedDescription])
         }
 
         // 13. la riservatezza: sessione privata accesa (il server non condivide più), poi spenta

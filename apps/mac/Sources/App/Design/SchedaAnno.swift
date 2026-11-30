@@ -23,6 +23,8 @@ struct SchedaAnno: View {
         var generi: [String]
         var serie: String?
         var giorno: String?
+        /// Per una scheda condivisa: le parti spente non ci sono, e non si disegnano nemmeno vuote («None yet»).
+        var soloQuelloCheCe = false
     }
 
     struct Riga: Equatable, Identifiable {
@@ -56,19 +58,26 @@ struct SchedaAnno: View {
             testata
             Spacer(minLength: 24)
             eroe
-            Spacer(minLength: 20)
-            tipo
+            if !dati.tipo.isEmpty {
+                Spacer(minLength: 20)
+                tipo
+            }
             Spacer(minLength: 28)
-            HStack(alignment: .top, spacing: 24) {
-                elenco("Top artists", dati.artisti, conSotto: false)
-                elenco("Top songs", dati.canzoni, conSotto: true)
+            if !(soloPieni && dati.artisti.isEmpty && dati.canzoni.isEmpty) {
+                HStack(alignment: .top, spacing: 24) {
+                    if !(soloPieni && dati.artisti.isEmpty) { elenco("Top artists", dati.artisti, conSotto: false) }
+                    if !(soloPieni && dati.canzoni.isEmpty) { elenco("Top songs", dati.canzoni, conSotto: true) }
+                }
+                Color.clear.frame(height: 24)
             }
-            Color.clear.frame(height: 24)
-            HStack(alignment: .top, spacing: 24) {
-                generi
-                if let serie = dati.serie { cifra("Longest streak", serie) }
-                if let giorno = dati.giorno { cifra("Busiest day", giorno) }
+            if !(soloPieni && dati.generi.isEmpty && dati.serie == nil && dati.giorno == nil) {
+                HStack(alignment: .top, spacing: 24) {
+                    if !(soloPieni && dati.generi.isEmpty) { generi }
+                    if let serie = dati.serie { cifra("Longest streak", serie) }
+                    if let giorno = dati.giorno { cifra("Busiest day", giorno) }
+                }
             }
+            if soloPieni { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 64)
         .padding(.vertical, 64)
@@ -76,6 +85,8 @@ struct SchedaAnno: View {
         .background(Color(hex: c.fondo))
         .environment(\.colorScheme, stile == .chiaro ? .light : .dark)
     }
+
+    private var soloPieni: Bool { dati.soloQuelloCheCe }
 
     // MARK: Pezzi
 
@@ -92,11 +103,14 @@ struct SchedaAnno: View {
     private var eroe: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Year in music").carattere(32, .semi).foregroundStyle(Color(hex: c.inchiostro2))
-            HStack(alignment: .lastTextBaseline, spacing: 22) {
-                Text(dati.numero).carattere(214, .extra, stretto: -0.05).foregroundStyle(Color(hex: Self.accento))
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                Text(dati.unita).carattere(46, .semi).foregroundStyle(Color(hex: c.inchiostro))
-                    .fixedSize()
+            // le ore possono mancare in una scheda condivisa (spente nel foglio, o fuori dalla classifica)
+            if !dati.numero.isEmpty {
+                HStack(alignment: .lastTextBaseline, spacing: 22) {
+                    Text(dati.numero).carattere(214, .extra, stretto: -0.05).foregroundStyle(Color(hex: Self.accento))
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                    Text(dati.unita).carattere(46, .semi).foregroundStyle(Color(hex: c.inchiostro))
+                        .fixedSize()
+                }
             }
         }
     }

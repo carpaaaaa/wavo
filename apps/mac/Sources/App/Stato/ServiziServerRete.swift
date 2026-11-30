@@ -90,6 +90,8 @@ final class ServerRete: ServizioRete {
             for (segno, quante) in segni { if let r = Reazione(rawValue: segno.rawValue) { tutti[r] = quante } }
             return Novita(id: notifica.id, tipo: .reazione(brano: chiave, titolo: titolo, artista: artista, quanti: quanti, segni: tutti),
                           persona: persona, quando: notifica.createdAt.date, letta: notifica.read)
+        case .recapShared:
+            return Novita(id: notifica.id, tipo: .anno, persona: persona, quando: notifica.createdAt.date, letta: notifica.read)
         default:
             return nil
         }

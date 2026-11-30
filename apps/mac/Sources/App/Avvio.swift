@@ -107,6 +107,10 @@ enum Scatto {
                                           elenco: argomento == "seguaci" ? .seguaci : .seguiti, mio: true)
                         }
                         else if argomento == "nuovaPlaylist" { FoglioPlaylist(id: nil) }
+                        // «Share your year in music» (Viste/FoglioCondividiAnno.swift); `condividiAnno:aggiorna` con la scheda di prova già condivisa
+                        else if argomento == "condividiAnno" || argomento == "condividiAnno:aggiorna" {
+                            FoglioCondividiAnno(prima: argomento.hasSuffix(":aggiorna") ? ProvaRiepilogo.esempio : nil)
+                        }
                         // la finestra dei badge: «badge» il mio profilo, «badge:<handle>» quello di un altro
                         else if argomento == "badge" || argomento.hasPrefix("badge:") {
                             FoglioBadge(handle: argomento.split(separator: ":").dropFirst().first.map(String.init))

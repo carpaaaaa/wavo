@@ -80,7 +80,7 @@ export function sniffImage(bytes) {
  * `kind`: avatar, banner, background o cover. `ownerId`: l'account a cui conta lo spazio. `set(image)`: l'istruzione D1 che
  * scrive la nuova immagine { key, type, animated } dove serve. Restituisce { key, type, animated }.
  */
-export async function storeImage(c, { kind, ownerId, max, oldKey, set }) {
+export async function storeImage(c, { kind, ownerId, max, oldKey, set, cacheControl = 'public, max-age=31536000, immutable' }) {
   const bytes = await readBytes(c.request, max);
   const found = sniffImage(bytes);
   if (!found) fail(400, 'invalid_image', 'The image must be a PNG, JPEG, WebP or GIF.');
@@ -94,8 +94,9 @@ export async function storeImage(c, { kind, ownerId, max, oldKey, set }) {
   }
 
   const image = { key: auth.newMediaKey(), ...found };
-  // La cache per un anno vale anche quando l'immagine si scarica direttamente da R2 (MEDIA_PUBLIC_URL).
-  await c.env.MEDIA.put(image.key, bytes, { httpMetadata: { contentType: image.type, cacheControl: 'public, max-age=31536000, immutable' } });
+  // La cache per un anno vale anche quando l'immagine si scarica direttamente da R2 (MEDIA_PUBLIC_URL). Chi deve poter
+  // sparire presto (l'anteprima di una scheda condivisa) ne chiede una più corta.
+  await c.env.MEDIA.put(image.key, bytes, { httpMetadata: { contentType: image.type, cacheControl } });
   try {
     await c.db.batch([
       c.db
@@ -131,7 +132,8 @@ export async function getMedia(c, key) {
   if (!object) notFound();
   const headers = {
     'content-type': object.httpMetadata?.contentType || 'application/octet-stream',
-    'cache-control': 'public, max-age=31536000, immutable',
+    // quella scritta con l'immagine: un anno per foto e copertine, meno per chi deve poter sparire (src/recaps.js)
+    'cache-control': object.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable',
     etag: object.httpEtag,
     'x-content-type-options': 'nosniff',
   };

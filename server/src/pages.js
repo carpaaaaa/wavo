@@ -4,7 +4,7 @@
 
 import { appName } from './brand.js';
 
-const UPDATED = 'November 27, 2026';
+const UPDATED = 'November 30, 2026';
 const CONTACT = 'support@charstudio.app';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -38,6 +38,7 @@ const privacy = (name) => ({
 <li><b>Jams:</b> the shared queue while a jam is open.</li>
 <li><b>Sessions:</b> the name of each device you sign in on, so you can sign it out.</li>
 <li><b>Listening history:</b> how long you listened each day, for your stats, streaks and the leaderboard. Your last song stays visible to friends for up to a week, if sharing is on.</li>
+<li><b>Year in music:</b> made on your device and kept there. Only if you share it, the server keeps the numbers on the card you chose to show (such as hours, top artists and songs), for friends or for everyone, with a public link in the second case. Remove takes it away.</li>
 <li><b>Connected accounts:</b> if you link Discord, its id and username.</li>
 <li><b>Support:</b> if you support the project through Buy Me a Coffee, a fingerprint of your email (not the email itself), the tier and its status, to give you the right badge.</li>
 </ul>

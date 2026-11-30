@@ -136,6 +136,7 @@ final class Server {
         app.servizi.sociale = sociale
         app.servizi.libreria = libreria
         app.servizi.gusti = ServerGusti(server: self)
+        app.servizi.riepilogo = ServerRiepilogo(server: self)
         app.servizi.rete = rete
         app.servizi.jam = JamVera(client: client, lettore: app.lettore)
     }
@@ -182,6 +183,7 @@ final class Server {
         app.servizi.sociale = ProvaSociale()
         app.servizi.libreria = ProvaLibreria()
         app.servizi.gusti = ProvaGusti()
+        app.servizi.riepilogo = ProvaRiepilogo()
         app.servizi.rete = ProvaRete()
         app.servizi.jam = ProvaJam()
         invitoJam = nil

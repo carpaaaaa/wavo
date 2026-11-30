@@ -1,10 +1,12 @@
 import AppKit
+import PlayerCloud
 import PlayerCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// «Year in music»: il riassunto di quello che hai ascoltato, fatto tutto su questo Mac, in una scheda da salvare o
-/// copiare. Niente parte per il server: la scheda sta qui finché non la porti tu da qualche parte.
+/// «Year in music»: il riassunto di quello che hai ascoltato, fatto tutto su questo Mac, in una scheda da salvare,
+/// copiare o condividere sul profilo. Niente parte per il server finché non si preme Share (`FoglioCondividiAnno`):
+/// allora vanno solo i numeri della scheda, e solo le parti scelte.
 ///
 /// I periodi si leggono dal libro dei giorni (`DiarioAscolti`), che comincia dal giorno in cui l'app lo ha acceso:
 /// quando un periodo comincia prima, la pagina lo dice (`copertura`) e la scheda porta la data da cui vale.
@@ -19,6 +21,17 @@ struct VistaAnnoInMusica: View {
     @State private var stileScelto: SchedaAnno.Stile?
     @State private var copiato = false
     @State private var avviso: String?
+    /// La scheda che ho condiviso sul profilo, se c'è.
+    @State private var condivisa: Recap?
+    @State private var foglio: FoglioAperto?
+    @State private var linkCopiato = false
+    @State private var togliendo = false
+    /// Vero se non si è riusciti a sapere cosa c'è sul profilo (senza rete): né Share né «non condivisa».
+    @State private var profiloIgnoto = false
+    /// Una riga dopo Share: se gli amici sono stati avvisati o no.
+    @State private var esitoAvviso: String?
+
+    private enum FoglioAperto: String, Identifiable { case nuova, aggiorna; var id: String { rawValue } }
 
     private var stile: SchedaAnno.Stile { stileScelto ?? (schema == .dark ? .scuro : .chiaro) }
     /// Quanto si riduce la scheda di 1080 per 1440 per stare nella pagina.
@@ -46,8 +59,19 @@ struct VistaAnnoInMusica: View {
         .onChange(of: periodo) { ricalcola() }
         .task {
             if let prova = Prova.valore("PROVA_PERIODO"), let voluto = YearInMusic.Period(rawValue: prova) { periodo = voluto }
+            await leggiCondivisa()
             cifre = await app.servizi.gusti.cifreAscolto()
             ricalcola()
+        }
+        .sheet(item: $foglio) { aperto in
+            FoglioCondividiAnno(prima: aperto == .aggiorna ? condivisa : nil, periodoIniziale: periodo, cifre: cifre,
+                                fatto: { fatta, chiesto in
+                                    condivisa = fatta.recap
+                                    esitoAvviso = !chiesto ? nil
+                                        : fatta.toldFriends ? "Your friends were told."
+                                        : "Friends weren't told this time: it happens at most once a week."
+                                    foglio = nil
+                                }, chiudi: { foglio = nil })
         }
     }
 
@@ -67,11 +91,12 @@ struct VistaAnnoInMusica: View {
             if let riassunto, !riassunto.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
-                        Pillola(titolo: "Save image") { salva(AnnoTesti.dati(riassunto)) }
+                        if condivisa == nil, !profiloIgnoto { Pillola(titolo: "Share") { foglio = .nuova } }
+                        Pillola(titolo: "Save image", quieta: condivisa == nil && !profiloIgnoto) { salva(AnnoTesti.dati(riassunto)) }
                         Pillola(titolo: copiato ? "Copied" : "Copy", quieta: true) { copia(AnnoTesti.dati(riassunto)) }
                     }
                     if let avviso { RigaAvviso(avviso) }
-                    Text("Nothing is uploaded. The image is made here and stays here until you share it.")
+                    Text("Nothing is uploaded until you press Share. Save image and Copy stay on this Mac.")
                         .carattere(12).foregroundStyle(Tema.inchiostro3).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 12) {
@@ -81,6 +106,74 @@ struct VistaAnnoInMusica: View {
                         .frame(width: 170)
                 }
             }
+            // fuori dal riassunto: anche in un periodo senza ascolti (o su un altro Mac) la scheda condivisa si toglie
+            if let condivisa { riquadroCondivisa(condivisa) }
+            if profiloIgnoto {
+                VStack(alignment: .leading, spacing: 10) {
+                    RigaAvviso("Couldn't check what's on your profile.")
+                    Pillola(titolo: "Try again", quieta: true) { Task { await leggiCondivisa() } }
+                }
+            }
+        }
+    }
+
+    private func leggiCondivisa() async {
+        do {
+            condivisa = try await app.servizi.riepilogo.mio()
+            profiloIgnoto = false
+        } catch {
+            profiloIgnoto = true
+        }
+    }
+
+    // MARK: Condivisa
+
+    /// Dove sta la scheda condivisa e cosa ci si può fare: Update, Copy link (con «Everyone»), Remove.
+    private func riquadroCondivisa(_ scheda: Recap) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Shared on your profile").carattere(15, .grassetto, stretto: -0.01).foregroundStyle(Tema.inchiostro)
+                Text(AnnoTesti.doveSta(scheda)).carattere(12.5).foregroundStyle(Tema.inchiostro2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let esitoAvviso {
+                    Text(esitoAvviso).carattere(12.5).foregroundStyle(Tema.inchiostro2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Pillola(titolo: "Update", quieta: true) { foglio = .aggiorna }
+                if let link = scheda.publicURL {
+                    Pillola(titolo: linkCopiato ? "Link copied" : "Copy link", quieta: true) { copiaLink(link) }
+                }
+                Pillola(titolo: togliendo ? "Removing" : "Remove", quieta: true) { Task { await togli() } }
+                    .disabled(togliendo)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // un filo e non un fondo pieno: i pulsanti quieti hanno già il fondo `piano`
+        .overlay { RoundedRectangle(cornerRadius: Tema.raggio, style: .continuous).strokeBorder(Tema.filo) }
+    }
+
+    private func copiaLink(_ link: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        withAnimation(Tema.breve) { linkCopiato = true }
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            withAnimation(Tema.breve) { linkCopiato = false }
+        }
+    }
+
+    private func togli() async {
+        togliendo = true
+        defer { togliendo = false }
+        do {
+            try await app.servizi.riepilogo.togli()
+            withAnimation(Tema.breve) { condivisa = nil }
+            esitoAvviso = nil
+            avviso = nil
+        } catch {
+            avviso = (error as? Avviso)?.testo ?? "Couldn't remove it. Try again."
         }
     }
 
@@ -110,12 +203,7 @@ struct VistaAnnoInMusica: View {
     // MARK: Azioni
 
     private func ricalcola() {
-        let account = app.servizi.account.account?.id
-        app.cronologia.usa(account: account)
-        app.diario.usa(account: account)
-        let totali = app.cronologia.conteggi.values.map { YearInMusic.SongTotal(track: $0.brano, plays: $0.volte) }
-        riassunto = YearInMusic.summarize(period: periodo, ledger: app.diario.libro, legacy: app.cronologia.ascolti, totals: totali,
-                                          albumGenres: app.cronologia.generi, server: cifre)
+        riassunto = AnnoTesti.riassunto(app, periodo: periodo, cifre: cifre)
         // per le prove: scrive subito l'immagine che si salverebbe, senza finestre e senza toccare gli appunti
         if let percorso = Prova.valore("SCATTO_ANNO_PNG"), let riassunto, !riassunto.isEmpty,
            let png = EsportaScheda.png(AnnoTesti.dati(riassunto), stile: stile) {
@@ -210,6 +298,15 @@ enum AnnoTesti {
             }
             return r.period == .year ? "Everything you played this year." : "Everything you played in the last 30 days."
         }
+    }
+
+    /// Dove sta la scheda condivisa, in una riga: chi la vede e da quando.
+    static func doveSta(_ scheda: Recap) -> String {
+        let titolo = RiepilogoCondiviso.titoloSezione(scheda).replacingOccurrences(of: " in music", with: "")
+        let quale = scheda.period == .year ? titolo : titolo.lowercased()
+        let chi = scheda.visibility == .everyone ? "Everyone can see your \(quale) card, and anyone with the link." : "Friends can see your \(quale) card."
+        guard let quando = scheda.updatedAt?.date else { return chi }
+        return chi + " The numbers stay as they were on \(giorno(quando)) until you update them."
     }
 
     /// Cosa dire quando non c'è niente da mostrare.

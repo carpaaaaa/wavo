@@ -509,6 +509,43 @@ kept, never the track).
 - `/v1/seasons` items are `{ id, starts_at, ends_at, final, closed_at, champion, top }`. `top` is the first 10
   entries, `champion` the entry with rank 1 or null.
 
+## Year in music, shared
+
+The year in music card is made on the client from its own listening history; the server never sees that history. When
+the person presses Share, the client sends only what is on the card, and only the parts left on. It is a snapshot:
+it stays as sent until the next `PUT` (Update).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/me/recap` | `{ recap }`, the caller's shared card or null. Includes `visibility`, `updated_at`, `public_url` (only with `everyone`) and `image` |
+| PUT | `/v1/me/recap` | `{ recap, visibility, tell_friends? }` → `{ recap, told_friends }`. Shares or replaces the card |
+| DELETE | `/v1/me/recap` | `204`. Removes the card, its preview image and the notifications it sent. Fine when there is none |
+| PUT | `/v1/me/recap/image` | A still PNG, JPEG or WebP, at most 2 MB → `{ image }`. The card as a picture, for the link preview. Only with `everyone` (else `409 recap_not_public`, or `409 recap_not_shared`) |
+| GET | `/v1/users/:handle/recap` | `{ recap }` or `{ recap: null }`. Never says whether a card exists that the caller may not see |
+| GET | `/v1/recap/:handle` | Public HTML page, no token. Only for a card shared with `everyone`; otherwise `404` with a "Nothing here" page |
+
+- `recap`: `{ period, year?, since?, total_seconds?, listener?, top_artists?, top_songs?, top_genres?, longest_streak?,
+  busiest_day? }`. `period` is `year` (then `year` is required), `last_30_days` or `all_time`. `since` (`YYYY-MM-DD`)
+  is where the client's history starts when it begins after the period does. `listener` is an id, never a sentence:
+  `starting`, `night-owl`, `early-bird`, `daily-ritual`, `loyalist`, `on-repeat`, `explorer`, `genre-hopper`,
+  `marathoner`, `steady`. `top_artists` (at most 5 names), `top_songs` (at most 5 `{ title, artist }`), `top_genres`
+  (at most 3 names), `longest_streak` (days), `busiest_day` (`YYYY-MM-DD`). A part turned off is simply left out; at
+  least one part must be there. Unknown keys are a `400`.
+- `visibility`: `friends` (friends only, on the profile) or `everyone` (anyone with an account who can open the
+  profile, plus the public page at `public_url`). Checked on every read: a block or an ended friendship hides it at
+  once, and blocked pairs never see each other's card.
+- Hours: when the owner has `leaderboard` off, `total_seconds` is left out for everyone else, also on the public page,
+  even if the setting changed after sharing. The owner always sees it.
+- `tell_friends: true` sends every friend a `recap_shared` notification (`data` is `{}`, `from` is the owner), at most
+  once every 7 days per account, also across Remove and share again. An Update inside that time sends nothing. With no
+  friends nothing is sent and the 7 days are not used up. Ending a friendship (or a block) removes the notification
+  between the two.
+- Every `PUT` deletes the preview image, since it may show parts that are now off; the client uploads it again (only
+  with `everyone`). The public page leaves the image out while the owner is off the leaderboard and the card has hours.
+  Preview images are stored with a 5 minute cache, not a year (`GET /v1/media/` sends it; on a direct R2 address
+  the zone's own cache rules may keep a copy longer). The public page has `noindex`, a strict CSP and
+  `no-store`, so it is gone at once after Remove. `public_url` uses `RECAP_PUBLIC_BASE` when set (a page on the site), else this server.
+
 ## Badges
 
 The server knows only badge ids. Names and descriptions are the client's job. Profiles (private and public) carry
@@ -791,7 +828,7 @@ stops at its end. A track without `duration_ms` never advances by itself.
 Kinds and their `data`: `friend_request` `{ request_id }`, `friend_accepted` `{}`, `jam_invite` `{ code }`,
 `playlist_invite` `{ playlist_id, name }`, `badge` `{ badge_id, season?, rank?, tier? }`, `follow` `{ count, since }` and
 `song_reaction` `{ track_key, title, artist, count, emojis }` (the last two sum up many people in one row, see
-Followers and Song reactions). A notification tied to something (a request, a room, a playlist) disappears with it.
+Followers and Song reactions) and `recap_shared` `{}` (a friend shared their year in music, see Year in music, shared). A notification tied to something (a request, a room, a playlist) disappears with it.
 Notifications are kept 90 days.
 
 `GET /v1/me/pulse?limit=` is what a client asks every `pulse_seconds` while its window is in front: `{ notifications,

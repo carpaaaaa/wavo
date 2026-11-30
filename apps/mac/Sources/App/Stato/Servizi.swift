@@ -513,4 +513,6 @@ struct Servizi {
     var gusti: any ServizioGusti = ProvaGusti()
     /// Chi segue chi, le reazioni ai brani, le novità e il registro delle playlist (`ServiziRete.swift`).
     var rete: any ServizioRete = ProvaRete()
+    /// «Year in music» condiviso sul profilo (`ServiziRiepilogo.swift`).
+    var riepilogo: any ServizioRiepilogo = ProvaRiepilogo()
 }

@@ -1,4 +1,5 @@
 import AppKit
+import PlayerCloud
 import PlayerModels
 import SwiftUI
 
@@ -230,6 +231,8 @@ struct PaginaProfilo<Azioni: View>: View {
     @AppStorage("riduciEffettiProfili") private var ridotti = false
     @State private var badgeAperto: Badge?
     @State private var poiPersonalizza = false
+    /// Il Year in music che la persona ha condiviso, se lo posso vedere (Viste/SezioneAnnoCondiviso.swift).
+    @State private var annoCondiviso: Recap?
 
     var body: some View {
         ScrollView {
@@ -240,6 +243,7 @@ struct PaginaProfilo<Azioni: View>: View {
                 VStack(alignment: .leading, spacing: 24) {
                     if profilo.amicizia != .io { SezioneCompatibilita(profilo: profilo) }
                     stagione
+                    if let annoCondiviso { SezioneAnnoCondiviso(profilo: profilo, scheda: annoCondiviso) }
                     if !profilo.vetrina.isEmpty { vetrina }
                     if !profilo.playlist.isEmpty { playlist }
                     if !profilo.inComune.isEmpty { inComune }
@@ -251,6 +255,10 @@ struct PaginaProfilo<Azioni: View>: View {
             .padding(.bottom, Tema.sottoLettore)
         }
         .scrollIndicators(.never)
+        .task(id: profilo.handle) {
+            annoCondiviso = nil
+            annoCondiviso = await SezioneAnnoCondiviso.leggi(profilo, app)
+        }
         // per il confronto di gusti con questa persona servono i miei, letti ogni tanto
         .task(id: profilo.id) { if profilo.gusti != nil, profilo.amicizia != .io { await app.gusti.aggiorna(app, amici: false) } }
         .environment(\.effettiSpenti, fermo || ridotti)

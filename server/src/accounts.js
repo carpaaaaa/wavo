@@ -17,6 +17,7 @@ import { roomStub } from './jams.js';
 import { profileExtras, earlySupporterStatements, earlySupporters } from './badges.js';
 import { applyPendingSupports } from './support.js';
 import { wipeStatements } from './follows.js';
+import { wipeRecapStatements } from './recaps.js';
 
 export const LANGUAGES = ['en', 'it'];
 const MIN_PASSWORD = 8;
@@ -553,6 +554,8 @@ export async function wipeAccount(c, user) {
     c.db.prepare('DELETE FROM listen_days WHERE user_id = ?1').bind(id),
     c.db.prepare('DELETE FROM listen_seasons WHERE user_id = ?1').bind(id),
     c.db.prepare('DELETE FROM user_badges WHERE user_id = ?1').bind(id),
+    // «Year in music» condiviso e il momento dell'ultimo avviso agli amici (src/recaps.js).
+    ...wipeRecapStatements(c.db, id),
     c.db.prepare('DELETE FROM profile_views WHERE user_id = ?1').bind(id),
     c.db.prepare('DELETE FROM auth_tickets WHERE user_id = ?1').bind(id),
     c.db.prepare('DELETE FROM pending_supports WHERE email_hash = ?1').bind(emailHash),
