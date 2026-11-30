@@ -121,6 +121,11 @@ for arch in x64 arm64; do
   exe="$lavoro/publish/win-$arch/$nome.exe"
   [[ -f "$exe" ]] || fallito "manca $nome.exe nella pubblicazione per $arch"
   [[ "$(pe "$exe")" == "$arch finestre" ]] || fallito "$nome.exe per $arch è «$(pe "$exe")»"
+  # Le librerie native senza le quali l'app non parte: devono esserci e per lo stesso processore.
+  for nativa in WebView2Loader.dll libSkiaSharp.dll libHarfBuzzSharp.dll av_libglesv2.dll; do
+    [[ -f "$lavoro/publish/win-$arch/$nativa" ]] || fallito "manca $nativa nella pubblicazione per $arch"
+    [[ "$(pe "$lavoro/publish/win-$arch/$nativa")" == "$arch "* ]] || fallito "$nativa per $arch è «$(pe "$lavoro/publish/win-$arch/$nativa")»"
+  done
   if (( ganci )); then
     LC_ALL=C grep -q "$(printf -- '--veloapp-' | iconv -f UTF-8 -t UTF-16LE)" "$lavoro/publish/win-$arch/$nome.dll" \
       || fallito "nella pubblicazione per $arch manca l'uscita per l'installatore"
