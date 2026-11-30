@@ -18,7 +18,9 @@ public struct NameEffect: OpenValue {
 
 public struct RingStyle: OpenValue {
     public var rawValue: String
-    public init(rawValue: String) { self.rawValue = rawValue }
+    /// `dither`, il nome di prima di `neon` (cambiato il 30 novembre 2026), vale `neon`: lo mandano ancora un server di
+    /// prima e le risposte salvate prima del cambio.
+    public init(rawValue: String) { self.rawValue = PlateStyle.currentName(rawValue) }
     public static let none = RingStyle(rawValue: "none")
     public static let solid = RingStyle(rawValue: "solid")
     public static let glow = RingStyle(rawValue: "glow")
@@ -26,7 +28,7 @@ public struct RingStyle: OpenValue {
     /// I tre temi dei membri, uguali a quelli del bordo della scheda (`PlateStyle`).
     public static let gold = RingStyle(rawValue: "gold")
     public static let shadow = RingStyle(rawValue: "shadow")
-    public static let dither = RingStyle(rawValue: "dither")
+    public static let neon = RingStyle(rawValue: "neon")
 
     /// Vero per gli stili riservati ai membri (il server risponde 403 `members_only` a chi non ha il diritto).
     public var isMembersOnly: Bool { PlateStyle.memberStyles.contains(rawValue) }
@@ -35,13 +37,18 @@ public struct RingStyle: OpenValue {
 /// Il tema del bordo della scheda del profilo: solo per i membri.
 public struct PlateStyle: OpenValue {
     public var rawValue: String
-    public init(rawValue: String) { self.rawValue = rawValue }
+    /// `dither`, il nome di prima di `neon`, vale `neon` (vedi `currentName`).
+    public init(rawValue: String) { self.rawValue = Self.currentName(rawValue) }
     public static let gold = PlateStyle(rawValue: "gold")
     public static let shadow = PlateStyle(rawValue: "shadow")
-    public static let dither = PlateStyle(rawValue: "dither")
+    public static let neon = PlateStyle(rawValue: "neon")
 
     /// Gli stili dei membri, uguali per il bordo e per l'anello.
-    public static let memberStyles: Set<String> = ["gold", "shadow", "dither"]
+    public static let memberStyles: Set<String> = ["gold", "shadow", "neon"]
+
+    /// Il nome di adesso di uno stile: `dither` è diventato `neon` il 30 novembre 2026 (il neon rosso al posto del
+    /// retino). Il server nuovo non manda più `dither`, ma uno di prima sì, e lo accetta ancora in scrittura.
+    public static func currentName(_ raw: String) -> String { raw == "dither" ? "neon" : raw }
     /// Falso per uno stile arrivato da un server più nuovo di questo client.
     public var isKnown: Bool { Self.memberStyles.contains(rawValue) }
 }

@@ -21,7 +21,7 @@ import { normalizeLink } from './links.js';
 import { checkNote } from './note.js';
 import { liveFields } from './live.js';
 import { followView, socialCounts, socialPrivacy } from './follows.js';
-import { hasPerks, requirePerks, checkPlate, MEMBER_STYLES } from './perks.js';
+import { hasPerks, requirePerks, checkPlate, currentStyle, MEMBER_STYLES } from './perks.js';
 
 const MAX_SHOWCASE = 6;
 const MAX_LINKS = 6;
@@ -30,7 +30,8 @@ const LINK_KINDS = ['website', 'instagram', 'tiktok', 'youtube', 'x', 'twitch', 
 // «glow» resta accettato per i profili salvati prima; le app nuove non lo propongono più.
 const NAME_EFFECTS = ['none', 'glow', 'gradient', 'shimmer', 'typewriter', 'tint', 'wave', 'offset'];
 // «glow» resta accettato per i profili salvati prima; le app nuove usano «solid» e «double». Gli stili dei membri
-// (gold, shadow, dither: src/perks.js) si accettano solo a chi ha i bonus.
+// (gold, shadow, neon: src/perks.js) si accettano solo a chi ha i bonus; «dither», il nome di prima di neon, arriva
+// ancora dai client installati prima e si salva come neon.
 const RING_STYLES = ['none', 'solid', 'glow', 'double', ...MEMBER_STYLES];
 // Il carattere del nome, facoltativo dentro theme.
 const NAME_FONTS = ['jakarta', 'grotesk', 'serif', 'wide'];
@@ -143,8 +144,10 @@ function checkRing(raw) {
   if (raw == null) return null;
   checkShape(raw, 'avatar_ring', ['color', 'style', 'decoration'], '{ "color": "#RRGGBB", "style": "solid" }');
   if (typeof raw.color !== 'string' || !COLOR_RE.test(raw.color)) invalid('avatar_ring', 'avatar_ring.color must look like #RRGGBB.');
-  if (!RING_STYLES.includes(raw.style)) invalid('avatar_ring', `avatar_ring.style must be one of: ${RING_STYLES.join(', ')}.`);
-  const ring = { color: raw.color.toUpperCase(), style: raw.style };
+  // il nome di adesso prima dei controlli: un dither di chi non ha i bonus deve prendere 403 come un neon
+  const style = currentStyle(raw.style);
+  if (!RING_STYLES.includes(style)) invalid('avatar_ring', `avatar_ring.style must be one of: ${RING_STYLES.join(', ')}.`);
+  const ring = { color: raw.color.toUpperCase(), style };
   if (raw.decoration != null) ring.decoration = checkDecorationId(raw.decoration);
   return ring;
 }

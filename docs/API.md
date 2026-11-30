@@ -150,12 +150,15 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
   Anyone can save it, but profiles carry it (and `background`) only while the person has the member perks
 - `name_effect`: `none` (default), `tint`, `gradient`, `wave`, `shimmer`, `typewriter` or `offset`. `glow` is still
   accepted for older profiles; current clients show it as `none`
-- `plate`: `{ style }` with style `gold`, `shadow` or `dither`, or `null` to remove it. The border of the profile
-  card. Members only (see Member perks); removing it is always allowed
+- `plate`: `{ style }` with style `gold`, `shadow` or `neon`, or `null` to remove it. The border of the profile
+  card. Members only (see Member perks); removing it is always allowed. `dither`, the old name of `neon`, is still
+  accepted from older clients and stored as `neon`
 - `avatar_ring`: `{ color: "#RRGGBB", style, decoration? }` with style `none`, `solid` or `double`, and for members
-  `gold`, `shadow` or `dither` (see Member perks). `glow` is still
+  `gold`, `shadow` or `neon` (see Member perks; `dither`, the old name of `neon`, is still accepted and stored as
+  `neon`). `glow` is still
   accepted for older profiles; current clients show it as `solid`. `decoration` is the id of a drawn decoration
-  around the photo (see Photo decorations); it is drawn in `color`, with or without the ring line (`style: "none"`).
+  around the photo (see Photo decorations); it is drawn in `color`, with or without the ring line (`style: "none"`),
+  or in the colours of the ring's member style when there is one.
   Values saved before decorations existed stay valid. Sending the ring without `decoration` removes it
 - `status`: `{ emoji?, text (0 to 60), expires_at? }`. `emoji` must be one emoji (a flag, a keycap or a sequence
   count; letters and digits do not). `expires_at` is a time in the future chosen by the client (an hour, the end of
@@ -188,7 +191,7 @@ membership lasts: a cancelled one counts until the end of the paid period) or `f
 | Perk | Where |
 |---|---|
 | The border of the profile card | `plate` in `PATCH /v1/me` |
-| The ring styles `gold`, `shadow`, `dither` | `avatar_ring.style` in `PATCH /v1/me` |
+| The ring styles `gold`, `shadow`, `neon` | `avatar_ring.style` in `PATCH /v1/me` |
 | The image behind the whole profile card | `PUT /v1/me/background`, shown with its `card` |
 | A room title, description and the public list | `POST /v1/jams`, `PATCH /v1/jams/:code` (see Listening together) |
 
@@ -196,6 +199,10 @@ membership lasts: a cancelled one counts until the end of the paid period) or `f
   and `PUT /v1/me/background` stores nothing). Removing one is always allowed: `plate: null`, a plain ring style,
   `DELETE /v1/me/background`, an empty room title or `public: false`.
 - Border and ring are independent: a `gold` border and a `shadow` ring can go together, also with a decoration.
+- `neon` replaced `dither` on 30 November 2026. Writes still accept `dither` (from clients installed before) and store
+  `neon`; profiles never carry `dither`: a value saved before the change is sent as `neon`
+  (`server/migrations/2026-11-30-neon.sql` rewrites the stored ones). A client that does not know `neon` should treat
+  it like any unknown style: no border, a plain ring.
 - When the right ends (the membership ends or expires), nothing is deleted, but profiles (the owner's own view and
   everyone else's) stop showing the perks: `plate`, `background` and `card` become `null`, and a reserved ring style
   shows as `solid` with the same colour. Everything comes back as it was when the right comes back. An image
@@ -205,7 +212,9 @@ membership lasts: a cancelled one counts until the end of the paid period) or `f
 ### Photo decorations
 
 A decoration is a flat figure the client draws around the photo (a stitched ring, beads, a laurel, a crown). The
-server knows only the ids and the rules to unlock them; names and drawings belong to the clients. Some are for
+server knows only the ids and the rules to unlock them; names and drawings belong to the clients. Clients draw it in
+the ring `color`, or, with a member ring style, in that style's colours (gold, purple over a dark shadow, a lit red
+line). Some are for
 everyone, the others need a badge (see Badges). The rule is enforced here: saving a decoration that is not unlocked
 answers `403 decoration_locked` and changes nothing (the whole `PATCH` is refused); an unknown id is
 `400 invalid_avatar_ring`. A decoration whose badge is gone (`member` ends with the membership) is left out of the
@@ -932,7 +941,7 @@ Discord without a verified email.
 }
 ```
 
-`plate`, `background` and `card` are `null`, and a `gold`, `shadow` or `dither` ring shows as `solid`, while the
+`plate`, `background` and `card` are `null`, and a `gold`, `shadow` or `neon` ring shows as `solid`, while the
 person does not have the member perks (see Member perks); the same holds in the public view.
 
 `user`, public view (`GET /v1/users/:handle`): the same fields from `id` to `created_at`, then

@@ -4,7 +4,7 @@
 // prova), uno con le stanze vuote che si chiudono in fretta e il limitatore delle ricerche stretto.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startWorker, track, sleep } from './worker.mjs';
+import { startWorker, track, sleep, runSqlFile } from './worker.mjs';
 import { peek, listCacheSeconds } from '../src/jams.js';
 
 let w;
@@ -75,7 +75,7 @@ test('perks in GET /v1/me: member di qualsiasi livello o founder sì; supporter,
 
 test('plate: senza diritto 403 members_only e niente cambia; forma sbagliata 400; toglierlo si può sempre', async () => {
   const anna = await w.account('bordo.no');
-  for (const style of ['gold', 'shadow', 'dither']) refusedAsMembersOnly(await patch(anna, { plate: { style } }), style);
+  for (const style of ['gold', 'shadow', 'neon']) refusedAsMembersOnly(await patch(anna, { plate: { style } }), style);
   // Tutto o niente: con un bordo rifiutato non passa nemmeno il resto.
   refusedAsMembersOnly(await patch(anna, { bio: 'nuova', plate: { style: 'gold' } }), 'insieme ad altro');
   assert.equal((await me(anna)).user.bio, '');
@@ -101,13 +101,13 @@ test('plate: con member o founder si salva e si vede nelle due viste; quando mem
   const anna = await w.account('bordo.si');
   const bruno = await w.account('bordo.guarda');
   await giveBadge(w, anna, 'member', { tier: 1 });
-  for (const style of ['gold', 'shadow', 'dither']) {
+  for (const style of ['gold', 'shadow', 'neon']) {
     const res = await patch(anna, { plate: { style } });
     assert.equal(res.status, 200, res.text);
     assert.deepEqual(res.body.user.plate, { style });
   }
-  assert.deepEqual((await me(anna)).user.plate, { style: 'dither' });
-  assert.deepEqual((await seenBy(bruno, anna)).plate, { style: 'dither' });
+  assert.deepEqual((await me(anna)).user.plate, { style: 'neon' });
+  assert.deepEqual((await seenBy(bruno, anna)).plate, { style: 'neon' });
 
   const founder = await w.account('bordo.fondatore');
   await giveBadge(w, founder, 'founder');
@@ -118,22 +118,22 @@ test('plate: con member o founder si salva e si vede nelle due viste; quando mem
   await expireMember(w, anna);
   assert.equal((await me(anna)).user.plate, null);
   assert.equal((await seenBy(bruno, anna)).plate, null);
-  assert.equal((await w.db.prepare('SELECT plate FROM users WHERE id = ?1').bind(anna.id).first()).plate, '{"style":"dither"}');
+  assert.equal((await w.db.prepare('SELECT plate FROM users WHERE id = ?1').bind(anna.id).first()).plate, '{"style":"neon"}');
   refusedAsMembersOnly(await patch(anna, { plate: { style: 'gold' } }), 'scaduto');
   // Cambiare altro non lo tocca; col diritto di nuovo torna com'era.
   assert.equal((await patch(anna, { bio: 'di nuovo' })).body.user.plate, null);
   await renewMember(w, anna);
-  assert.deepEqual((await seenBy(bruno, anna)).plate, { style: 'dither' });
+  assert.deepEqual((await seenBy(bruno, anna)).plate, { style: 'neon' });
   assert.equal((await patch(anna, { plate: null })).body.user.plate, null);
   assert.equal((await w.db.prepare('SELECT plate FROM users WHERE id = ?1').bind(anna.id).first()).plate, null);
 });
 
 // ---------- L'anello della foto ----------
 
-test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo; scaduto il diritto diventano solid', async () => {
+test('avatar_ring: gold, shadow e neon solo coi bonus; indipendenti dal bordo; scaduto il diritto diventano solid', async () => {
   const anna = await w.account('anello.no');
   const bruno = await w.account('anello.guarda');
-  for (const style of ['gold', 'shadow', 'dither']) {
+  for (const style of ['gold', 'shadow', 'neon']) {
     refusedAsMembersOnly(await patch(anna, { avatar_ring: { color: '#ff8800', style } }), style);
   }
   assert.equal((await me(anna)).user.avatar_ring, null, 'un rifiuto non cambia niente');
@@ -149,7 +149,7 @@ test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo;
   assert.equal(decorated.status, 200, decorated.text);
   assert.deepEqual(decorated.body.user.avatar_ring, { color: '#FF8800', style: 'solid', decoration: 'beads' });
   assert.deepEqual((await seenBy(bruno, anna)).avatar_ring, { color: '#FF8800', style: 'solid', decoration: 'beads' });
-  for (const style of ['gold', 'shadow', 'dither']) {
+  for (const style of ['gold', 'shadow', 'neon']) {
     refusedAsMembersOnly(await patch(anna, { avatar_ring: { color: '#ff8800', style, decoration: 'beads' } }), `${style} con decorazione`);
   }
   assert.deepEqual((await me(anna)).user.avatar_ring, { color: '#FF8800', style: 'solid', decoration: 'beads' }, 'niente è cambiato');
@@ -159,7 +159,7 @@ test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo;
 
   const carla = await w.account('anello.si');
   await giveBadge(w, carla, 'member', { tier: 3 });
-  for (const style of ['gold', 'shadow', 'dither']) {
+  for (const style of ['gold', 'shadow', 'neon']) {
     const res = await patch(carla, { avatar_ring: { color: '#00ffaa', style } });
     assert.equal(res.status, 200, res.text);
     assert.deepEqual(res.body.user.avatar_ring, { color: '#00FFAA', style });
@@ -173,7 +173,7 @@ test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo;
 
   const founder = await w.account('anello.fondatore');
   await giveBadge(w, founder, 'founder');
-  assert.equal((await patch(founder, { avatar_ring: { color: '#123456', style: 'dither' } })).status, 200);
+  assert.equal((await patch(founder, { avatar_ring: { color: '#123456', style: 'neon' } })).status, 200);
 
   // Il diritto finisce: lo stile esce come solid, il colore e la decorazione libera restano; il bordo sparisce.
   await expireMember(w, carla);
@@ -182,6 +182,68 @@ test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo;
   assert.equal((await seenBy(bruno, carla)).plate, null);
   await renewMember(w, carla);
   assert.equal((await seenBy(bruno, carla)).avatar_ring.style, 'shadow', 'col diritto torna');
+});
+
+// ---------- dither, il nome di prima di neon ----------
+
+test('dither: si accetta ancora in scrittura e si salva come neon; senza bonus 403 come neon; quello salvato si legge neon', async () => {
+  const anna = await w.account('dither.no');
+  const bruno = await w.account('dither.guarda');
+  // Chi non ha i bonus prende 403 anche col nome di prima, e niente cambia.
+  refusedAsMembersOnly(await patch(anna, { plate: { style: 'dither' } }), 'bordo dither');
+  refusedAsMembersOnly(await patch(anna, { avatar_ring: { color: '#ff8800', style: 'dither' } }), 'anello dither');
+  assert.equal((await me(anna)).user.plate, null);
+  assert.equal((await me(anna)).user.avatar_ring, null);
+
+  // Un client di prima che manda dither: risponde neon e nel database c'è neon.
+  const carla = await w.account('dither.si');
+  await giveBadge(w, carla, 'member', { tier: 2 });
+  const old = await patch(carla, { plate: { style: 'dither' }, avatar_ring: { color: '#00ffaa', style: 'dither', decoration: 'beads' } });
+  assert.equal(old.status, 200, old.text);
+  assert.deepEqual(old.body.user.plate, { style: 'neon' });
+  assert.deepEqual(old.body.user.avatar_ring, { color: '#00FFAA', style: 'neon', decoration: 'beads' });
+  const row = await w.db.prepare('SELECT plate, avatar_ring FROM users WHERE id = ?1').bind(carla.id).first();
+  assert.equal(row.plate, '{"style":"neon"}');
+  assert.deepEqual(JSON.parse(row.avatar_ring), { color: '#00FFAA', style: 'neon', decoration: 'beads' });
+  // Gli errori elencano solo i nomi di adesso.
+  const silver = await patch(carla, { plate: { style: 'silver' } });
+  assert.match(silver.body.message, /gold, shadow, neon/);
+  assert.doesNotMatch(silver.body.message, /dither/);
+
+  // Righe salvate prima del cambio, ancora con dither: si leggono neon per lei e per gli altri.
+  await w.db.prepare(`UPDATE users SET plate = '{"style":"dither"}', avatar_ring = '{"color":"#00FFAA","style":"dither","decoration":"beads"}' WHERE id = ?1`)
+    .bind(carla.id).run();
+  assert.deepEqual((await me(carla)).user.plate, { style: 'neon' });
+  assert.deepEqual((await me(carla)).user.avatar_ring, { color: '#00FFAA', style: 'neon', decoration: 'beads' });
+  assert.deepEqual((await seenBy(bruno, carla)).plate, { style: 'neon' });
+  assert.deepEqual((await seenBy(bruno, carla)).avatar_ring, { color: '#00FFAA', style: 'neon', decoration: 'beads' });
+  // Finito il diritto: il bordo non esce e l'anello esce solid, come per gli altri stili dei membri.
+  await expireMember(w, carla);
+  assert.equal((await me(carla)).user.plate, null);
+  assert.deepEqual((await seenBy(bruno, carla)).avatar_ring, { color: '#00FFAA', style: 'solid', decoration: 'beads' });
+  await renewMember(w, carla);
+  assert.deepEqual((await seenBy(bruno, carla)).plate, { style: 'neon' });
+});
+
+test('migrations/2026-11-30-neon.sql: riscrive dither in neon nel bordo e nell\'anello, tocca solo quelli, si può rilanciare', async () => {
+  const [uno, due, tre] = [await w.account('migra.uno'), await w.account('migra.due'), await w.account('migra.tre')];
+  const set = (who, plate, ring) => w.db.prepare('UPDATE users SET plate = ?2, avatar_ring = ?3 WHERE id = ?1').bind(who.id, plate, ring).run();
+  await set(uno, '{"style":"dither"}', '{"color":"#FF8800","style":"dither","decoration":"orbit"}');
+  await set(due, '{"style":"gold"}', '{"color":"#123456","style":"solid"}');
+  await set(tre, null, 'non è json');
+  const read = async (who) => w.db.prepare('SELECT plate, avatar_ring FROM users WHERE id = ?1').bind(who.id).first();
+  for (const giro of [1, 2]) {
+    await runSqlFile(w.db, 'migrations/2026-11-30-neon.sql');
+    const a = await read(uno);
+    assert.deepEqual(JSON.parse(a.plate), { style: 'neon' }, `giro ${giro}`);
+    assert.deepEqual(JSON.parse(a.avatar_ring), { color: '#FF8800', style: 'neon', decoration: 'orbit' }, `giro ${giro}`);
+    assert.deepEqual(await read(due), { plate: '{"style":"gold"}', avatar_ring: '{"color":"#123456","style":"solid"}' }, `giro ${giro}`);
+    assert.deepEqual(await read(tre), { plate: null, avatar_ring: 'non è json' }, `giro ${giro}`);
+  }
+  const rimasti = await w.db.prepare(`SELECT count(*) AS n FROM users WHERE plate LIKE '%dither%' OR avatar_ring LIKE '%dither%'`).first();
+  assert.equal(rimasti.n, 0);
+  // la riga col testo che non è JSON non resta per le prove dopo
+  await set(tre, null, null);
 });
 
 // ---------- Il peso dei due colori ----------
