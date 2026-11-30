@@ -5,17 +5,22 @@
 
 import * as auth from './auth.js';
 import { fail, json, notFound, readJson, invalid, checkBool, checkText, UUID_RE } from './http.js';
-import { compactUser, compactFrom, blockedBetween, blockedSql, U_COLUMNS } from './users.js';
+import { compactUser, compactFrom, blockedBetween, U_COLUMNS } from './users.js';
 import { notify } from './notifications.js';
 import { loadBadges } from './badges.js';
-import { requirePerks } from './perks.js';
+import { requirePerks, PERK_BADGES } from './perks.js';
 
 // Un biglietto apre un solo WebSocket e vale 30 secondi: sta nell'indirizzo, dove un token di sessione non deve stare.
 const TICKET_TTL_MS = 30 * 1000;
 const MAX_INVITES = 32;
 // I consigliati: al massimo 20 stanze, e a ognuna si chiede chi c'è e cosa suona. Chi non risponde in tempo si salta.
 const MAX_LISTED = 20;
+// La lista grezza (uguale per tutti) ne prende qualcuna in più: la propria stanza e quelle dei blocchi si tolgono dopo,
+// persona per persona, e a chi ne ha qualcuna da togliere devono restarne comunque 20.
+const RAW_LISTED = MAX_LISTED + 10;
 const INFO_TIMEOUT_MS = 2000;
+// Quanti secondi la lista grezza resta in cache (la variabile JAMS_CACHE_SECONDS; 0 la spegne, come nelle prove).
+const DEFAULT_CACHE_SECONDS = 30;
 const MAX_TITLE = 40;
 const MAX_DESCRIPTION = 80;
 
@@ -145,36 +150,43 @@ function nowPlaying(track) {
   return out;
 }
 
-// Chi c'è e cosa suona in una stanza, chiesto al suo Durable Object; null se non risponde (o non in tempo).
-async function peek(env, code) {
-  let timer = null;
+/**
+ * Chi c'è e cosa suona in una stanza, chiesto al suo Durable Object; null se non risponde (o non in tempo). Il segnale
+ * annulla davvero la richiesta al Durable Object passati `timeoutMs` (di base 2 secondi): non resta appesa dopo.
+ */
+export async function peek(env, code, timeoutMs = INFO_TIMEOUT_MS) {
   try {
-    const late = new Promise((resolve) => {
-      timer = setTimeout(resolve, INFO_TIMEOUT_MS, null);
-    });
-    const res = await Promise.race([roomStub(env, code).fetch('https://room/info'), late]);
-    return res?.ok ? await res.json() : null;
+    const res = await roomStub(env, code).fetch('https://room/info', { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok ? await res.json() : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
-// GET /v1/jams: i consigliati, le stanze pubbliche aperte di altri che hanno un titolo (mai quelle di un blocco, in
-// un verso o nell'altro), al massimo 20. Fra le pubbliche si scelgono prima quelle con più persone nel registro jam_members
-// (senza svegliare nessuno), poi le più vecchie; il numero vero e il brano li dice ogni stanza, in parallelo. Una
-// stanza chiusa non è più nel registro (la sveglia del Durable Object cancella la riga); una che non risponde si salta.
-export async function listJams(c) {
+/** I secondi di cache della lista grezza: JAMS_CACHE_SECONDS se è un intero da 0 in su, altrimenti 30. */
+export function listCacheSeconds(env) {
+  const raw = env?.JAMS_CACHE_SECONDS;
+  const n = Number(raw);
+  return raw != null && raw !== '' && Number.isInteger(n) && n >= 0 ? n : DEFAULT_CACHE_SECONDS;
+}
+
+// La lista grezza dei consigliati, uguale per tutti: le stanze pubbliche col titolo il cui ospite ha ancora i bonus dei
+// membri (la regola di src/perks.js: member non scaduto o founder; con la stessa scadenza di loadBadges), con chi c'è e
+// cosa suona. Fra le pubbliche si scelgono prima quelle con più persone nel registro jam_members (senza svegliare
+// nessuno), poi le più vecchie; il numero vero e il brano li dice ogni stanza, in parallelo. Una stanza chiusa non è più
+// nel registro (la sveglia del Durable Object cancella la riga); una che non risponde si salta. Già in ordine.
+async function rawRooms(c) {
   const { results } = await c.db
     .prepare(
       `SELECT j.code, j.title, j.description, j.created_at, ${U_COLUMNS}
        FROM jams j JOIN users u ON u.id = j.host_id
-       WHERE j.public = 1 AND j.title IS NOT NULL AND j.host_id != ?1 AND NOT ${blockedSql('?1', 'j.host_id')}
+       WHERE j.public = 1 AND j.title IS NOT NULL
+         AND EXISTS (SELECT 1 FROM user_badges b WHERE b.user_id = j.host_id
+                     AND b.badge_id IN (SELECT value FROM json_each(?2)) AND (b.expires_at IS NULL OR b.expires_at > ?3))
        ORDER BY (SELECT count(*) FROM jam_members m WHERE m.code = j.code) DESC, j.created_at, j.code
-       LIMIT ?2`,
+       LIMIT ?1`,
     )
-    .bind(c.me.id, MAX_LISTED)
+    .bind(RAW_LISTED, JSON.stringify(PERK_BADGES), c.now)
     .all();
   const infos = await Promise.all(results.map((row) => peek(c.env, row.code)));
   const rooms = [];
@@ -192,6 +204,53 @@ export async function listJams(c) {
     });
   });
   rooms.sort((a, b) => b.listeners - a.listeners || a.created_at - b.created_at || (a.code < b.code ? -1 : 1));
+  return rooms;
+}
+
+// La lista grezza passata dalla cache dei Worker (caches.default, una per data center), con una chiave interna
+// sull'indirizzo del server stesso: una sola lettura ogni JAMS_CACHE_SECONDS invece di 20 Durable Object a richiesta.
+// Si mette in cache solo la lista uguale per tutti; la cache che non risponde non ferma niente.
+async function cachedRawRooms(c) {
+  const seconds = listCacheSeconds(c.env);
+  const cache = seconds > 0 && typeof caches !== 'undefined' ? caches.default : null;
+  const key = cache ? new Request(new URL('/__interno/consigliati', c.url).toString()) : null;
+  if (cache) {
+    try {
+      const hit = await cache.match(key);
+      if (hit) return await hit.json();
+    } catch {
+      // si legge dal registro
+    }
+  }
+  const rooms = await rawRooms(c);
+  if (cache) {
+    try {
+      const headers = { 'content-type': 'application/json', 'cache-control': `max-age=${seconds}` };
+      await cache.put(key, new Response(JSON.stringify(rooms), { headers }));
+    } catch {
+      // la prossima richiesta rifà la lista
+    }
+  }
+  return rooms;
+}
+
+// GET /v1/jams: i consigliati, le stanze pubbliche aperte di altri che hanno un titolo, al massimo 20. Dalla lista
+// grezza (in cache) si tolgono, persona per persona, la propria stanza e quelle di un blocco, in un verso o nell'altro.
+export async function listJams(c) {
+  const raw = await cachedRawRooms(c);
+  const hosts = [...new Set(raw.map((room) => room.host.id).filter((id) => id !== c.me.id))];
+  let blocked = new Set();
+  if (hosts.length) {
+    const { results } = await c.db
+      .prepare(
+        `SELECT blocked_id AS id FROM blocks WHERE user_id = ?1 AND blocked_id IN (SELECT value FROM json_each(?2))
+         UNION SELECT user_id AS id FROM blocks WHERE blocked_id = ?1 AND user_id IN (SELECT value FROM json_each(?2))`,
+      )
+      .bind(c.me.id, JSON.stringify(hosts))
+      .all();
+    blocked = new Set(results.map((row) => row.id));
+  }
+  const rooms = raw.filter((room) => room.host.id !== c.me.id && !blocked.has(room.host.id)).slice(0, MAX_LISTED);
   return json({ rooms });
 }
 

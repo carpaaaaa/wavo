@@ -9,7 +9,10 @@ sessione del server). Qui: cosa fa l'app Mac, dove sta, misure e colori, così c
 - Ha i bonus chi ha il badge `member` (qualsiasi livello, finché la membership dura) o il badge `founder`. Gli altri
   badge (`supporter`, `founder_friend`, ...) no.
 - Il mio diritto: `perks.member` di `GET /v1/me` e di `PATCH /v1/me`. Sta ACCANTO a `user`, non dentro. Se manca (server
-  di prima) si legge dai miei badge. Codice: `Me.isMember`, `Perks` in `Packages/PlayerCloud/Sources/PlayerCloud/Models/User.swift`.
+  di prima, che non conosce i bonus) il mio profilo vale come NON membro per tutto quello che scrive sul server (temi,
+  immagine dietro la scheda, stanze col titolo): foglio coi lucchetti, pannello della jam senza titolo, anche con i
+  badge giusti. Codice: `ServerSociale.sonoMembro` e `mio()` in `Stato/ServiziServerSociale.swift`; `Perks` e
+  `Me.isMember` (che invece ripiega sui badge, solo per leggere) in `Packages/PlayerCloud/Sources/PlayerCloud/Models/User.swift`.
 - Il diritto degli altri: dai loro badge (`UserProfile.hasMemberPerks`, `Profilo.membro` nell'app).
 - Il server toglie già i bonus a chi non ha più il diritto: `plate`, `background`, `card` arrivano `null` e gli anelli
   `gold`/`shadow`/`dither` arrivano `solid` col colore di prima. L'app disegna quello che arriva; in più non mostra i
@@ -21,8 +24,16 @@ sessione del server). Qui: cosa fa l'app Mac, dove sta, misure e colori, così c
   chiusi hanno il lucchetto e il cartellino «Members» (oro F2CF74 sullo scuro, 8A5E08 sul chiaro, fondo E6B646 al 16%);
   toccandoli si apre quella pagina. Per chi ha il diritto niente lucchetti, e sotto «Unlocked: you're a founder.» o
   «Unlocked with your membership. Thank you.».
-- Salvataggio (`ServerSociale.salva`): `plate` parte solo se è cambiato; `card` solo se è cambiato; un anello coi temi
-  senza più diritto parte come `solid` (se no il server rifiuterebbe tutto il salvataggio).
+- Salvataggio (`ServerSociale.salva`): `plate`, `card` e `avatar_ring` partono SOLO se chi usa l'app li ha cambiati
+  rispetto a quello che il foglio ha mostrato all'apertura. È importante: a chi non ha il diritto il server manda
+  `card: null` e gli anelli dei temi come `solid`; rimandarli così a ogni salvataggio cancellerebbe sul server il tema e
+  il velo salvati, e al ritorno del diritto non tornerebbe niente. Un velo mai scelto (`card` nullo) nel foglio parte da
+  0,9 (`SfondoIntero.veloDiBase`) e non parte finché non si tocca il cursore. Un anello coi temi cambiato da chi non ha
+  più il diritto parte come `solid` (se no il server rifiuterebbe tutto il salvataggio).
+- Il salvataggio non è un passo solo: prima `PATCH /v1/me` (tutto o niente), poi le immagini una alla volta. Se
+  un'immagine non passa, quello che è già arrivato resta salvato: il foglio lo prende come nuovo punto di partenza
+  (`PassoSalvataggio`, `avanza` in `Viste/FoglioModificaProfilo.swift`), la pagina del profilo si rilegge, e un nuovo
+  «Save» rimanda solo quello che manca (un'immagine già caricata non si ricarica).
 
 ## A1. Bordo della scheda (`plate`)
 
@@ -64,7 +75,12 @@ tema c'è sempre il bordo di 4 punti nel colore della scheda.
   scheda gira dentro una maschera ferma ad anello, grande quanto la scheda.
 - Nessuna sfocatura sopra qualcosa che gira: l'alone di Shadow è un'immagine sfumata fatta una volta per misura.
 - Il retino si disegna una volta per misura; si muove solo l'opacità.
-- Tutto fermo con «Reduce motion» del sistema o «Reduce profile effects» dell'app.
+- Tutto fermo con «Reduce motion» del sistema o «Reduce profile effects» dell'app, e quando la finestra non è attiva
+  (`scenePhase` diverso da `active`: coperta, ridotta, app dietro).
+- Le immagini si fanno sul thread principale solo la prima volta: le tre ruote all'avvio in un lavoro di sfondo
+  (`TelaTemi.preparaRuote`); l'alone di Shadow per un'altezza arrotondata in su a passi di 32 punti (scrivere la bio
+  non crea un'immagine nuova a ogni riga), poi stirato all'altezza vera solo nel pezzo di mezzo, fra i due angoli
+  (`resizable(capInsets:)`, `TelaTemi.bordoAlone`); le cache degli anelli e degli aloni tengono al massimo 12 immagini.
 
 ## A3. Immagine dietro tutta la scheda (`background` + `card`)
 
@@ -109,7 +125,25 @@ lucchetto quando chiusa):
   nei miei gusti, il più pesante prima; a pari peso l'ordine del server). Scheda: copertina quadrata (l'artwork del
   brano, o la tinta dell'ospite con un segno quieto), in alto a sinistra la foto dell'ospite e «N listening» su una
   pillola 0A0A0C al 78%, sotto il titolo e «@ospite · riga». Il server dà solo il numero di chi ascolta, non i visi:
-  si vede la foto dell'ospite. Un clic entra nella stanza (come un invito) e apre il pannello della jam.
+  si vede la foto dell'ospite. Un clic entra nella stanza (come un invito) e apre il pannello della jam SOLO se si è
+  entrati. Se no il perché compare sulla copertina stessa, in basso, sulla stessa pillola scura (raggio 4, a 8 punti dal
+  bordo della copertina di raggio 12), per 4 secondi: «Can't reach the server.», «This jam is full.», ... Un 404 (stanza
+  chiusa, o un blocco con chi la ospita: per il server è lo stesso; anche il socket che trova la stanza chiusa dopo il
+  biglietto) dice «This room isn't open anymore.» per 2,8 secondi e poi la scheda esce dalla fila (`Scoperta.togliStanza`).
+  Avviso e attesa stanno in `Scoperta` per codice della stanza, non nella scheda: le schede del carosello sono per
+  posto e la fila cambia ordine quando la Home si rilegge (all'arrivo del profilo si riordina sui gusti).
+- Il server toglie dai consigliati le stanze di chi non ha più i bonus (membership finita) finché resta aperta, e tiene la
+  lista uguale per tutti in cache per 30 secondi: titoli, persone e brani possono essere vecchi di tanto.
+- Titolo e riga si contano come li conta il server: code point, non caratteri (un'emoji con la pelle o una bandiera ne
+  valgono più di uno). Il campo e quello che parte tagliano allo stesso modo, fra un carattere e l'altro
+  (`JamListing.clipped`, `AnnuncioStanza.taglia`).
+- `PATCH /v1/jams/:code` manda solo i campi cambiati (`JamVera.imposta`). Chi ospita senza i bonus una stanza che ha un
+  titolo o è pubblica (l'ha ereditata da un membro, o la membership è finita) vede la matita, ma il riquadro sa solo
+  togliere, come permette il server: «Show in Rooms for you» si spegne e basta (parte `{ "public": false }`, il titolo
+  resta) con sotto «Only members can turn it back on»; «Title and line» con «Clear» toglie titolo, riga e consigliati;
+  sotto «A new title or listing is for members» col cartellino che apre Buy Me a Coffee.
+- Un server di prima apre la stanza e butta il titolo: il pannello lo dice, «This server doesn't support room titles
+  yet» (la stanza resta aperta, senza titolo).
 
 ## B. Badge del primo posto del mese: aura «Raggi»
 
@@ -122,7 +156,10 @@ sempre; fermo col movimento ridotto. Piatto: nessun rilievo, nessun alone.
 ## C. Niente più «status»
 
 Lo stato con l'emoji non si mostra più da nessuna parte (scheda, foglio, elenchi di amici, Home) e l'app non lo scrive
-più. Il server lo conserva. Resta solo la nota di 24 ore (scheda «Note» del foglio, fumetto sopra la foto).
+più. Il server lo conserva e altri client (Windows) lo mostrano: chi ne aveva uno non avrebbe più modo di toglierlo.
+Per questo il primo salvataggio del profilo, se il profilo ha ancora uno status, manda `status: null`
+(`ServerSociale.salva`); il client Windows deve fare lo stesso o tornare a mostrarlo con la possibilità di toglierlo.
+Resta solo la nota di 24 ore (scheda «Note» del foglio, fumetto sopra la foto).
 
 ## D. Impostazioni
 
@@ -136,7 +173,9 @@ Una nota scritta si vede sempre. Solo locale: chiave UserDefaults `nascondiAggiu
 - Come si disegna (`TintaProfilo` in `Design/EffettiProfilo.swift`): lungo il verso della sfumatura, la parte del
   secondo colore nel punto p (da 0 a 1) è smoothstep((p - (m - L/2)) / L) con m = mix/100 e L = min(0,5; 2m; 2(1-m)):
   a 50 il passaggio occupa la metà centrale della scheda, i due colori sono pieni in un quarto ciascuno; a 0 solo il
-  secondo, a 100 solo il primo. Sedici fermate in OKLCH.
+  secondo, a 100 solo il primo, fino all'ultima fermata compresa. Fermate in OKLCH: sedici in fila su tutta la scheda
+  più nove dentro il passaggio, con i suoi due bordi esatti (`TintaProfilo.postiFermate`): a 5 o a 95 il passaggio dura
+  un decimo della scheda e con le sole sedici si vedrebbe a gradini. Lo stesso per il cursore «Balance».
 - Perché rosso e bianco davano quasi solo bianco (prima): il bianco decide la scheda chiara, e sulla scheda chiara ogni
   tinta aveva luce 0,91 e croma al massimo 0,055: il rosso diventava un rosa quasi bianco; in più la sfumatura andava da
   un capo all'altro, quindi ogni colore era pieno solo in un angolo. Ora un colore accanto a un grigio (bianco, nero o
@@ -163,21 +202,34 @@ si lascia cadere un file.
   e si scrive orientamento 1), foto 512 × 512, banner 1500 × 536, scheda 900 × 1680, mai più grande dei pixel veri;
   JPEG qualità 0,88 senza trasparenza, PNG con. Il server guarda solo il peso (4 MB foto, 8 MB banner e sfondo).
 - GIF, WebP e APNG animate: niente ritaglio né rotazione; il riquadro le mostra centrate e lo dice («Animated images
-  can't be cropped or rotated. It will be centered as it is.»); si carica il file com'è.
+  can't be cropped or rotated. It will be centered as it is.»); si carica il file com'è. Animata vuol dire GIF, PNG o
+  WebP con più fotogrammi E il ritardo fra i fotogrammi nei metadati: un HEIC con più immagini, un JPEG MPO o un TIFF a
+  più pagine si ritagliano dalla prima immagine come le altre (`ImmagineDaRitagliare.animata`).
+- I file ritagliati stanno nella cartella temporanea, sotto `ritagli`: uno si cancella appena caricato (solo se sta
+  proprio lì: un file scelto da chi usa l'app non si tocca mai), e la cartella si svuota all'avvio dell'app vera (non
+  nelle catture e nelle prove, che userebbero la stessa cartella mentre l'app è aperta). `CartellaRitagli`.
+- La rotella ingrandisce solo sopra l'immagine, nella finestra del foglio: altrove l'evento torna com'era e scorre il
+  resto (una vista AppKit vuota dietro il riquadro, `ZonaRotellaVista`, dice se l'evento cade lì).
 
 ## Prove e catture (solo DEBUG)
 
 - Pacchetti: PlayerCloud 247 → 259 prove (`Tests/PlayerCloudTests/MembersTests.swift`, fixture nuove `me_members.json`,
   `jams_public.json`, `jam_get_listing.json`); PlayerCore 257 → 259 (`TasteTests`: affinità e ordine delle stanze).
+  Dopo la revisione PlayerCloud 261: `PATCH` della stanza coi soli campi dati e il taglio in code point.
 - Ritaglio senza finestre: `PROVA_RITAGLIO_TEST=<file.json>` fa un'immagine asimmetrica 400 × 200 (metà rossa, metà
   blu, quadrato verde in alto a sinistra), la ritaglia e la ruota a 0, 90, 180, 270 e 30 gradi, rilegge i byte salvati e
-  controlla i colori ai posti giusti, più un JPEG con EXIF 6 che deve aprirsi dritto e uscire con orientamento 1.
-  18 controlli, uscita 0 se tutti passano.
+  controlla i colori ai posti giusti, più un JPEG con EXIF 6 che deve aprirsi dritto e uscire con orientamento 1; poi
+  GIF e APNG a due fotogrammi (animate), GIF di un fotogramma, TIFF a due pagine e HEIC a due immagini (non animate),
+  e la cancellazione del ritaglio (sì nella cartella dei ritagli, no fuori). 25 controlli, uscita 0 se tutti passano.
 - Catture: `PROVA_BORDO=gold|shadow|dither|none`, `PROVA_ANELLO=gold|shadow|dither|line|double|none`, `PROVA_SFONDO=1`
   (immagine dietro la scheda), `PROVA_VELO`, `PROVA_SFOCATURA`, `PROVA_MIX`, `PROVA_TINTE=F71735,FFFFFF`, `PROVA_GIRO=<gradi>`
   (temi fermi a quell'angolo), `PROVA_NASCONDI_NOTA=1`, `PROVA_JAM=titolo`, `PROVA_STANZE=nessuna`,
   `PROVA_SCORRI=membri` (il foglio scorre ai bonus), `PROVA_INTERA=1`, `PROVA_RITAGLIO=<file>` con
-  `PROVA_RITAGLIO_FORMA=foto|banner|scheda`, `PROVA_RITAGLIO_ANGOLO`, `PROVA_RITAGLIO_ZOOM`. Nel mondo di prova il mio
+  `PROVA_RITAGLIO_FORMA=foto|banner|scheda`, `PROVA_RITAGLIO_ANGOLO`, `PROVA_RITAGLIO_ZOOM`, `PROVA_BIO=<testo>`
+  (un'altra altezza di scheda), `PROVA_ENTRA_STANZA=<codice>` (un clic su quella scheda di «Rooms for you») con
+  `PROVA_STANZA_CHIUSA=<codice>` (risponde 404) o `PROVA_STANZA_RETE=<codice>` (server irraggiungibile) e
+  `PROVA_AVVISO_FERMO=1` (l'avviso non va via), `PROVA_CAMBIA_ANNUNCIO=1` (il riquadro della matita aperto),
+  `PROVA_SENZA_BADGE=1` (il mio profilo senza bonus). Nel mondo di prova il mio
   profilo è founder con bordo Gold e anello Shadow, @tommi.wav è membro con bordo Dither e anello Gold, e ci sono
   quattro stanze pubbliche.
 

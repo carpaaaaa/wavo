@@ -20,6 +20,8 @@ enum Avvio {
         if let percorso = ProcessInfo.processInfo.environment["SCATTO"] {
             Scatto.esegui(percorso: percorso)
         } else {
+            // i ritagli rimasti dall'altra volta (caricati o lasciati a metà): solo l'app vera, mai le catture e le prove
+            CartellaRitagli.svuota()
             PlayerApp.main()
         }
     }
@@ -38,6 +40,8 @@ struct PlayerApp: App {
                 // col server: le classifiche per la Home, il controllo del server e la sessione salvata; senza,
                 // il mondo di prova
                 .task { if Server.scelto { await Server.comune.avvia(app) } else { await Dimostrazione.carica(in: app) } }
+                // le ruote dei temi dei membri, disegnate fuori dal thread principale prima che serva la prima
+                .task { TelaTemi.preparaRuote() }
                 // il ritorno dal browser dopo Discord: `<schema>://accesso?ticket=…` o `<schema>://discord?ticket=…`
                 .onOpenURL { Server.comune.apri($0) }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])

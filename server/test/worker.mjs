@@ -52,7 +52,9 @@ export async function startWorker({ bindings = {}, outbound = null, ratelimits =
   // fa nascere) e l'orologio dei test acceso (l'intestazione X-Test-Now sposta l'ora di una richiesta).
   const merged = { MAIL_FROM: 'Prova <noreply@example.com>', RESEND_API_KEY: 're_chiave_finta', EARLY_SUPPORTERS: '0', TEST_CLOCK: '1',
     // La cadenza di prima (30 secondi): le prove di ascolto e presenza contano su 90 secondi e 2 minuti. pulse.test la cambia.
-    PRESENCE_SECONDS: '30', ...bindings };
+    PRESENCE_SECONDS: '30',
+    // La lista dei consigliati senza cache: le prove cambiano le stanze e la rileggono subito. perks.test la accende.
+    JAMS_CACHE_SECONDS: '0', ...bindings };
   for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
 
   const mf = new Miniflare(convertV4MiniflareOptions({

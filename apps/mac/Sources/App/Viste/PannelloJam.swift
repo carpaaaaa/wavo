@@ -27,6 +27,12 @@ struct PannelloJam: View {
             .frame(width: 340)
         }
         .animation(Tema.molla, value: app.servizi.jam.stato)
+        // solo nelle prove: `PROVA_CAMBIA_ANNUNCIO=1` apre subito il riquadro della matita, appena c'è la stanza
+        .task(id: app.servizi.jam.stato?.codice) {
+            guard Prova.valore("PROVA_CAMBIA_ANNUNCIO") != nil, let jam = app.servizi.jam.stato, jam.sonoIlPadrone else { return }
+            annuncio = jam.annuncio
+            cambiaAnnuncio = true
+        }
     }
 
     // MARK: Fuori da una jam
@@ -103,9 +109,11 @@ struct PannelloJam: View {
                         .accessibilityLabel("Code \(jam.codice.map(String.init).joined(separator: " "))")
                 }
                 Spacer(minLength: 0)
-                // chi ospita ed è membro può dare o cambiare titolo, riga e pubblica
-                if jam.sonoIlPadrone, membro {
-                    PulsanteIcona(nome: cambiaAnnuncio ? "xmark" : "pencil", etichetta: cambiaAnnuncio ? "Close" : "Name the room") {
+                // chi ospita ed è membro può dare o cambiare titolo, riga e pubblica; chi ospita senza i bonus (stanza
+                // ereditata, membership finita) la vede solo se c'è qualcosa da togliere, e può solo togliere
+                if jam.sonoIlPadrone, membro || haAnnuncio(jam) {
+                    PulsanteIcona(nome: cambiaAnnuncio ? "xmark" : "pencil",
+                                  etichetta: cambiaAnnuncio ? "Close" : (membro ? "Name the room" : "Room title and listing")) {
                         withAnimation(Tema.molla) {
                             cambiaAnnuncio.toggle()
                             if cambiaAnnuncio { annuncio = jam.annuncio }
@@ -127,7 +135,7 @@ struct PannelloJam: View {
                 .foregroundStyle(Tema.inchiostro2)
                 .padding(.top, -8)
             }
-            if cambiaAnnuncio {
+            if cambiaAnnuncio, membro {
                 VStack(alignment: .leading, spacing: 10) {
                     CampiAnnuncio(annuncio: $annuncio)
                     HStack {
@@ -142,6 +150,8 @@ struct PannelloJam: View {
                     }
                 }
                 .transition(.opacity)
+            } else if cambiaAnnuncio {
+                soloTogliere(jam).transition(.opacity)
             }
             persone(jam)
             if jam.sonoIlPadrone {
@@ -173,6 +183,55 @@ struct PannelloJam: View {
                 }
                 Spacer(minLength: 0)
             }
+        }
+    }
+
+    /// Vero se la stanza ha un titolo, una riga o sta in «Rooms for you»: qualcosa che chi ospita può togliere.
+    private func haAnnuncio(_ jam: StatoJam) -> Bool {
+        !jam.annuncio.titolo.trimmingCharacters(in: .whitespaces).isEmpty || !jam.annuncio.riga.isEmpty || jam.annuncio.pubblica
+    }
+
+    /// Per chi ospita senza i bonus dei membri una stanza col titolo o pubblica (l'ha ereditata da un membro, o la sua
+    /// membership è finita): si può solo togliere, che il server permette sempre. «Show in Rooms for you» si spegne e
+    /// basta (il titolo resta); «Clear» toglie titolo, riga e consigliati insieme.
+    private func soloTogliere(_ jam: StatoJam) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if jam.annuncio.pubblica {
+                RigaInterruttore(titolo: "Show in Rooms for you", sotto: "Only members can turn it back on",
+                                 valore: Binding(get: { jam.annuncio.pubblica }, set: { acceso in
+                                     guard !acceso else { return }
+                                     var voluto = jam.annuncio
+                                     voluto.pubblica = false
+                                     fai { try await app.servizi.jam.imposta(annuncio: voluto) }
+                                 }))
+            }
+            if !jam.annuncio.titolo.trimmingCharacters(in: .whitespaces).isEmpty || !jam.annuncio.riga.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Title and line").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+                    Spacer(minLength: 0)
+                    pulsante("Clear") {
+                        fai {
+                            try await app.servizi.jam.imposta(annuncio: AnnuncioStanza())
+                            withAnimation(Tema.molla) { cambiaAnnuncio = false }
+                        }
+                    }
+                }
+            }
+            Button { NSWorkspace.shared.open(TestiMembri.pagina) } label: {
+                HStack(spacing: 8) {
+                    Text("A new title or listing is for members").carattere(12).foregroundStyle(Tema.inchiostro2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    CartellinoMembri()
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(Premuto())
+            .help("Rooms with a title are for members: opens Buy Me a Coffee")
+        }
+        // senza più niente da togliere il riquadro si chiude da solo
+        .onChange(of: haAnnuncio(jam)) { _, ancora in
+            if !ancora { withAnimation(Tema.molla) { cambiaAnnuncio = false } }
         }
     }
 
@@ -327,13 +386,14 @@ struct CampiAnnuncio: View {
                 .opacity(senzaTitolo ? 0.55 : 1)
                 .padding(.top, 4)
         }
+        // al massimo 40 e 80 code point, come li conta il server (un'emoji composta ne vale più di uno)
         .onChange(of: annuncio.titolo) { _, nuovo in
-            let pulito = String(nuovo.replacingOccurrences(of: "\n", with: " ").prefix(AnnuncioStanza.massimoTitolo))
+            let pulito = AnnuncioStanza.taglia(nuovo.replacingOccurrences(of: "\n", with: " "), AnnuncioStanza.massimoTitolo)
             if pulito != nuovo { annuncio.titolo = pulito }
             if senzaTitolo { annuncio.pubblica = false }
         }
         .onChange(of: annuncio.riga) { _, nuova in
-            let pulita = String(nuova.replacingOccurrences(of: "\n", with: " ").prefix(AnnuncioStanza.massimoRiga))
+            let pulita = AnnuncioStanza.taglia(nuova.replacingOccurrences(of: "\n", with: " "), AnnuncioStanza.massimoRiga)
             if pulita != nuova { annuncio.riga = pulita }
         }
     }

@@ -51,19 +51,32 @@ final class JamVera: ServizioJam {
         await partito(nuova)
         // nella stanza di prima si mette il titolo appena scritto; senza titolo si tiene il suo
         if rientrata {
-            if voluto.isEmpty { await leggiAnnuncio() } else { try await imposta(annuncio: annuncio) }
+            // prima com'è adesso: si manda solo quello che cambia
+            await leggiAnnuncio()
+            if !voluto.isEmpty { try await imposta(annuncio: annuncio) }
+        } else if voluto.title != nil, self.annuncio.titolo.isEmpty {
+            // un server di prima apre la stanza e butta il titolo senza dirlo: la stanza c'è, ma senza titolo
+            throw Avviso(TestiJam.senzaTitoli)
         }
     }
 
+    /// Cambia titolo, riga e pubblica: parte solo quello che è diverso da com'è adesso. Così chi non è (più) membro può
+    /// togliere la stanza dai consigliati tenendo il titolo, o togliere il titolo: il server rifiuterebbe un titolo
+    /// rimandato uguale (`members_only`), perché scegliere un titolo è dei membri e toglierlo no.
     func imposta(annuncio nuovo: AnnuncioStanza) async throws {
         guard !codice.isEmpty else { return }
+        let voluto = Self.listing(nuovo), adesso = Self.listing(annuncio)
+        let titolo: Field<String> = voluto.title == adesso.title ? .unchanged : voluto.title.map { .set($0) } ?? .clear
         do {
-            let aggiornata = try await client.updateJam(code: codice, listing: Self.listing(nuovo))
+            let aggiornata = try await client.updateJam(code: codice, title: titolo,
+                                                        description: voluto.description == adesso.description ? nil : voluto.description,
+                                                        isPublic: voluto.isPublic == adesso.isPublic ? nil : voluto.isPublic)
             annuncio = Self.annuncio(aggiornata.listing)
             stato?.annuncio = annuncio
         } catch {
             throw Testi.avviso(error)
         }
+        if voluto.title != nil, annuncio.titolo.isEmpty { throw Avviso(TestiJam.senzaTitoli) }
     }
 
     func stanzePubbliche() async throws -> [StanzaPubblica] {
@@ -83,9 +96,12 @@ final class JamVera: ServizioJam {
         stato?.annuncio = annuncio
     }
 
+    /// Titolo e riga come li vuole il server: senza spazi ai bordi e al massimo 40 e 80 code point (li conta così,
+    /// `charLength` in server/src/http.js), tagliati fra un carattere e l'altro.
     private static func listing(_ a: AnnuncioStanza) -> JamListing {
-        let titolo = String(a.titolo.trimmingCharacters(in: .whitespacesAndNewlines).prefix(AnnuncioStanza.massimoTitolo))
-        let riga = String(a.riga.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(AnnuncioStanza.massimoRiga))
+        let titolo = AnnuncioStanza.taglia(a.titolo.trimmingCharacters(in: .whitespacesAndNewlines), AnnuncioStanza.massimoTitolo)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let riga = AnnuncioStanza.taglia(a.riga.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces), AnnuncioStanza.massimoRiga)
         // una stanza pubblica senza titolo il server non la vuole: senza titolo non è pubblica
         return JamListing(title: titolo.isEmpty ? nil : titolo, description: riga, isPublic: a.pubblica && !titolo.isEmpty)
     }
@@ -99,6 +115,13 @@ final class JamVera: ServizioJam {
         do {
             try await nuova.join(code: codice)
         } catch let errore as APIError {
+            // 404: la stanza non c'è più (o c'è un blocco con chi la ospita): chi l'ha in una fila la toglie
+            if case .notFound = errore { throw StanzaChiusa() }
+            throw Avviso(TestiJam.frase(errore))
+        } catch JamError.closed(.notFound), JamError.closed(.ended) {
+            // il biglietto è arrivato ma il socket ha trovato la stanza chiusa (una riga del registro senza stanza viva)
+            throw StanzaChiusa()
+        } catch let errore as JamError {
             throw Avviso(TestiJam.frase(errore))
         }
         await partito(nuova)
@@ -271,8 +294,17 @@ extension JamVera: Stanza {
     }
 }
 
+extension AnnuncioStanza {
+    /// `testo` tagliato a `massimo` code point, come li conta il server (`JamListing.clipped`), fra un carattere e
+    /// l'altro: un'emoji fatta di più pezzi non resta a metà. Per il campo che si scrive e per quello che parte.
+    static func taglia(_ testo: String, _ massimo: Int) -> String { JamListing.clipped(testo, to: massimo) }
+}
+
 /// Le frasi della jam, in parole semplici.
 enum TestiJam {
+    /// Una stanza aperta col titolo su un server che non conosce ancora i titoli: si apre, il titolo no.
+    static let senzaTitoli = "This server doesn't support room titles yet"
+
     static func frase(_ codice: JamErrorCode) -> String {
         switch codice {
         case .forbidden: "Only the host can do that in this jam."
@@ -293,6 +325,15 @@ enum TestiJam {
             default: break
             }
             if api.hostedJamCode != nil { return "You're already hosting a jam." }
+        }
+        if case JamError.closed(let perche) = errore {
+            switch perche {
+            case .notFound, .ended: return "There's no jam with that code."
+            case .kicked: return "You can't join this jam."
+            case .roomFull: return "This jam is full."
+            case .sessionExpired: return "Sign in again to join a jam."
+            default: break
+            }
         }
         return "Something went wrong with the jam. Try again."
     }

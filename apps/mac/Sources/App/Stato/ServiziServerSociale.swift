@@ -16,8 +16,10 @@ final class ServerSociale: ServizioSociale {
     private var io: PrivateUser?
     /// I miei bonus come li ha detti il server l'ultima volta (nullo per un server di prima).
     private var perks: Perks?
-    /// Vero se ho i bonus dei membri: il server, se no i miei badge.
-    private var sonoMembro: Bool { perks?.member ?? io?.profile.hasMemberPerks ?? false }
+    /// Vero se ho i bonus dei membri per scrivere sul server (temi, immagine dietro la scheda, stanze col titolo): solo se
+    /// lo dice il server. Un server di prima (`perks` nullo) non conosce i bonus: per le scritture vale come non membro,
+    /// anche con i badge giusti, se no rifiuterebbe o butterebbe quello che si sceglie.
+    private var sonoMembro: Bool { perks?.member ?? false }
     /// L'ultimo quadro di amici e richieste: dice a ogni persona che amicizia c'è.
     private var quadro: FriendsOverview?
 
@@ -152,8 +154,9 @@ final class ServerSociale: ServizioSociale {
         async let liste = try? Pagination.collect(maxItems: 30) { try await client.userPlaylists(handle: handle, cursor: $0) }
         var profilo = base(me.user.profile)
         profilo.amicizia = .io
-        // il mio diritto ai bonus lo dice il server (`perks.member`); un server di prima, i miei badge
-        profilo.membro = me.isMember
+        // il mio diritto ai bonus lo dice il server (`perks.member`). Un server di prima non lo manda e non conosce i bonus:
+        // il mio profilo vale come non membro (foglio coi lucchetti, stanze senza titolo), qualunque badge abbia
+        profilo.membro = me.perks?.member ?? false
         perks = me.perks
         profilo.amici = me.counts.friends
         // con «Show profile views» spento il numero sparisce anche dal mio profilo (il server me lo manda comunque)
@@ -220,7 +223,8 @@ final class ServerSociale: ServizioSociale {
         profilo.badgeOttenuti = posseduti
         profilo.accento = Converti.colore(u.accent)
         profilo.sfondo = Converti.media(u.background, client)
-        // un velo mai scelto (il server di prima ne metteva uno pieno) parte da 0,7: l'immagine si vede
+        // un velo mai scelto (card nullo: mai salvato, o il server non lo manda a chi non ha il diritto) parte da
+        // `SfondoIntero.veloDiBase`, 0,9: scuro abbastanza perché il testo si legga anche su un'immagine chiara
         profilo.schedaOpacita = u.card?.opacity ?? SfondoIntero.veloDiBase
         profilo.schedaSfocatura = u.card?.blur ?? 0
         profilo.mix = u.theme?.effectiveMix ?? ProfileTheme.defaultMix
@@ -253,7 +257,7 @@ final class ServerSociale: ServizioSociale {
         }
     }
 
-    func salva(_ modifica: ModificaProfilo) async throws -> Profilo {
+    func salva(_ modifica: ModificaProfilo, passo: (PassoSalvataggio) -> Void) async throws -> Profilo {
         let client = self.client
         if io == nil { io = try await alServer { try await client.me().user } }
         guard let io else { throw Avviso("You were signed out. Sign in again.") }
@@ -277,17 +281,29 @@ final class ServerSociale: ServizioSociale {
         patch.theme = modifica.sfumatura.isEmpty ? .clear
             : .set(ProfileTheme(colors: modifica.sfumatura.prefix(3).map(Converti.hex), angle: min(360, max(0, Int(modifica.verso.rounded()))),
                                 font: modifica.carattereNome == .jakarta ? nil : modifica.carattereNome.rawValue, mix: modifica.mix))
-        // velo e sfocatura dell'immagine dietro la scheda: solo se cambiano
-        let scheda = ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded())))
-        if scheda != io.card { patch.card = .set(scheda) }
+        // Velo, sfocatura e anello si confrontano con quello che il foglio ha visto all'apertura (`base` sullo stesso
+        // profilo): a chi non ha il diritto il server manda `card` nullo e gli anelli dei temi come `solid`, e rimandarli
+        // così a ogni salvataggio cancellerebbe sul server quello che deve tornare com'era quando il diritto torna.
+        let prima = base(io.profile)
+        // velo e sfocatura dell'immagine dietro la scheda: solo se li ha toccati e sono diversi da quelli salvati
+        if modifica.schedaOpacita != prima.schedaOpacita || modifica.schedaSfocatura != prima.schedaSfocatura {
+            let scheda = ProfileCard(opacity: min(1, max(0.2, modifica.schedaOpacita)), blur: min(40, max(0, modifica.schedaSfocatura.rounded())))
+            if scheda != io.card { patch.card = .set(scheda) }
+        }
         patch.nameEffect = Converti.effetto(modifica.effettoNome)
-        // un tema dei membri senza più il diritto torna una linea semplice: il server rifiuterebbe tutto il salvataggio
-        let membro = sonoMembro
-        patch.avatarRing = modifica.anello.map {
-            let stile: RingStyle = if let tema = $0.tema, membro { RingStyle(rawValue: tema.rawValue) }
-                else if !$0.linea { .none } else if $0.doppio { .double } else { .solid }
-            return .set(AvatarRing(color: Converti.hex($0.colore), style: stile, decoration: $0.decorazione.map(AvatarDecoration.init(rawValue:))))
-        } ?? .clear
+        // l'anello: solo se è cambiato. Un tema dei membri senza più il diritto torna una linea semplice: il server
+        // rifiuterebbe tutto il salvataggio
+        if modifica.anello != prima.anello {
+            let membro = sonoMembro
+            patch.avatarRing = modifica.anello.map {
+                let stile: RingStyle = if let tema = $0.tema, membro { RingStyle(rawValue: tema.rawValue) }
+                    else if !$0.linea { .none } else if $0.doppio { .double } else { .solid }
+                return .set(AvatarRing(color: Converti.hex($0.colore), style: stile, decoration: $0.decorazione.map(AvatarDecoration.init(rawValue:))))
+            } ?? .clear
+        }
+        // lo stato con l'emoji non si mostra e non si scrive più, ma il server lo conserva e altri client (Windows) lo
+        // mostrano: chi ne aveva uno non potrebbe più toglierlo. Il primo salvataggio lo toglie.
+        if io.status != nil { patch.status = .clear }
         // il bordo: solo se cambia (toglierlo si può sempre, sceglierlo è dei membri)
         let bordo = modifica.bordo.map { ProfilePlate(style: PlateStyle(rawValue: $0.rawValue)) }
         if bordo != io.plate { patch.plate = bordo.map { .set($0) } ?? .clear }
@@ -305,20 +321,24 @@ final class ServerSociale: ServizioSociale {
         }
         let salvato = try await alServer(handle: modifica.handle) { try await client.updateProfile(patch) }
         self.io = salvato.user
-
-        // le immagini dopo il resto: il server lo accetta tutto o niente, le immagini una alla volta
-        try await immagine(.avatar, nuova: modifica.nuovaFoto, togli: modifica.togliFoto)
-        try await immagine(.banner, nuova: modifica.nuovoBanner, togli: modifica.togliBanner)
-        try await immagine(.background, nuova: modifica.nuovoSfondo, togli: modifica.togliSfondo)
+        // l'account (nome, @nome) segue subito: se un'immagine dopo non passa, il resto è già salvato
         if let account = server.account.account {
             var nuovo = Account(salvato.user)
             if nuovo.email.isEmpty { nuovo.email = account.email }
             server.account.account = nuovo
         }
+        passo(.profilo)
+
+        // le immagini dopo il resto: il server lo accetta tutto o niente, le immagini una alla volta (e ognuna si dice)
+        if try await immagine(.avatar, nuova: modifica.nuovaFoto, togli: modifica.togliFoto) { passo(.foto) }
+        if try await immagine(.banner, nuova: modifica.nuovoBanner, togli: modifica.togliBanner) { passo(.banner) }
+        if try await immagine(.background, nuova: modifica.nuovoSfondo, togli: modifica.togliSfondo) { passo(.sfondo) }
         return try await mio()
     }
 
-    private func immagine(_ posto: ProfileImageSlot, nuova: URL?, togli: Bool) async throws {
+    /// Carica o toglie un'immagine; vero se ha fatto qualcosa. Il file del ritaglio, caricato, non serve più: si cancella
+    /// (solo quello della cartella dei ritagli, mai un file scelto da chi usa l'app).
+    private func immagine(_ posto: ProfileImageSlot, nuova: URL?, togli: Bool) async throws -> Bool {
         let client = self.client
         if let nuova {
             let file = try Converti.immagine(nuova)
@@ -326,9 +346,13 @@ final class ServerSociale: ServizioSociale {
                 throw Avviso(posto == .avatar ? "The photo can be up to 4 MB." : "This image can be up to 8 MB.")
             }
             _ = try await alServer { try await client.uploadProfileImage(posto, data: file.dati, contentType: file.tipo) }
+            CartellaRitagli.cancella(nuova)
+            return true
         } else if togli {
             try await alServer { try await client.deleteProfileImage(posto) }
+            return true
         }
+        return false
     }
 
     // MARK: Stato scritto e nota veloce

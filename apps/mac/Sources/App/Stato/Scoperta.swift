@@ -38,6 +38,34 @@ final class Scoperta {
     /// Le sezioni nell'ordine della pagina.
     var sezioni: [SezioneHome] { parti.values.sorted { $0.posto != $1.posto ? $0.posto < $1.posto : $0.id < $1.id } }
 
+    /// Perché non si è entrati in una stanza di «Rooms for you», per codice: la sua scheda lo mostra sulla copertina.
+    /// Sta qui e non nella scheda: le schede della fila sono per posto, e la fila cambia ordine quando la Home si rilegge
+    /// (all'arrivo del profilo si riordina sui gusti). Nella scheda l'avviso resterebbe al posto, sopra un'altra stanza.
+    private(set) var avvisiStanze: [String: String] = [:]
+    /// Le stanze in cui si sta entrando adesso (la scheda si vela e non si ripreme), per lo stesso motivo.
+    private(set) var stanzeInEntrata: Set<String> = []
+
+    func avvisa(stanza codice: String, _ testo: String?) { avvisiStanze[codice] = testo }
+
+    func entrando(_ codice: String, _ si: Bool) {
+        if si { stanzeInEntrata.insert(codice) } else { stanzeInEntrata.remove(codice) }
+    }
+
+    /// Toglie da «Rooms for you» una stanza che non c'è più (entrando, il server ha risposto 404); senza più stanze la
+    /// fila sparisce. Alla prossima lettura della Home l'elenco torna quello del server.
+    func togliStanza(_ codice: String) {
+        avvisiStanze[codice] = nil
+        guard var sezione = parti["stanze"], case .stanze(let stanze) = sezione.contenuto else { return }
+        let rimaste = stanze.filter { $0.codice != codice }
+        guard rimaste.count != stanze.count else { return }
+        if rimaste.isEmpty {
+            parti["stanze"] = nil
+        } else {
+            sezione.contenuto = .stanze(rimaste)
+            parti["stanze"] = sezione
+        }
+    }
+
     @ObservationIgnored private var ultimoCarico: Date?
     @ObservationIgnored private var versioneCarico = -1
     @ObservationIgnored private var account: String?

@@ -140,9 +140,25 @@ struct TintaProfilo {
     static func parteDelSecondo(_ p: Double, mix: Double) -> Double {
         let m = min(1, max(0, mix))
         let largo = min(0.5, 2 * m, 2 * (1 - m))
-        guard largo > 0.001 else { return p < m ? 0 : 1 }
+        // ai bordi niente passaggio: a 1 (mix 100) solo il primo colore fino all'ultima fermata compresa, a 0 solo il secondo
+        guard largo > 0.001 else { return m >= 0.5 ? 0 : 1 }
         let x = min(1, max(0, (p - (m - largo / 2)) / largo))
         return x * x * (3 - 2 * x)
+    }
+
+    /// Dove mettere le fermate della sfumatura: sedici in fila su tutta la scheda, più nove dentro il passaggio, con
+    /// i suoi due bordi esatti. Con un peso vicino a un bordo il passaggio è stretto (a 5 dura un decimo della scheda)
+    /// e le sole fermate in fila ci cadrebbero dentro una o due: si vedrebbe a gradini. In ordine, senza doppioni.
+    static func postiFermate(mix: Double) -> [Double] {
+        let m = min(1, max(0, mix))
+        let largo = min(0.5, 2 * m, 2 * (1 - m))
+        var posti = (0...15).map { Double($0) / 15 }
+        if largo > 0.001 {
+            let inizio = m - largo / 2
+            posti += (0...8).map { inizio + largo * Double($0) / 8 }
+        }
+        var visti = Set<Int>()
+        return posti.map { min(1, max(0, $0)) }.sorted().filter { visti.insert(Int(($0 * 100_000).rounded())).inserted }
     }
 
     /// `seguiNeutri` falso tiene il tema dell'app anche col bianco e col nero: per le anteprime sul fondo del foglio.
@@ -190,9 +206,8 @@ struct TintaProfilo {
         }
 
         let (da, a) = accoppia(diFondo(primo, primo: true), diFondo(secondo, primo: false))
-        // sedici fermate: il passaggio è morbido anche quando il peso lo stringe verso un bordo
-        fondo = (0...15).map { passo in
-            let p = Double(passo) / 15
+        // sedici fermate in fila più quelle del passaggio: morbido anche quando il peso lo stringe verso un bordo
+        fondo = Self.postiFermate(mix: mix).map { p in
             let punto = da.verso(a, Self.parteDelSecondo(p, mix: mix))
             return Gradient.Stop(color: punto.dentro(luce: punto.l, croma: punto.c).colore, location: p)
         }

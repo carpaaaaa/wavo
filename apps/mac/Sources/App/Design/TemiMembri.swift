@@ -13,7 +13,10 @@ import SwiftUI
 //   maschera ferma ad anello, grande quanto la scheda e non di più;
 // - nessuna sfocatura sopra una cosa che gira: l'alone dell'ombra è un'immagine sfumata fatta una volta per misura;
 // - il retino si disegna una volta per misura in un `Canvas`, e «respira» solo con l'opacità;
-// - tutto fermo con «Reduce motion» del sistema o con «Reduce profile effects» dell'app (`effettiSpenti`).
+// - tutto fermo con «Reduce motion» del sistema o con «Reduce profile effects» dell'app (`effettiSpenti`), e quando la
+//   finestra non è attiva (`scenePhase`);
+// - le immagini si fanno sul thread principale la prima volta che servono (le ruote già all'avvio, fuori da lì), con
+//   chiavi che non cambiano a ogni punto di altezza della scheda e cache col tetto.
 
 /// Uno dei tre temi dei membri. Il valore grezzo è quello del server (`plate.style`, `avatar_ring.style`).
 enum TemaMembro: String, CaseIterable, Hashable {
@@ -47,11 +50,13 @@ private struct Gira: ViewModifier {
 
     @Environment(\.effettiSpenti) private var effettiSpenti
     @Environment(\.accessibilityReduceMotion) private var movimentoRidotto
+    @Environment(\.scenePhase) private var fase
     @State private var girato = false
 
     private static let fisso = Prova.valore("PROVA_GIRO").flatMap(Double.init)
-    /// Fermo col movimento ridotto del sistema anche dove nessuno ha messo `effettiSpenti` (un foglio aperto da solo).
-    private var spenti: Bool { effettiSpenti || movimentoRidotto }
+    /// Fermo col movimento ridotto del sistema anche dove nessuno ha messo `effettiSpenti` (un foglio aperto da solo), e
+    /// quando la finestra non è attiva (coperta, ridotta, l'app dietro): un giro che nessuno guarda costa lo stesso.
+    private var spenti: Bool { effettiSpenti || movimentoRidotto || fase != .active }
 
     func body(content: Content) -> some View {
         content
@@ -83,9 +88,11 @@ private struct Respiro: ViewModifier {
 
     @Environment(\.effettiSpenti) private var effettiSpenti
     @Environment(\.accessibilityReduceMotion) private var movimentoRidotto
+    @Environment(\.scenePhase) private var fase
     @State private var su = false
 
-    private var spenti: Bool { effettiSpenti || movimentoRidotto }
+    /// Fermo anche a finestra non attiva, come il giro.
+    private var spenti: Bool { effettiSpenti || movimentoRidotto || fase != .active }
 
     func body(content: Content) -> some View {
         content
@@ -110,18 +117,18 @@ private struct Respiro: ViewModifier {
 enum TelaTemi {
     typealias Fermata = (posto: Double, colore: UInt32)
 
-    static let oro: [Fermata] = [(0, 0x8A6418), (0.12, 0xE9C66A), (0.18, 0xFFF3C4), (0.24, 0xE9C66A), (0.40, 0xA9801F),
+    nonisolated static let oro: [Fermata] = [(0, 0x8A6418), (0.12, 0xE9C66A), (0.18, 0xFFF3C4), (0.24, 0xE9C66A), (0.40, 0xA9801F),
                                  (0.60, 0xF2CF74), (0.75, 0x8A6418), (0.88, 0xD9B24E), (1, 0x8A6418)]
-    static let ombraAura: [Fermata] = [(0, 0x000000), (0.18, 0x6D28D9), (0.34, 0x0B0414), (0.52, 0xA855F7), (0.68, 0x000000),
+    nonisolated static let ombraAura: [Fermata] = [(0, 0x000000), (0.18, 0x6D28D9), (0.34, 0x0B0414), (0.52, 0xA855F7), (0.68, 0x000000),
                                        (0.84, 0x4C1D95), (1, 0x000000)]
-    static let ombraFilo: [Fermata] = [(0, 0x0B0414), (0.25, 0x8B5CF6), (0.5, 0x0B0414), (0.75, 0x6D28D9), (1, 0x0B0414)]
+    nonisolated static let ombraFilo: [Fermata] = [(0, 0x0B0414), (0.25, 0x8B5CF6), (0.5, 0x0B0414), (0.75, 0x6D28D9), (1, 0x0B0414)]
     static let ombraAnelloAura: [Fermata] = [(0, 0x000000), (0.25, 0x7C3AED), (0.5, 0x0B0414), (0.75, 0xA855F7), (1, 0x000000)]
     static let ombraAnelloFilo: [Fermata] = [(0, 0x0B0414), (0.25, 0xA78BFA), (0.5, 0x0B0414), (0.75, 0x7C3AED), (1, 0x0B0414)]
     /// Il rosso fragola dell'app, quello del retino.
     static let fragola: UInt32 = 0xF71735
 
     /// Il colore di una sfumatura conica al punto `t` (da 0 a 1 lungo il giro).
-    static func colore(_ fermate: [Fermata], _ t: Double) -> (Double, Double, Double) {
+    nonisolated static func colore(_ fermate: [Fermata], _ t: Double) -> (Double, Double, Double) {
         func canali(_ hex: UInt32) -> (Double, Double, Double) {
             (Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255)
         }
@@ -140,7 +147,7 @@ enum TelaTemi {
     }
 
     /// Un'immagine fatta pixel per pixel: `pixel(x, y)` dà colore e opacità (da 0 a 1) al centro di ogni pixel.
-    static func dipingi(larghezza: Int, altezza: Int, _ pixel: (Double, Double) -> (Double, Double, Double, Double)) -> CGImage? {
+    nonisolated static func dipingi(larghezza: Int, altezza: Int, _ pixel: (Double, Double) -> (Double, Double, Double, Double)) -> CGImage? {
         var dati = [UInt8](repeating: 0, count: larghezza * altezza * 4)
         for y in 0..<altezza {
             for x in 0..<larghezza {
@@ -163,7 +170,7 @@ enum TelaTemi {
 
     /// Una ruota: un quadrato con la sfumatura conica che parte dall'alto e gira in senso orario. Liscia, quindi una
     /// misura piccola basta anche ingrandita: si vede solo il suo bordo, dentro la maschera del bordo della scheda.
-    static func ruota(_ fermate: [Fermata], lato: Int = 384) -> CGImage? {
+    nonisolated static func ruota(_ fermate: [Fermata], lato: Int = 384) -> CGImage? {
         let centro = Double(lato) / 2
         return dipingi(larghezza: lato, altezza: lato) { x, y in
             let angolo = atan2(x - centro, centro - y) / (2 * .pi)
@@ -172,9 +179,36 @@ enum TelaTemi {
         }
     }
 
-    static let ruotaOro = ruota(oro)
-    static let ruotaOmbraAura = ruota(ombraAura)
-    static let ruotaOmbraFilo = ruota(ombraFilo)
+    /// Le tre ruote, fatte una volta: da `preparaRuote` all'avvio, o qui la prima volta che servono se non sono pronte.
+    private static var ruote: [String: CGImage] = [:]
+    private static let fermateRuote: [(String, [Fermata])] = [("oro", oro), ("ombraAura", ombraAura), ("ombraFilo", ombraFilo)]
+
+    private static func ruotaFatta(_ nome: String, _ fermate: [Fermata]) -> CGImage? {
+        if let fatta = ruote[nome] { return fatta }
+        let fatta = ruota(fermate)
+        ruote[nome] = fatta
+        return fatta
+    }
+
+    static var ruotaOro: CGImage? { ruotaFatta("oro", oro) }
+    static var ruotaOmbraAura: CGImage? { ruotaFatta("ombraAura", ombraAura) }
+    static var ruotaOmbraFilo: CGImage? { ruotaFatta("ombraFilo", ombraFilo) }
+
+    /// Le ruote non cambiano più dopo fatte: passano dal lavoro di sfondo al thread principale senza rischi.
+    private struct Ruote: @unchecked Sendable { let fatte: [(String, CGImage?)] }
+
+    /// Disegna le tre ruote fuori dal thread principale, all'avvio: la prima scheda con un bordo non le aspetta. Se una
+    /// scheda arriva prima se la fa da sé, e quella di sfondo non la sostituisce.
+    static func preparaRuote() {
+        guard ruote.isEmpty else { return }
+        let elenco = fermateRuote
+        Task.detached(priority: .utility) {
+            let pronte = Ruote(fatte: elenco.map { ($0.0, ruota($0.1)) })
+            await MainActor.run {
+                for (nome, immagine) in pronte.fatte where ruote[nome] == nil { ruote[nome] = immagine }
+            }
+        }
+    }
 
     private static var anelli: [String: CGImage] = [:]
 
@@ -194,6 +228,8 @@ enum TelaTemi {
             let (rr, gg, bb) = colore(fermate, atan2(dx, dy) / (2 * .pi))
             return (rr, gg, bb, a)
         }
+        // un tetto, come per gli aloni: le misure sono poche (la foto della scheda), ma la scala cambia fra gli schermi
+        if anelli.count >= 12 { anelli.removeAll() }
         anelli[nome] = fatto
         return fatto
     }
@@ -205,10 +241,26 @@ enum TelaTemi {
 
     private static var aloni: [String: CGImage] = [:]
 
+    /// Quanto è alto, dall'alto e dal basso, il pezzo dell'alone che cambia con gli angoli (margine, raggio, la scheda
+    /// allargata di 6 punti e la sfumatura dell'ombra, che arriva a circa 30): fra i due, ogni riga dell'immagine è uguale
+    /// alle altre e si può stirare in altezza senza deformare niente (`resizable(capInsets:)`).
+    static func bordoAlone(raggio: CGFloat, margine: CGFloat) -> CGFloat { (margine + raggio + 6 + 30).rounded(.up) }
+
+    /// L'altezza per cui si disegna l'alone: quella della scheda arrotondata in su a passi di 32 punti. Scrivere la bio
+    /// cambia l'altezza della scheda di qualche punto alla volta: così non nasce un'immagine nuova a ogni riga; l'immagine
+    /// poi si adatta all'altezza vera stirando solo il pezzo di mezzo. Una scheda così bassa che il pezzo di mezzo non ci
+    /// starebbe usa l'altezza vera.
+    static func altezzaAlone(_ altezza: CGFloat, raggio: CGFloat, margine: CGFloat) -> Int {
+        let h = Int(altezza.rounded())
+        guard CGFloat(h) + margine * 2 > bordoAlone(raggio: raggio, margine: margine) * 2 + 1 else { return h }
+        return (h + 31) / 32 * 32
+    }
+
     /// L'alone dell'ombra attorno alla scheda: bianco pieno dentro la scheda, poi sfuma fuori. Fa da maschera ferma alla
     /// ruota che gira; disegnato una volta per misura, a un punto per pixel (è tutto morbido, ingrandito non si vede).
+    /// L'altezza è quella di `altezzaAlone`: chi lo disegna lo stira all'altezza vera con `bordoAlone` come margini fissi.
     static func alone(larghezza: CGFloat, altezza: CGFloat, raggio: CGFloat, margine: CGFloat) -> CGImage? {
-        let w = Int(larghezza.rounded()), h = Int(altezza.rounded())
+        let w = Int(larghezza.rounded()), h = altezzaAlone(altezza, raggio: raggio, margine: margine)
         let nome = "\(w)x\(h)-\(raggio)-\(margine)"
         if let fatto = aloni[nome] { return fatto }
         let tela = CGSize(width: CGFloat(w) + margine * 2, height: CGFloat(h) + margine * 2)
@@ -259,8 +311,14 @@ struct BordoScheda: View {
                 case .ombra:
                     let margine: CGFloat = 40
                     if let alone = TelaTemi.alone(larghezza: w, altezza: h, raggio: raggio, margine: margine) {
+                        // disegnato per un'altezza arrotondata: si stira solo fra gli angoli, che restano com'erano
+                        let fisso = TelaTemi.bordoAlone(raggio: raggio, margine: margine)
                         giro(TelaTemi.ruotaOmbraAura, diagonale + margine * 2, periodo: 8)
-                            .mask { Image(decorative: alone, scale: 1).resizable().frame(width: w + margine * 2, height: h + margine * 2) }
+                            .mask {
+                                Image(decorative: alone, scale: 1)
+                                    .resizable(capInsets: EdgeInsets(top: fisso, leading: 0, bottom: fisso, trailing: 0), resizingMode: .stretch)
+                                    .frame(width: w + margine * 2, height: h + margine * 2)
+                            }
                             .opacity(0.95)
                     }
                     giro(TelaTemi.ruotaOmbraFilo, diagonale + 8, periodo: 8, inverso: true)

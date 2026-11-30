@@ -224,6 +224,12 @@ struct AnnuncioStanza: Hashable {
     var vuoto: Bool { titolo.trimmingCharacters(in: .whitespaces).isEmpty && riga.trimmingCharacters(in: .whitespaces).isEmpty && !pubblica }
 }
 
+/// Entrare in una stanza non riesce perché la stanza non c'è più (o c'è un blocco con chi la ospita: per il server è lo
+/// stesso 404). Una scheda di «Rooms for you» che lo riceve si toglie dalla fila.
+struct StanzaChiusa: LocalizedError, Hashable {
+    var errorDescription: String? { "This room isn't open anymore." }
+}
+
 /// Una stanza pubblica nella fila «Rooms for you» della Home: chi la ospita, quanti ci sono e cosa suona.
 struct StanzaPubblica: Identifiable, Hashable {
     var codice: String
@@ -394,6 +400,13 @@ extension ServizioLibreria {
     }
 }
 
+/// Un passo del salvataggio del profilo già arrivato al server: il resto del profilo, o un'immagine (caricata o tolta).
+enum PassoSalvataggio: Hashable { case profilo, foto, banner, sfondo }
+
+@MainActor extension ServizioSociale {
+    func salva(_ modifica: ModificaProfilo) async throws -> Profilo { try await salva(modifica, passo: { _ in }) }
+}
+
 @MainActor protocol ServizioSociale {
     func amiciInAscolto() async throws -> [AmicoInAscolto]
     func amici() async throws -> [Persona]
@@ -407,7 +420,10 @@ extension ServizioLibreria {
     func profilo(handle: String?) async throws -> Profilo
     /// L'anteprima ricca di un link del profilo di quella persona (YouTube, Spotify, SoundCloud), o nulla se non ce n'è.
     func anteprimaLegame(handle: String, url: URL) async -> AnteprimaLegame?
-    func salva(_ modifica: ModificaProfilo) async throws -> Profilo
+    /// Salva il profilo: prima il resto (una richiesta, tutto o niente), poi le immagini una alla volta. Non è un passo
+    /// solo: dopo ogni passo riuscito `passo` lo dice, così se uno dopo fallisce chi chiama sa cosa è già salvato (e non
+    /// lo rimanda).
+    func salva(_ modifica: ModificaProfilo, passo: (PassoSalvataggio) -> Void) async throws -> Profilo
     func riservatezza() async throws -> Riservatezza
     func salva(_ riservatezza: Riservatezza) async throws
     /// Lo stato scritto col suo orario di scadenza; nil lo toglie. Si salva da solo: un salvataggio del resto del profilo

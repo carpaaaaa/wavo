@@ -4,7 +4,8 @@
 // prova), uno con le stanze vuote che si chiudono in fretta e il limitatore delle ricerche stretto.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startWorker, track } from './worker.mjs';
+import { startWorker, track, sleep } from './worker.mjs';
+import { peek, listCacheSeconds } from '../src/jams.js';
 
 let w;
 let wl;
@@ -142,6 +143,20 @@ test('avatar_ring: gold, shadow e dither solo coi bonus; indipendenti dal bordo;
   }
   assert.equal((await patch(anna, { avatar_ring: { color: '#ff8800', style: 'silver' } })).body.error, 'invalid_avatar_ring');
 
+  // Con una decorazione: quella libera passa anche senza bonus, con uno stile di sempre; con uno stile dei membri no, e
+  // il rifiuto non cambia niente; una decorazione non sbloccata si ferma prima, col suo errore.
+  const decorated = await patch(anna, { avatar_ring: { color: '#ff8800', style: 'solid', decoration: 'beads' } });
+  assert.equal(decorated.status, 200, decorated.text);
+  assert.deepEqual(decorated.body.user.avatar_ring, { color: '#FF8800', style: 'solid', decoration: 'beads' });
+  assert.deepEqual((await seenBy(bruno, anna)).avatar_ring, { color: '#FF8800', style: 'solid', decoration: 'beads' });
+  for (const style of ['gold', 'shadow', 'dither']) {
+    refusedAsMembersOnly(await patch(anna, { avatar_ring: { color: '#ff8800', style, decoration: 'beads' } }), `${style} con decorazione`);
+  }
+  assert.deepEqual((await me(anna)).user.avatar_ring, { color: '#FF8800', style: 'solid', decoration: 'beads' }, 'niente è cambiato');
+  const locked = await patch(anna, { avatar_ring: { color: '#ff8800', style: 'gold', decoration: 'orbit' } });
+  assert.equal(locked.status, 403);
+  assert.equal(locked.body.error, 'decoration_locked');
+
   const carla = await w.account('anello.si');
   await giveBadge(w, carla, 'member', { tier: 3 });
   for (const style of ['gold', 'shadow', 'dither']) {
@@ -275,6 +290,12 @@ test('POST /v1/jams: titolo, descrizione e pubblica sono dei membri; vuoti o fal
   const plain = await w.call('POST', '/v1/jams', { title: '  ', description: '', public: false }, anna.token);
   assert.equal(plain.status, 201, plain.text);
   assert.deepEqual([plain.body.title, plain.body.description, plain.body.public], [null, '', false]);
+  // Una descrizione di soli spazi è vuota: passa anche senza diritto, e si salva vuota.
+  const spaces = await w.account('stanza.spazi');
+  const blank = await w.call('POST', '/v1/jams', { description: '    ', title: '\t ' }, spaces.token);
+  assert.equal(blank.status, 201, blank.text);
+  assert.deepEqual([blank.body.title, blank.body.description, blank.body.public], [null, '', false]);
+  assert.equal((await w.db.prepare('SELECT description FROM jams WHERE code = ?1').bind(blank.body.code).first()).description, '');
 
   const bruno = await w.account('stanza.si');
   await giveBadge(w, bruno, 'member', { tier: 1 });
@@ -344,6 +365,14 @@ test('PATCH /v1/jams/:code: solo l’ospite; stesse regole; togliere si può anc
   await expireMember(w, host);
   refusedAsMembersOnly(await w.call('PATCH', `/v1/jams/${code}`, { title: 'Lunedì' }, host.token), 'titolo nuovo');
   refusedAsMembersOnly(await w.call('PATCH', `/v1/jams/${code}`, { public: true }, host.token), 'pubblica di nuovo');
+  // Togliere solo i consigliati, tenendo titolo e riga: si può anche senza diritto (nessun campo dei membri arriva).
+  const unlisted = await w.call('PATCH', `/v1/jams/${code}`, { public: false }, host.token);
+  assert.equal(unlisted.status, 200, unlisted.text);
+  assert.deepEqual([unlisted.body.title, unlisted.body.description, unlisted.body.public], ['Domenica', 'Lentissima', false]);
+  // Una riga di soli spazi la svuota, come null.
+  const spaces = await w.call('PATCH', `/v1/jams/${code}`, { description: '   ' }, host.token);
+  assert.equal(spaces.status, 200, spaces.text);
+  assert.equal(spaces.body.description, '');
   const cleared = await w.call('PATCH', `/v1/jams/${code}`, { public: false, title: null, description: null }, host.token);
   assert.equal(cleared.status, 200, cleared.text);
   assert.deepEqual([cleared.body.title, cleared.body.description, cleared.body.public], [null, '', false]);
@@ -467,6 +496,106 @@ test('GET /v1/jams: al massimo 20 stanze; fra tante, prima quelle con gente dent
   assert.equal(rooms[0].listeners, 1);
   assert.deepEqual(rooms.slice(1).map((r) => r.code), codes.slice(0, 19), 'le altre dalla più vecchia');
   inside.close();
+});
+
+test('GET /v1/jams: senza più i bonus la stanza pubblica dell’ospite esce dall’elenco, e torna col diritto', async () => {
+  await wl.db.prepare('DELETE FROM jams').run();
+  const viewer = await wl.account('guarda.diritto');
+  const anna = await member('diritto.anna');
+  const bruno = await member('diritto.bruno', 'founder');
+  const annaRoom = await openRoom(anna, { title: 'Di Anna', public: true });
+  const brunoRoom = await openRoom(bruno, { title: 'Di Bruno', public: true });
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+
+  // La membership di Anna finisce: la stanza resta aperta (e pubblica nel registro), ma non è più fra i consigliati.
+  await expireMember(wl, anna);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom]);
+  assert.equal((await wl.db.prepare('SELECT public FROM jams WHERE code = ?1').bind(annaRoom).first()).public, 1);
+  assert.equal((await wl.call('GET', `/v1/jams/${annaRoom}`, null, viewer.token)).status, 200, 'col codice si entra ancora');
+  await renewMember(wl, anna);
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+
+  // Una riga pubblica col titolo di chi i bonus non li ha mai avuti (supporter, founder_friend): non entra.
+  for (const id of ['supporter', 'founder_friend']) {
+    const other = await wl.account(`diritto.${id.replace('_', '.')}`);
+    await giveBadge(wl, other, id);
+    const res = await wl.call('POST', '/v1/jams', {}, other.token);
+    await wl.db.prepare(`UPDATE jams SET title = 'Senza diritto', public = 1 WHERE code = ?1`).bind(res.body.code).run();
+  }
+  assert.deepEqual((await listOf(viewer)).map((r) => r.code), [annaRoom, brunoRoom]);
+});
+
+test('GET /v1/jams: la lista uguale per tutti sta in cache; propria stanza e blocchi si tolgono lo stesso; scade da sola', async () => {
+  const cached = await startWorker({ bindings: { JAMS_CACHE_SECONDS: '3' } });
+  try {
+    const host = async (handle) => {
+      const who = await cached.account(handle);
+      await giveBadge(cached, who, 'member');
+      return who;
+    };
+    const anna = await host('cache.anna');
+    const bruno = await host('cache.bruno');
+    const viewer = await cached.account('cache.guarda');
+    const other = await cached.account('cache.altro');
+    const list = async (who) => {
+      const res = await cached.call('GET', '/v1/jams', null, who.token);
+      assert.equal(res.status, 200, res.text);
+      return res.body.rooms;
+    };
+    const annaRoom = (await cached.call('POST', '/v1/jams', { title: 'Di Anna', public: true }, anna.token)).body.code;
+    const brunoRoom = (await cached.call('POST', '/v1/jams', { title: 'Di Bruno', public: true }, bruno.token)).body.code;
+    await cached.db.prepare('UPDATE jams SET created_at = 1 WHERE code = ?1').bind(annaRoom).run();
+    await cached.db.prepare('UPDATE jams SET created_at = 2 WHERE code = ?1').bind(brunoRoom).run();
+
+    const first = await list(viewer);
+    assert.deepEqual(first.map((r) => [r.code, r.title]), [[annaRoom, 'Di Anna'], [brunoRoom, 'Di Bruno']]);
+    // Il titolo cambia nel registro: chi rilegge subito vede ancora la lista di prima, presa dalla cache.
+    await cached.db.prepare(`UPDATE jams SET title = 'Nuovo titolo' WHERE code = ?1`).bind(annaRoom).run();
+    assert.equal((await list(other)).find((r) => r.code === annaRoom).title, 'Di Anna', 'dalla cache');
+
+    // Dalla stessa lista ognuno vede la sua parte: Anna non vede la sua stanza, chi blocca Bruno non vede quella di
+    // Bruno, e chi è bloccato da Anna non vede quella di Anna.
+    assert.deepEqual((await list(anna)).map((r) => r.code), [brunoRoom]);
+    assert.equal((await cached.call('POST', '/v1/blocks', { user_id: bruno.id }, viewer.token)).status, 204);
+    assert.deepEqual((await list(viewer)).map((r) => r.code), [annaRoom]);
+    assert.equal((await cached.call('POST', '/v1/blocks', { user_id: other.id }, anna.token)).status, 204);
+    assert.deepEqual((await list(other)).map((r) => r.code), [brunoRoom]);
+
+    // Passati i secondi della cache la lista si rifà dal registro.
+    await sleep(3200);
+    assert.equal((await list(bruno)).find((r) => r.code === annaRoom).title, 'Nuovo titolo', 'cache scaduta');
+  } finally {
+    await cached.dispose();
+  }
+});
+
+test('peek: la richiesta alla stanza parte col segnale che la annulla dopo il tempo dato; senza risposta, null', async () => {
+  let signal = null;
+  const env = {
+    JAM: {
+      idFromName: (code) => code,
+      get: () => ({
+        // una stanza che non risponde mai: la richiesta finisce solo se il segnale la annulla
+        fetch: (_url, init) => {
+          signal = init?.signal ?? null;
+          return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+        },
+      }),
+    },
+  };
+  const started = Date.now();
+  assert.equal(await peek(env, 'ABCDEF', 50), null);
+  assert.ok(signal, 'il segnale arriva alla richiesta');
+  assert.equal(signal.aborted, true, 'e la richiesta è annullata');
+  assert.ok(Date.now() - started < 1000, 'dopo il tempo dato, non dopo');
+  // una stanza che risponde: le sue informazioni
+  const ok = { JAM: { idFromName: (code) => code, get: () => ({ fetch: async () => new Response(JSON.stringify({ people: [] })) }) } };
+  assert.deepEqual(await peek(ok, 'ABCDEF', 50), { people: [] });
+  // i secondi della cache: di base 30, 0 la spegne, un valore strano vale 30
+  assert.equal(listCacheSeconds({}), 30);
+  assert.equal(listCacheSeconds({ JAMS_CACHE_SECONDS: '0' }), 0);
+  assert.equal(listCacheSeconds({ JAMS_CACHE_SECONDS: '12' }), 12);
+  assert.equal(listCacheSeconds({ JAMS_CACHE_SECONDS: 'molti' }), 30);
 });
 
 test('GET /v1/jams: una stanza pubblica vuota si chiude da sola ed esce dall’elenco; la lista ha il tetto delle ricerche', async () => {

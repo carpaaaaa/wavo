@@ -215,13 +215,19 @@ struct TesseraAlbum: View {
 
 /// Una stanza pubblica in «Rooms for you», come sulla tavola: la copertina di quello che suona (o la tinta di chi la
 /// ospita, se non suona niente), in alto la foto di chi la ospita e quante persone ascoltano, sotto il titolo e @ospite
-/// con la riga. Un clic entra nella stanza, come un invito; si può sempre uscire.
+/// con la riga. Un clic entra nella stanza, come un invito; si può sempre uscire. Il pannello della jam si apre solo se
+/// si è entrati davvero; se no il perché compare sulla copertina stessa, e una stanza che non c'è più (404) dopo
+/// averlo detto esce dalla fila.
 struct SchedaStanza: View {
     let stanza: StanzaPubblica
 
     @Environment(AppModel.self) private var app
     @State private var sopra = false
-    @State private var attesa = false
+
+    /// Avviso e attesa stanno in `Scoperta`, per codice: questa scheda è per posto nella fila, la stanza no.
+    private var attesa: Bool { app.scoperta.stanzeInEntrata.contains(stanza.codice) }
+    /// Perché non si è entrati, sulla copertina per qualche secondo.
+    private var avviso: String? { app.scoperta.avvisiStanze[stanza.codice] }
 
     var body: some View {
         Button(action: entra) {
@@ -234,6 +240,9 @@ struct SchedaStanza: View {
                         RoundedRectangle(cornerRadius: Tema.raggioCopertina, style: .continuous)
                             .fill(Color.black.opacity(sopra ? 0.08 : 0))
                     }
+                    .overlay(alignment: .bottomLeading) {
+                        if let avviso { avvisoSopra(avviso).padding(8).transition(.opacity) }
+                    }
                     .opacity(attesa ? 0.7 : 1)
                 DueRighe(sopra: stanza.titolo, sotto: "@" + stanza.ospite.handle + (stanza.riga.isEmpty ? "" : " · " + stanza.riga))
             }
@@ -245,6 +254,26 @@ struct SchedaStanza: View {
         .disabled(attesa)
         .help(stanza.brano.map { "Playing \($0)" + (stanza.artista.map { " by \($0)" } ?? "") } ?? stanza.titolo)
         .accessibilityLabel("\(stanza.titolo), hosted by @\(stanza.ospite.handle), \(stanza.ascoltano) listening. Join")
+        .accessibilityValue(avviso ?? "")
+        // solo nelle prove: `PROVA_ENTRA_STANZA=<codice>` fa come un clic su quella scheda appena c'è
+        .task {
+            guard Prova.valore("PROVA_ENTRA_STANZA") == stanza.codice else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            entra()
+        }
+    }
+
+    /// L'avviso sulla copertina: la stessa pillola scura di «N listening», in due righe al massimo. Raggio 4: sta a 8
+    /// punti dal bordo di una copertina di raggio 12.
+    private func avvisoSopra(_ testo: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Icona("exclamationmark.circle", misura: 11.5)
+            Text(testo).carattere(12, .semi).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 9).padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(hex: 0x0A0A0C, alfa: 0.78), in: .rect(cornerRadius: Tema.raggioCopertina - 8, style: .continuous))
     }
 
     @ViewBuilder private var copertina: some View {
@@ -270,12 +299,32 @@ struct SchedaStanza: View {
     }
 
     private func entra() {
-        guard !attesa else { return }
-        attesa = true
+        let codice = stanza.codice
+        let scoperta = app.scoperta
+        guard !scoperta.stanzeInEntrata.contains(codice) else { return }
+        scoperta.entrando(codice, true)
+        withAnimation(Tema.breve) { scoperta.avvisa(stanza: codice, nil) }
         Task {
-            try? await app.servizi.jam.entra(codice: stanza.codice)
-            attesa = false
-            withAnimation(Tema.molla) { app.pannello = .jam }
+            do {
+                try await app.servizi.jam.entra(codice: codice)
+                scoperta.entrando(codice, false)
+                withAnimation(Tema.molla) { app.pannello = .jam }
+            } catch {
+                scoperta.entrando(codice, false)
+                let chiusa = error is StanzaChiusa
+                let testo = error.localizedDescription
+                withAnimation(Tema.breve) { scoperta.avvisa(stanza: codice, testo) }
+                // solo nelle prove: `PROVA_AVVISO_FERMO=1` lo lascia lì (lo scatto non deve indovinare il momento)
+                if Prova.valore("PROVA_AVVISO_FERMO") != nil { return }
+                // il tempo di leggerlo; poi l'avviso va via (se nel frattempo non ne è arrivato un altro) e una stanza
+                // chiusa esce dalla fila
+                try? await Task.sleep(for: .seconds(chiusa ? 2.8 : 4))
+                if chiusa {
+                    withAnimation(Tema.molla) { scoperta.togliStanza(codice) }
+                } else if scoperta.avvisiStanze[codice] == testo {
+                    withAnimation(Tema.breve) { scoperta.avvisa(stanza: codice, nil) }
+                }
+            }
         }
     }
 }

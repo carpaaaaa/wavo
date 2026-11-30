@@ -853,14 +853,20 @@ struct FoglioModificaProfilo: View {
         modifica.discord = discord
         let scelte = riservatezza
         let vivoPrima = originale.vivo, vivoDopo = bozza.vivo
+        // quello che parte adesso: i passi riusciti lo fanno diventare l'originale, uno alla volta
+        let inviata = bozza
         attesa = true
         avviso = nil
         Task {
+            var fatti: Set<PassoSalvataggio> = []
             do {
                 // prima la riservatezza: il profilo che torna dal salvataggio la segue già (le visite nascoste, per esempio)
                 try await app.servizi.sociale.salva(scelte)
                 await app.gusti.impostato(scelte.condividiGusti, app)
-                var salvato = try await app.servizi.sociale.salva(modifica)
+                var salvato = try await app.servizi.sociale.salva(modifica) { passo in
+                    fatti.insert(passo)
+                    avanza(passo, inviata: inviata)
+                }
                 // la nota veloce solo se è cambiata: così le sue 24 ore non ripartono a ogni salvataggio
                 if try await ModificaVivo.salva(da: vivoPrima, a: vivoDopo, servizio: app.servizi.sociale),
                    let nuovo = try? await app.servizi.sociale.profilo(handle: nil) { salvato = nuovo }
@@ -868,8 +874,52 @@ struct FoglioModificaProfilo: View {
                 app.foglio = nil
             } catch {
                 avviso = error.localizedDescription
+                // salvato a metà (il resto sì, un'immagine no): la pagina del profilo prende quello che è sul server, e le
+                // immagini già caricate puntano alle sue (il file del ritaglio, caricato, non c'è più)
+                if !fatti.isEmpty, let nuovo = try? await app.servizi.sociale.profilo(handle: nil) {
+                    app.profilo = nuovo
+                    allinea(fatti, a: nuovo, inviata: inviata)
+                }
             }
             attesa = false
+        }
+    }
+
+    /// Un passo del salvataggio è arrivato al server: quella parte dell'originale diventa quella inviata, così un nuovo
+    /// «Save» dopo un errore non la rimanda (un'immagine già caricata non si ricarica).
+    private func avanza(_ passo: PassoSalvataggio, inviata: Profilo) {
+        guard var nuovo = originale else { return }
+        switch passo {
+        case .profilo:
+            // tutto quello che va col resto del profilo (nome, @nome, tinte, anello, legami, ...) è salvato; le immagini
+            // sono passi a parte, la nota si salva dopo
+            let (foto, banner, sfondo, vivo) = (nuovo.foto, nuovo.banner, nuovo.sfondo, nuovo.vivo)
+            nuovo = inviata
+            nuovo.foto = foto
+            nuovo.banner = banner
+            nuovo.sfondo = sfondo
+            nuovo.vivo = vivo
+        case .foto: nuovo.foto = inviata.foto
+        case .banner: nuovo.banner = inviata.banner
+        case .sfondo: nuovo.sfondo = inviata.sfondo
+        }
+        originale = nuovo
+    }
+
+    /// Dopo un salvataggio a metà, riletto il profilo: le immagini caricate (o tolte) prendono l'indirizzo del server,
+    /// nella bozza solo se nel frattempo non è stata cambiata di nuovo.
+    private func allinea(_ fatti: Set<PassoSalvataggio>, a server: Profilo, inviata: Profilo) {
+        if fatti.contains(.foto) {
+            originale?.foto = server.foto
+            if bozza.foto == inviata.foto { bozza.foto = server.foto }
+        }
+        if fatti.contains(.banner) {
+            originale?.banner = server.banner
+            if bozza.banner == inviata.banner { bozza.banner = server.banner }
+        }
+        if fatti.contains(.sfondo) {
+            originale?.sfondo = server.sfondo
+            if bozza.sfondo == inviata.sfondo { bozza.sfondo = server.sfondo }
         }
     }
 }
@@ -1154,8 +1204,7 @@ private struct CursorePeso: View {
             let m = Double(mix) / 100
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(LinearGradient(stops: (0...10).map { passo in
-                        let p = Double(passo) / 10
+                    .fill(LinearGradient(stops: TintaProfilo.postiFermate(mix: m).map { p in
                         // come sulla scheda: il primo colore a sinistra, il secondo a destra, il passaggio dove sta il pallino
                         let t = TintaProfilo.parteDelSecondo(p, mix: m)
                         return Gradient.Stop(color: colori.count > 1 ? colori[0].mix(with: colori[1], by: t) : .clear, location: p)

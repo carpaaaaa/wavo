@@ -287,6 +287,8 @@ final class MondoProva {
         profilo.schedaOpacita = Double(Prova.valore("PROVA_VELO") ?? "") ?? SfondoIntero.veloDiBase
         profilo.schedaSfocatura = Double(Prova.valore("PROVA_SFOCATURA") ?? "") ?? 0
         profilo.mix = Int(Prova.valore("PROVA_MIX") ?? "") ?? 50
+        // `PROVA_BIO=<testo>`: un'altra bio, per vedere la scheda (e il suo bordo) a un'altra altezza
+        if let bio = Prova.valore("PROVA_BIO") { profilo.bio = bio }
         profilo.accento = 0x6E7FD8
         profilo.effettoNome = .nessuno
         // la decorazione si cambia con `PROVA_DECORAZIONE=<id>` (`none` la toglie)
@@ -528,7 +530,7 @@ final class MondoProva {
         return nil
     }
 
-    func salva(_ modifica: ModificaProfilo) async throws -> Profilo {
+    func salva(_ modifica: ModificaProfilo, passo: (PassoSalvataggio) -> Void) async throws -> Profilo {
         var profilo = await mondo.mioProfilo()
         let nome = modifica.nome.trimmingCharacters(in: .whitespaces)
         guard (1...32).contains(nome.count) else { throw Avviso("The name must be 1 to 32 characters.") }
@@ -576,6 +578,11 @@ final class MondoProva {
             conto.nome = profilo.nome
             mondo.conto?.account = conto
         }
+        // in memoria tutto arriva insieme: i passi si dicono uno dopo l'altro, come col server
+        passo(.profilo)
+        if modifica.nuovaFoto != nil || modifica.togliFoto { passo(.foto) }
+        if modifica.nuovoBanner != nil || modifica.togliBanner { passo(.banner) }
+        if modifica.nuovoSfondo != nil || modifica.togliSfondo { passo(.sfondo) }
         return profilo
     }
 
@@ -733,15 +740,21 @@ final class MondoProva {
     }
 
     func imposta(annuncio: AnnuncioStanza) async throws {
-        guard stato?.sonoIlPadrone == true else { throw Avviso("Only the host can change the room.") }
-        if !annuncio.vuoto, !(await mondo.mioProfilo().membro) { throw Avviso(TestiMembri.soloMembri) }
-        stato?.annuncio = Self.pulito(annuncio)
+        guard let adesso = stato?.annuncio, stato?.sonoIlPadrone == true else { throw Avviso("Only the host can change the room.") }
+        // come il server (e come JamVera, che manda solo quello che cambia): un titolo o una riga nuovi, o la stanza che
+        // diventa pubblica, sono dei membri; togliere, o lasciare com'è, no
+        let voluto = Self.pulito(annuncio)
+        let aggiunge = (!voluto.titolo.isEmpty && voluto.titolo != adesso.titolo) || (!voluto.riga.isEmpty && voluto.riga != adesso.riga)
+            || (voluto.pubblica && !adesso.pubblica)
+        if aggiunge, !(await mondo.mioProfilo().membro) { throw Avviso(TestiMembri.soloMembri) }
+        stato?.annuncio = voluto
     }
 
-    /// Senza titolo una stanza non è pubblica, come sul server.
+    /// Senza titolo una stanza non è pubblica, come sul server; titolo e riga tagliati come li conta lui.
     private static func pulito(_ a: AnnuncioStanza) -> AnnuncioStanza {
-        let titolo = String(a.titolo.trimmingCharacters(in: .whitespaces).prefix(AnnuncioStanza.massimoTitolo))
-        return AnnuncioStanza(titolo: titolo, riga: String(a.riga.prefix(AnnuncioStanza.massimoRiga)), pubblica: a.pubblica && !titolo.isEmpty)
+        let titolo = AnnuncioStanza.taglia(a.titolo.trimmingCharacters(in: .whitespaces), AnnuncioStanza.massimoTitolo)
+        let riga = AnnuncioStanza.taglia(a.riga.trimmingCharacters(in: .whitespaces), AnnuncioStanza.massimoRiga)
+        return AnnuncioStanza(titolo: titolo, riga: riga, pubblica: a.pubblica && !titolo.isEmpty)
     }
 
     /// Tre stanze pubbliche inventate, con le copertine del mondo di prova (la terza senza: si vede il riempimento).
@@ -771,6 +784,10 @@ final class MondoProva {
         guard codice.allSatisfy({ Self.alfabeto.contains($0) }), Set(codice).count > 1 else {
             throw Avviso("Can't find a jam with this code.")
         }
+        // solo nelle prove: `PROVA_STANZA_CHIUSA=<codice>` risponde come il server per una stanza che non c'è più (404),
+        // `PROVA_STANZA_RETE=<codice>` come quando il server non si raggiunge
+        if Prova.valore("PROVA_STANZA_CHIUSA") == codice { throw StanzaChiusa() }
+        if Prova.valore("PROVA_STANZA_RETE") == codice { throw Avviso("Can't reach the server.") }
         await riempi(mia: false, codice: codice)
     }
 

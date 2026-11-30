@@ -132,6 +132,50 @@ import PlayerModels
         #expect(try body(last()) == .object(["title": .null, "description": .string(""), "public": .bool(false)]))
     }
 
+    @Test func cambiareSoloQuelloCheSiTogli() async throws {
+        try http.on("PATCH", "/v1/jams/K7RM2X", fixture: "jam_get_listing")
+        let client = makeClient(http, token: testToken)
+        // solo fuori dai consigliati: titolo e riga non partono (chi non è membro non può rimandarli)
+        _ = try await client.updateJam(code: "k7rm2x", isPublic: false)
+        #expect(try body(last()) == .object(["public": .bool(false)]))
+        // togliere il titolo, e un titolo di soli spazi vale lo stesso
+        _ = try await client.updateJam(code: "K7RM2X", title: .clear)
+        #expect(try body(last()) == .object(["title": .null]))
+        _ = try await client.updateJam(code: "K7RM2X", title: .set("   "), description: "", isPublic: false)
+        #expect(try body(last()) == .object(["title": .null, "description": .string(""), "public": .bool(false)]))
+        _ = try await client.updateJam(code: "K7RM2X", title: .set(" Notte "))
+        #expect(try body(last()) == .object(["title": .string("Notte")]))
+        // niente: un PATCH vuoto
+        _ = try await client.updateJam(code: "K7RM2X")
+        #expect(try body(last()) == .object([:]))
+    }
+
+    @Test func taglioComeLoContaIlServer() {
+        // lettere semplici: uno scalare ciascuna
+        #expect(JamListing.clipped(String(repeating: "a", count: 45), to: 40) == String(repeating: "a", count: 40))
+        #expect(JamListing.clipped("corto", to: 40) == "corto")
+        // la famiglia con lo ZWJ è un carattere solo ma 7 scalari: 38 lettere più lei sono 45 scalari, non 39 caratteri;
+        // non entra intera, e a metà non si taglia
+        let famiglia = "👨‍👩‍👧‍👦"
+        #expect(famiglia.count == 1 && famiglia.unicodeScalars.count == 7)
+        let lungo = String(repeating: "a", count: 38) + famiglia
+        #expect(lungo.count == 39, "in caratteri starebbe nei 40")
+        #expect(JamListing.clipped(lungo, to: 40) == String(repeating: "a", count: 38))
+        #expect(JamListing.clipped(String(repeating: "a", count: 33) + famiglia, to: 40) == String(repeating: "a", count: 33) + famiglia)
+        // la bandiera: due scalari
+        let bandiera = "🇮🇹"
+        #expect(JamListing.clipped(String(repeating: "b", count: 39) + bandiera, to: 40) == String(repeating: "b", count: 39))
+        #expect(JamListing.clipped(String(repeating: "b", count: 38) + bandiera + "c", to: 40) == String(repeating: "b", count: 38) + bandiera)
+        // una lettera con l'accento scritto a parte (e + accento combinante) sono due scalari
+        let accento = "e\u{301}"
+        #expect(JamListing.clipped(String(repeating: accento, count: 21), to: 40).unicodeScalars.count == 40)
+        #expect(JamListing.clipped(String(repeating: accento, count: 21), to: 40).count == 20)
+        // il risultato non supera mai il massimo
+        for testo in [lungo, String(repeating: bandiera, count: 30), String(repeating: famiglia, count: 9)] {
+            #expect(JamListing.clipped(testo, to: 80).unicodeScalars.count <= 80)
+        }
+    }
+
     @Test func titoloLettoDalCodice() throws {
         let info = try decodeFixture("jam_get_listing", as: JamInfo.self)
         #expect(info.listing == JamListing(title: "Late night synths", description: "Slow and shiny", isPublic: true))

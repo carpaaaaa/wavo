@@ -54,6 +54,23 @@ public struct JamListing: Codable, Hashable, Sendable {
 
     /// Vero se non c'è niente da dire: niente titolo, niente riga, non pubblica.
     public var isEmpty: Bool { title == nil && description.isEmpty && !isPublic }
+
+    /// `text` tagliato perché il server lo accetti: `charLength` del server (src/http.js) conta i code point, cioè gli
+    /// scalari Unicode, non i caratteri che si vedono (un'emoji con la pelle o una bandiera ne valgono più di uno).
+    /// Il taglio cade fra un carattere e l'altro, così niente resta a metà: al massimo `max` scalari, anche meno.
+    /// Il server conta dopo aver tolto gli spazi ai bordi: chi chiama li toglie prima.
+    public static func clipped(_ text: String, to max: Int) -> String {
+        var scalari = 0
+        var fine = text.startIndex
+        while fine < text.endIndex {
+            let dopo = text.index(after: fine)
+            let quanti = text[fine..<dopo].unicodeScalars.count
+            if scalari + quanti > max { break }
+            scalari += quanti
+            fine = dopo
+        }
+        return String(text[..<fine])
+    }
 }
 
 /// `POST /v1/jams`: la stanza appena aperta.

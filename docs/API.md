@@ -726,7 +726,10 @@ These three are member perks (see Member perks).
   Order: `listeners` descending, then `created_at` ascending (older first). When there are more than 20 such
   rooms, the 20 asked are those with the most people inside, then the oldest.
   A closed room is gone from the list (an empty room closes after 5 minutes), and a room that does not answer in
-  time is left out. The route counts against the search limiter (30 a minute per account).
+  time (2 seconds) is left out. A room whose host no longer has the member perks (membership ended) leaves the
+  list while it stays open, and comes back if the perks come back. The list is the same for everyone and is
+  cached for up to 30 seconds: titles, listeners and songs can be that old; the caller's own room and blocks are
+  always applied fresh. The route counts against the search limiter (30 a minute per account).
 
 `public room` (in `GET /v1/jams`)
 

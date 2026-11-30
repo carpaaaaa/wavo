@@ -66,6 +66,20 @@ extension APIClient {
         return try await json("PATCH", ["jams", Self.jamCode(code)], body: body)
     }
 
+    /// `PATCH /v1/jams/:code` con solo i campi dati: quelli lasciati a `.unchanged`/`nil` non partono e il server non li
+    /// tocca. Serve a chi non è (più) membro per togliere senza rimandare il resto: `isPublic: false` da solo toglie la
+    /// stanza dai consigliati tenendo titolo e riga (il server rifiuterebbe un titolo rimandato, `members_only`);
+    /// `title: .clear` toglie il titolo. Un titolo `.set` vuoto (dopo gli spazi) vale `.clear`.
+    public func updateJam(code: String, title: Field<String> = .unchanged, description: String? = nil, isPublic: Bool? = nil) async throws -> JamInfo {
+        var titolo = title
+        if case .set(let testo) = title {
+            let pulito = testo.trimmingCharacters(in: .whitespacesAndNewlines)
+            titolo = pulito.isEmpty ? .clear : .set(pulito)
+        }
+        let body = JamPatchBody(title: titolo, description: description, isPublic: isPublic)
+        return try await json("PATCH", ["jams", Self.jamCode(code)], body: body)
+    }
+
     /// `GET /v1/jams`: le stanze pubbliche aperte da altri (al massimo 20), le più piene prima.
     public func publicRooms() async throws -> [PublicRoom] {
         try await json("GET", ["jams"], as: PublicRoomList.self).rooms

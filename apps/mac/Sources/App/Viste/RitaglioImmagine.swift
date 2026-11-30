@@ -69,7 +69,7 @@ struct ImmagineDaRitagliare: Identifiable {
         guard let sorgente = CGImageSourceCreateWithURL(file as CFURL, nil), CGImageSourceGetCount(sorgente) > 0 else { return nil }
         self.file = file
         self.forma = forma
-        animata = CGImageSourceGetCount(sorgente) > 1
+        animata = Self.animata(sorgente)
         if animata {
             figura = nil
         } else {
@@ -78,6 +78,47 @@ struct ImmagineDaRitagliare: Identifiable {
             guard let letta = CGImageSourceCreateThumbnailAtIndex(sorgente, 0, opzioni) else { return nil }
             figura = letta
         }
+    }
+
+    /// Vero solo per un'animazione: una GIF, un PNG (APNG) o un WebP con più fotogrammi e il ritardo fra un fotogramma e
+    /// l'altro nei suoi metadati. Un HEIC con più immagini, un JPEG MPO (le foto «3D» o in profondità) o un TIFF a più
+    /// pagine hanno più immagini ma non sono animazioni: si ritagliano dalla prima come le altre.
+    static func animata(_ sorgente: CGImageSource) -> Bool {
+        guard CGImageSourceGetCount(sorgente) > 1, let tipo = CGImageSourceGetType(sorgente) as String? else { return false }
+        let voci: [String: (CFString, [CFString])] = [
+            UTType.gif.identifier: (kCGImagePropertyGIFDictionary, [kCGImagePropertyGIFDelayTime, kCGImagePropertyGIFUnclampedDelayTime]),
+            UTType.png.identifier: (kCGImagePropertyPNGDictionary, [kCGImagePropertyAPNGDelayTime, kCGImagePropertyAPNGUnclampedDelayTime]),
+            UTType.webP.identifier: (kCGImagePropertyWebPDictionary, [kCGImagePropertyWebPDelayTime, kCGImagePropertyWebPUnclampedDelayTime]),
+        ]
+        guard let (dizionario, ritardi) = voci[tipo] else { return false }
+        // il ritardo sta nei fotogrammi: basta il primo, o il secondo se il primo non lo dice
+        return [0, 1].contains { indice in
+            guard let proprieta = CGImageSourceCopyPropertiesAtIndex(sorgente, indice, nil) as? [CFString: Any],
+                  let dentro = proprieta[dizionario] as? [CFString: Any] else { return false }
+            return ritardi.contains { dentro[$0] != nil }
+        }
+    }
+}
+
+/// La cartella dei file ritagliati, nella cartella temporanea: un file per ogni «Done», che serve finché non è caricato.
+enum CartellaRitagli {
+    static var url: URL { FileManager.default.temporaryDirectory.appendingPathComponent("ritagli", isDirectory: true) }
+
+    /// Cancella il file se sta proprio nella cartella dei ritagli: un file scelto da chi usa l'app (un'animazione, o uno
+    /// che non si legge come immagine, passano così come sono) non si tocca mai. I percorsi si confrontano risolti
+    /// (`/var` e `/private/var` sono la stessa cartella).
+    static func cancella(_ file: URL) {
+        guard file.isFileURL else { return }
+        let padre = file.resolvingSymlinksInPath().deletingLastPathComponent().standardizedFileURL.path
+        let ritagli = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard padre == ritagli else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    /// Svuota la cartella: all'avvio dell'app vera (mai nelle catture e nelle prove, che userebbero la stessa cartella
+    /// temporanea mentre l'app è aperta e le porterebbero via un ritaglio non ancora caricato).
+    static func svuota() {
+        try? FileManager.default.removeItem(at: url)
     }
 }
 
@@ -155,6 +196,8 @@ struct RitaglioImmagine: View {
     @State private var spostamentoAllInizio: CGSize?
     @State private var angoloAllInizio: Double?
     @State private var rotella: Any?
+    /// Una vista AppKit grande quanto il riquadro: dice se un giro della rotella cade lì (vedi `ascoltaRotella`).
+    @State private var zona = ZonaRotellaVista()
     @State private var avviso: String?
 
     init(immagine: ImmagineDaRitagliare, annulla: @escaping () -> Void, fatto: @escaping (URL) -> Void) {
@@ -239,6 +282,7 @@ struct RitaglioImmagine: View {
                     .allowsHitTesting(false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ZonaRotella(vista: zona))
             .contentShape(.rect)
             .gesture(trascina.simultaneously(with: pizzica).simultaneously(with: gira))
             .accessibilityElement(children: .ignore)
@@ -317,10 +361,14 @@ struct RitaglioImmagine: View {
             }
     }
 
-    /// La rotella (o due dita su e giù sul trackpad) ingrandisce, solo mentre il riquadro è aperto.
+    /// La rotella (o due dita su e giù sul trackpad) ingrandisce, solo mentre il riquadro è aperto e solo sopra
+    /// l'immagine, nella finestra del foglio: altrove (il resto del foglio, la finestra dietro) l'evento torna com'era e
+    /// scorre quello che deve scorrere.
     private func ascoltaRotella() {
         guard immagine.figura != nil, rotella == nil else { return }
+        let zona = self.zona
         rotella = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { evento in
+            guard zona.contiene(evento) else { return evento }
             let passo = evento.hasPreciseScrollingDeltas ? evento.scrollingDeltaY / 200 : evento.scrollingDeltaY / 20
             cambia { $0.zoom *= 1 + passo }
             return nil
@@ -365,7 +413,7 @@ struct RitaglioImmagine: View {
         contesto.scaleBy(x: 1, y: -1)
         contesto.draw(figura, in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
         guard let finale = contesto.makeImage() else { throw Avviso("crop") }
-        let cartella = FileManager.default.temporaryDirectory.appendingPathComponent("ritagli", isDirectory: true)
+        let cartella = CartellaRitagli.url
         try FileManager.default.createDirectory(at: cartella, withIntermediateDirectories: true)
         let file = cartella.appendingPathComponent(UUID().uuidString + (trasparente ? ".png" : ".jpg"))
         guard let destinazione = CGImageDestinationCreateWithURL(file as CFURL, (trasparente ? UTType.png : UTType.jpeg).identifier as CFString, 1, nil)
@@ -377,6 +425,23 @@ struct RitaglioImmagine: View {
         guard CGImageDestinationFinalize(destinazione) else { throw Avviso("crop") }
         return file
     }
+}
+
+/// Una vista AppKit vuota, dietro il riquadro dell'immagine e grande quanto lui: sa in che finestra sta e dove, quindi
+/// dice se un evento della rotella cade lì dentro. Non prende mai clic né trascinamenti (li hanno i gesti sopra).
+final class ZonaRotellaVista: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func contiene(_ evento: NSEvent) -> Bool {
+        guard let finestra = window, evento.window === finestra else { return false }
+        return bounds.contains(convert(evento.locationInWindow, from: nil))
+    }
+}
+
+private struct ZonaRotella: NSViewRepresentable {
+    let vista: ZonaRotellaVista
+    func makeNSView(context: Context) -> ZonaRotellaVista { vista }
+    func updateNSView(_ nsView: ZonaRotellaVista, context: Context) {}
 }
 
 extension View {
@@ -396,6 +461,7 @@ extension View {
 /// La prova del ritaglio: `PROVA_RITAGLIO_TEST=<file.json>` all'avvio fa un'immagine asimmetrica, la ritaglia e la
 /// ruota in più modi, rilegge i byte salvati e controlla i colori ai posti giusti; poi scrive il resoconto ed esce.
 /// L'immagine di prova è 400 x 200: metà sinistra rossa, metà destra blu, un quadrato verde nell'angolo in alto a sinistra.
+@MainActor
 enum ProvaRitaglio {
     static func esegui(_ resoconto: String) -> Never {
         var esiti: [String: String] = [:]
@@ -473,7 +539,47 @@ enum ProvaRitaglio {
         controlla("spostamento_riportato_dentro", lontano.aPosto.spostamento.width < 5000, "\(lontano.aPosto.spostamento)")
         controlla("scatto_sugli_angoli_retti", GeometriaRitaglio.scatta(88) == 90 && GeometriaRitaglio.scatta(80) == 80)
 
+        // animata solo una GIF, un APNG o un WebP con più fotogrammi e il ritardo: un HEIC con due immagini e un TIFF a due
+        // pagine si ritagliano dalla prima immagine; una GIF di un fotogramma solo è ferma
+        func aperta(_ tipo: UTType, _ quante: Int, ritardo: (CFString, CFString)?) -> ImmagineDaRitagliare? {
+            multipla(tipo, Array(repeating: prova, count: quante), ritardo: ritardo).flatMap { ImmagineDaRitagliare(file: $0, forma: .foto) }
+        }
+        let gif = aperta(.gif, 2, ritardo: (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFDelayTime))
+        controlla("gif_animata", gif?.animata == true && gif?.figura == nil, "\(String(describing: gif?.animata))")
+        let apng = aperta(.png, 2, ritardo: (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGDelayTime))
+        controlla("apng_animato", apng?.animata == true, "\(String(describing: apng?.animata))")
+        let ferma = aperta(.gif, 1, ritardo: (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFDelayTime))
+        controlla("gif_di_un_fotogramma_ferma", ferma?.animata == false && ferma?.figura != nil, "\(String(describing: ferma?.animata))")
+        let tiff = aperta(.tiff, 2, ritardo: nil)
+        controlla("tiff_a_due_pagine_non_animato", tiff?.animata == false && tiff?.figura?.width == 400, "\(String(describing: tiff?.animata))")
+        let heic = aperta(.heic, 2, ritardo: nil)
+        controlla("heic_a_due_immagini_non_animato", heic?.animata == false && heic?.figura?.width == 400, "\(String(describing: heic?.animata))")
+
+        // il file del ritaglio si cancella dopo il caricamento; uno fuori dalla cartella dei ritagli mai
+        let fuori = FileManager.default.temporaryDirectory.appendingPathComponent("prova-fuori-\(UUID().uuidString).jpg")
+        try? Data([1, 2, 3]).write(to: fuori)
+        CartellaRitagli.cancella(fuori)
+        controlla("cancella_non_tocca_i_file_fuori", FileManager.default.fileExists(atPath: fuori.path))
+        try? FileManager.default.removeItem(at: fuori)
+        let g0Foto = GeometriaRitaglio(immagine: CGSize(width: 400, height: 200), cornice: FormaRitaglio.foto.cornice).aPosto
+        if let ritagliato = try? RitaglioImmagine.rendi(prova, forma: .foto, geometria: g0Foto) {
+            CartellaRitagli.cancella(ritagliato)
+            controlla("cancella_il_ritaglio", !FileManager.default.fileExists(atPath: ritagliato.path))
+        } else { controlla("cancella_il_ritaglio", false) }
+
         scrivi(resoconto, esiti, bene)
+    }
+
+    /// Un file con più immagini dello stesso tipo, ognuna col ritardo dato (per GIF e APNG) o senza.
+    private static func multipla(_ tipo: UTType, _ figure: [CGImage], ritardo: (CFString, CFString)?) -> URL? {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("prova-multipla-\(UUID().uuidString).\(tipo.preferredFilenameExtension ?? "img")")
+        guard let d = CGImageDestinationCreateWithURL(file as CFURL, tipo.identifier as CFString, figure.count, nil) else { return nil }
+        for figura in figure {
+            let proprieta: [CFString: Any] = ritardo.map { [$0.0: [$0.1: 0.2]] } ?? [:]
+            CGImageDestinationAddImage(d, figura, proprieta as CFDictionary)
+        }
+        return CGImageDestinationFinalize(d) ? file : nil
     }
 
     private static func scrivi(_ resoconto: String, _ esiti: [String: String], _ bene: Bool) -> Never {
