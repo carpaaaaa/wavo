@@ -1,4 +1,6 @@
-// I gusti di ascolto che una persona sceglie di condividere (impostazione «Share my taste», spenta di base).
+// I gusti di ascolto che una persona condivide con gli amici (impostazione «Share my taste»). Dal 30 novembre 2026 è
+// accesa di base per gli account nuovi (le tre INSERT di src/accounts.js, src/google.js e src/discord.js); gli account di
+// prima restano come li avevano lasciati, e chiunque la può spegnere.
 //
 // Cosa sta qui: una sintesi piccola, { top_artists, top_genres, updated_at }, calcolata dal client su quello che
 // ascolta e mandata con PATCH /v1/me. Il server non la calcola e non la legge: la controlla (forma, misure), la

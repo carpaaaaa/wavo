@@ -20,7 +20,7 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
     views: 0, discord: null, email: anna.email, email_verified: true, has_password: true, google: false, taste: null, needs_handle_review: false, language: 'en',
     privacy: {
       share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
-      leaderboard: true, show_views: true, show_discord: false, share_taste: false,
+      leaderboard: true, show_views: true, show_discord: false, share_taste: true,
       follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends',
     },
   });
@@ -143,7 +143,7 @@ test('privacy: si scrive, si rilegge, e una sessione privata finita torna null',
   const anna = await w.account('riservata');
   const until = Date.now() + 3_600_000;
   const res = await patch(anna, { privacy: { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false } });
-  const rest = { leaderboard: true, show_views: true, show_discord: false, share_taste: false, follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends' };
+  const rest = { leaderboard: true, show_views: true, show_discord: false, share_taste: true, follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends' };
   assert.deepEqual(res.body.user.privacy, { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false, ...rest });
   // Un'impostazione sola non tocca le altre.
   const one = await patch(anna, { privacy: { discoverable: true } });

@@ -45,7 +45,8 @@ test('registrazione, codice per email, verifica, sessione', async () => {
   assert.equal(done.body.user.language, 'it');
   assert.deepEqual(done.body.user.privacy, {
     share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
-    leaderboard: true, show_views: true, show_discord: false, share_taste: false,
+    // «Share my taste» accesa di base per gli account nuovi (dal 30 novembre 2026)
+    leaderboard: true, show_views: true, show_discord: false, share_taste: true,
     follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends',
   });
   assert.ok(!('password_hash' in done.body.user));

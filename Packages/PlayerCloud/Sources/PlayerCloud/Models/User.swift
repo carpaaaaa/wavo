@@ -300,7 +300,7 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
     public var leaderboard: Bool
     public var showViews: Bool
     public var showDiscord: Bool
-    /// Vero se la sintesi dei gusti si vede agli amici (spenta di base).
+    /// Vero se la sintesi dei gusti si vede agli amici (accesa di base per gli account nuovi; manca da un server di prima: falso).
     public var shareTaste: Bool
     /// Chi può cominciare a seguirmi: `everyone` o `nobody`.
     public var followPolicy: FollowPolicy

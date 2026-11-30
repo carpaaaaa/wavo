@@ -226,14 +226,15 @@ async function accountFor(c, d, now) {
   const handle = placeholderHandle();
   const user = {
     id: crypto.randomUUID(), email, email_verified: 1, password_hash: null, handle, display_name: displayNameFrom(d, handle),
-    language: languageOf(c.request), discord_id: d.id, discord_username: username, needs_handle_review: 1, created_at: now,
+    language: languageOf(c.request), discord_id: d.id, discord_username: username, needs_handle_review: 1, share_taste: 1, created_at: now,
   };
+  // share_taste = 1: «Share my taste» accesa di base per gli account nuovi, come in src/accounts.js.
   statements.push(
     c.db
       .prepare(
         `INSERT INTO users (id, email, email_verified, password_hash, handle, display_name, name_key, language, discord_id, discord_username,
-           needs_handle_review, created_at, updated_at)
-         VALUES (?1, ?2, 1, NULL, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)`,
+           needs_handle_review, share_taste, created_at, updated_at)
+         VALUES (?1, ?2, 1, NULL, ?3, ?4, ?5, ?6, ?7, ?8, 1, 1, ?9, ?9)`,
       )
       .bind(user.id, email, handle, user.display_name, user.display_name.toLowerCase(), user.language, d.id, username, now),
     // Un account nato così è già confermato: conta fra i primi come gli altri.

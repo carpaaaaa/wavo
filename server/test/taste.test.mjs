@@ -1,5 +1,5 @@
-// I gusti condivisi: impostazione spenta di base, controlli stretti sulla sintesi, visibile solo agli amici,
-// cancellata quando si spegne, elenco paginato degli amici.
+// I gusti condivisi: impostazione accesa di base per gli account nuovi (spenta per quelli di prima), controlli stretti
+// sulla sintesi, visibile solo agli amici, cancellata quando si spegne, elenco paginato degli amici.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startWorker, at } from './worker.mjs';
@@ -15,15 +15,33 @@ const sample = () => ({
   top_genres: [{ name: 'Electro', weight: 1 }, { name: 'Pop', weight: 0.4 }],
 });
 
-test('di base la condivisione è spenta e non c’è nessuna sintesi', async () => {
+test('un account nuovo nasce con la condivisione accesa, ma senza sintesi finché il client non la manda', async () => {
   const anna = await w.account('t_base');
   const me = await w.call('GET', '/v1/me', null, anna.token);
-  assert.equal(me.body.user.privacy.share_taste, false);
+  assert.equal(me.body.user.privacy.share_taste, true);
   assert.equal(me.body.user.taste, null);
+  assert.equal((await w.db.prepare('SELECT share_taste FROM users WHERE id = ?1').bind(anna.id).first()).share_taste, 1);
+  // la sintesi si manda subito, senza accendere niente
+  const sent = await patch(anna, { taste: sample() });
+  assert.equal(sent.status, 200, sent.text);
+  assert.equal(sent.body.user.taste.top_artists[0].name, 'Daft Punk');
+});
+
+test('un account di prima (la colonna di base) resta spento: niente si accende da solo', async () => {
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  // come gli account nati prima del cambio: la riga senza share_taste prende il valore di base della colonna, 0
+  await w.db
+    .prepare(`INSERT INTO users (id, email, email_verified, password_hash, handle, display_name, name_key, created_at, updated_at)
+              VALUES (?1, ?2, 1, NULL, ?3, ?3, ?3, ?4, ?4)`)
+    .bind(id, `vecchio${now}@example.com`, `vecchio${now % 100000}`, now)
+    .run();
+  assert.equal((await w.db.prepare('SELECT share_taste FROM users WHERE id = ?1').bind(id).first()).share_taste, 0);
 });
 
 test('senza la condivisione accesa la sintesi si rifiuta, e il resto della richiesta non passa', async () => {
   const anna = await w.account('t_spenta');
+  assert.equal((await patch(anna, { privacy: { share_taste: false } })).status, 200);
   const res = await patch(anna, { bio: 'una frase', taste: sample() });
   assert.equal(res.status, 400);
   assert.equal(res.body.error, 'taste_not_shared');

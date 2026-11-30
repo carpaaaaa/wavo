@@ -288,10 +288,11 @@ Privacy settings (all in `PATCH /v1/me` under `privacy`)
   shows no public listening numbers. Its own stats still work.
 - `show_views` (default true): when false the view counter is hidden from others.
 - `show_discord` (default false): when true the public profile shows the Discord username.
-- `share_taste` (default false): when true the person's taste summary (see Shared taste) is visible to their friends.
-  Turning it off deletes the stored summary.
+- `share_taste` (true for accounts created from 30 November 2026, false for older ones, which keep what they had):
+  when true the person's taste summary (see Shared taste) is visible to their friends. Turning it off deletes the
+  stored summary. A client reading a profile from an older server that lacks the key should treat it as false.
 
-Shared taste (optional, off by default)
+Shared taste (optional, on by default for new accounts)
 
 A small summary of what the person listens to, so two friends can see how compatible their taste is. The client computes
 it locally from its own listening history and publishes it; the server only validates, stores and shows it. The

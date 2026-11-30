@@ -204,18 +204,20 @@ export async function signup(c) {
   const user = {
     id: crypto.randomUUID(), email, email_verified: 0, handle, display_name: displayName, language,
     share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: 1, show_playlists: 1,
-    created_at: now,
+    share_taste: 1, created_at: now,
   };
   const statements = [];
   for (const id of stale) {
     statements.push(c.db.prepare('DELETE FROM email_codes WHERE user_id = ?1').bind(id));
     statements.push(c.db.prepare('DELETE FROM users WHERE id = ?1 AND email_verified = 0').bind(id));
   }
+  // share_taste = 1: «Share my taste» è accesa di base per gli account nuovi (dal 30 novembre 2026); la colonna resta di
+  // base 0, così gli account di prima restano come sono (src/taste.js).
   statements.push(
     c.db
       .prepare(
-        `INSERT INTO users (id, email, email_verified, password_hash, handle, display_name, name_key, language, created_at, updated_at)
-         VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`,
+        `INSERT INTO users (id, email, email_verified, password_hash, handle, display_name, name_key, language, share_taste, created_at, updated_at)
+         VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)`,
       )
       .bind(user.id, email, await auth.hashPassword(password, auth.passwordIterations(c.env)), handle, displayName, displayName.toLowerCase(), language, now),
   );

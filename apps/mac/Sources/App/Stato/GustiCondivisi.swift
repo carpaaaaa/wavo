@@ -15,7 +15,7 @@ struct ConfrontoGusti: Hashable {
 }
 
 /// I gusti di ascolto: i miei, calcolati sul Mac per confrontarli; quelli degli amici che li condividono; e, solo se lo
-/// voglio («Share my taste», spenta di base), la mia sintesi che parte per il server, al massimo una volta al giorno.
+/// voglio («Share my taste», accesa di base per gli account nuovi), la mia sintesi che parte per il server, al massimo una volta al giorno.
 ///
 /// Il confronto lo fa il Mac con le due sintesi in mano: le mie non lasciano il Mac se non l'ho acceso. Niente giri
 /// periodici: si guarda se è ora di pubblicare all'accesso, dopo aver cambiato l'impostazione e quando si apre la

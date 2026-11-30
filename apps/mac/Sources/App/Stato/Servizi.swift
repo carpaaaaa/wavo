@@ -102,8 +102,9 @@ struct RichiestaAmicizia: Identifiable, Hashable {
 /// Le scelte su cosa far vedere agli altri.
 struct Riservatezza: Hashable {
     var condividiAscolto = true
-    /// «Share my taste»: gli amici vedono quanto i gusti combaciano. Spenta di base.
-    var condividiGusti = false
+    /// «Share my taste»: gli amici vedono quanto i gusti combaciano. Accesa di base per gli account nuovi (dal 30
+    /// novembre 2026); quella vera la dice il server, questa vale per il mondo di prova.
+    var condividiGusti = true
     var sessionePrivata = false
     var inClassifica = true
     /// Il numero di visite sul mio profilo lo vedono anche gli altri.
