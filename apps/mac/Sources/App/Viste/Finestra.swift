@@ -27,9 +27,12 @@ struct Finestra: View {
                     pagina
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                // se c'è posto per la lastra degli amici accanto alla classifica (cambia solo quando passa la soglia)
+                .onGeometryChange(for: Bool.self) { $0.size.width >= AppModel.larghezzaPerLastra } action: { app.paginaLarga = $0 }
                 .overlay(alignment: .topTrailing) {
-                    // una lastra alla volta: con la coda o la jam aperte, quella degli amici si fa da parte
-                    if app.pagina == .home, app.amiciAperti, !app.testoAperto, app.pannello == nil {
+                    // una lastra alla volta: con la coda o la jam aperte, quella degli amici si fa da parte. Sulla Home
+                    // sempre; sulla classifica solo con la finestra larga abbastanza
+                    if app.pagina == .home || (app.pagina == .classifica && app.paginaLarga), app.amiciAperti, !app.testoAperto, app.pannello == nil {
                         LastraAmici()
                             .padding(.top, 70)
                             .padding(.trailing, 16)

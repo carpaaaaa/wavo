@@ -86,8 +86,49 @@ public struct LeaderboardEntry: Codable, Hashable, Sendable, Identifiable {
     public var user: CompactUser
     /// I secondi che contano.
     public var seconds: Int
+    /// Com'è vestito il profilo di questa persona; nullo da un server di prima.
+    public var look: LeaderboardLook?
 
     public var id: String { user.id }
+}
+
+/// L'aspetto di chi sta in classifica, come sul suo profilo (`look` di una voce): l'anello con la decorazione, l'effetto
+/// e il carattere del nome, le tinte; per chi ha i bonus dei membri anche il bordo della scheda e il banner, che la
+/// classifica disegna dietro la sua voce. Il server ha già applicato le regole del profilo sui badge di oggi: quello
+/// che arriva si mostra così com'è.
+public struct LeaderboardLook: Codable, Hashable, Sendable {
+    public var avatarRing: AvatarRing?
+    public var nameEffect: NameEffect
+    /// Le tinte e il carattere del nome (`theme.font`).
+    public var theme: ProfileTheme?
+    /// Il bordo della scheda: solo per chi ha i bonus.
+    public var plate: ProfilePlate?
+    /// Il banner del profilo, anche animato: solo per chi ha i bonus. Negli elenchi se ne mostra un fotogramma fermo.
+    public var banner: MediaImage?
+    /// Vero se la persona ha i bonus dei membri (member o founder).
+    public var member: Bool
+
+    public init(avatarRing: AvatarRing? = nil, nameEffect: NameEffect = .none, theme: ProfileTheme? = nil, plate: ProfilePlate? = nil,
+                banner: MediaImage? = nil, member: Bool = false) {
+        self.avatarRing = avatarRing; self.nameEffect = nameEffect; self.theme = theme; self.plate = plate
+        self.banner = banner; self.member = member
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case theme, plate, banner, member
+        case avatarRing = "avatar_ring"
+        case nameEffect = "name_effect"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        avatarRing = try c.decodeIfPresent(AvatarRing.self, forKey: .avatarRing)
+        nameEffect = try c.decodeIfPresent(NameEffect.self, forKey: .nameEffect) ?? .none
+        theme = try c.decodeIfPresent(ProfileTheme.self, forKey: .theme)
+        plate = try c.decodeIfPresent(ProfilePlate.self, forKey: .plate)
+        banner = try c.decodeIfPresent(MediaImage.self, forKey: .banner)
+        member = try c.decodeIfPresent(Bool.self, forKey: .member) ?? false
+    }
 }
 
 /// `GET /v1/leaderboard`.

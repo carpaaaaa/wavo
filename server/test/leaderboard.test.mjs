@@ -46,7 +46,12 @@ test('classifica in corso: per secondi contati, a parità chi c’è arrivato pr
   assert.deepEqual(b.season, { id: '2031-03', starts_at: Date.UTC(2031, 2, 1), ends_at: Date.UTC(2031, 3, 1), final: false });
   assert.deepEqual(handles(b), ['uno', 'tre', 'due', 'quattro'], 'tre e due hanno gli stessi secondi: prima chi c’è arrivato prima; chi ha zero non c’è');
   assert.deepEqual(b.entries.map((e) => e.rank), [1, 2, 3, 4]);
-  assert.deepEqual(b.entries[0], { rank: 1, user: { id: p.uno.id, handle: 'uno', display_name: 'UNO', avatar: null, accent: null }, seconds: 5 * HOUR });
+  assert.deepEqual(b.entries[0], {
+    rank: 1,
+    user: { id: p.uno.id, handle: 'uno', display_name: 'UNO', avatar: null, accent: null },
+    seconds: 5 * HOUR,
+    look: { avatar_ring: null, name_effect: 'none', theme: null, plate: null, banner: null, member: false },
+  });
   assert.deepEqual(b.me, { rank: 4, seconds: HOUR });
   assert.equal((await board(w, p.zero, MARCH)).me, null, 'senza secondi non ha una posizione');
   assert.deepEqual(await board(w, p.uno, MARCH, '?season=current&scope=global'), await board(w, p.uno, MARCH), 'i valori di base');
@@ -327,4 +332,120 @@ test('chi elimina l’account sparisce dalle classifiche, anche da quelle già c
   assert.equal(seasons[0].champion, null, 'il campione non c’è più: il posto resta vuoto, il badge agli altri non cambia');
   assert.deepEqual(seasons[0].top.map((e) => e.user.handle), ['resta', 'terza']);
   assert.deepEqual((await badgesOf(w, p.resta)).map((b) => [b.id, b.rank]), [['season_podium', 2]]);
+});
+
+// ---------- L'aspetto delle voci ----------
+
+// Un badge dato a mano. `expires`: l'istante in cui un member disdetto finisce.
+const giveBadge = (w, who, id, { tier = null, expires = null } = {}) => w.db
+  .prepare(`INSERT INTO user_badges (user_id, badge_id, season, rank, tier, expires_at, awarded_at) VALUES (?1, ?2, '', NULL, ?3, ?4, 1)`)
+  .bind(who.id, id, id === 'member' ? (tier ?? 1) : tier, expires)
+  .run();
+// Le scelte del profilo scritte direttamente, come se fossero state salvate quando il diritto c'era.
+const dress = (w, who, { ring = null, effect = null, theme = null, plate = null, banner = null } = {}) => w.db
+  .prepare('UPDATE users SET avatar_ring = ?2, name_effect = ?3, theme = ?4, plate = ?5, banner = ?6 WHERE id = ?1')
+  .bind(who.id, ring && JSON.stringify(ring), effect, theme && JSON.stringify(theme), plate && JSON.stringify(plate), banner && JSON.stringify(banner))
+  .run();
+const lookOf = (b, handle) => b.entries.find((e) => e.user.handle === handle)?.look;
+const banner = (key, animated = false) => ({ key, type: animated ? 'image/gif' : 'image/jpeg', animated });
+
+test('aspetto delle voci: anello, decorazione e nome come sul profilo; temi, bordo e banner solo per member e founder', async () => {
+  const w = await start();
+  const p = await people(w, ['semplice', 'decorata', 'membra', 'fondatore', 'scaduta', 'sostenitrice', 'livello1', 'livello3']);
+  const names = Object.keys(p);
+  for (const [i, name] of names.entries()) await seed(w, p[name], '2031-03', (20 - i) * HOUR);
+
+  // Chi non è membro: la decorazione libera, l'effetto e il carattere del nome si vedono; il banner salvato no.
+  await dress(w, p.decorata, {
+    ring: { color: '#3355AA', style: 'solid', decoration: 'stitch' }, effect: 'gradient',
+    theme: { colors: ['#112233', '#445566'], angle: 90, font: 'serif' }, banner: banner('b/decorata'),
+  });
+  // Member (livello 1) e founder: tutto, banner compreso (anche animato, com'è sul profilo).
+  await giveBadge(w, p.membra, 'member', { tier: 1 });
+  await dress(w, p.membra, { ring: { color: '#AA3355', style: 'neon', decoration: 'gems' }, effect: 'shimmer', plate: { style: 'neon' }, banner: banner('b/membra', true) });
+  await giveBadge(w, p.fondatore, 'founder');
+  await dress(w, p.fondatore, { ring: { color: '#55AA33', style: 'shadow', decoration: 'seal' }, plate: { style: 'gold' }, banner: banner('b/fondatore') });
+  // Member disdetto, finito prima di marzo: l'anello Neon torna una linea, la decorazione dei membri sparisce, niente bordo né banner.
+  await giveBadge(w, p.scaduta, 'member', { expires: MARCH - 60_000 });
+  await dress(w, p.scaduta, { ring: { color: '#123456', style: 'neon', decoration: 'gems' }, plate: { style: 'gold' }, banner: banner('b/scaduta') });
+  // supporter da solo: apre i gioielli ma non i temi dei membri; dither (il nome di prima) si legge come neon e poi solid.
+  await giveBadge(w, p.sostenitrice, 'supporter');
+  await dress(w, p.sostenitrice, { ring: { color: '#654321', style: 'dither', decoration: 'gems' }, plate: { style: 'shadow' }, banner: banner('b/sostenitrice') });
+  // orbit vuole member dal livello 2.
+  await giveBadge(w, p.livello1, 'member', { tier: 1 });
+  await dress(w, p.livello1, { ring: { color: '#111111', style: 'gold', decoration: 'orbit' } });
+  await giveBadge(w, p.livello3, 'member', { tier: 3 });
+  await dress(w, p.livello3, { ring: { color: '#222222', style: 'dither', decoration: 'orbit' } });
+
+  const b = await board(w, p.semplice, MARCH);
+  assert.deepEqual(lookOf(b, 'semplice'), { avatar_ring: null, name_effect: 'none', theme: null, plate: null, banner: null, member: false });
+  assert.deepEqual(lookOf(b, 'decorata'), {
+    avatar_ring: { color: '#3355AA', style: 'solid', decoration: 'stitch' }, name_effect: 'gradient',
+    theme: { colors: ['#112233', '#445566'], angle: 90, font: 'serif' }, plate: null, banner: null, member: false,
+  });
+  assert.deepEqual(lookOf(b, 'membra'), {
+    avatar_ring: { color: '#AA3355', style: 'neon', decoration: 'gems' }, name_effect: 'shimmer', theme: null,
+    plate: { style: 'neon' }, banner: { url: '/v1/media/b/membra', type: 'image/gif', animated: true }, member: true,
+  });
+  assert.deepEqual(lookOf(b, 'fondatore'), {
+    avatar_ring: { color: '#55AA33', style: 'shadow', decoration: 'seal' }, name_effect: 'none', theme: null,
+    plate: { style: 'gold' }, banner: { url: '/v1/media/b/fondatore', type: 'image/jpeg', animated: false }, member: true,
+  });
+  assert.deepEqual(lookOf(b, 'scaduta'), { avatar_ring: { color: '#123456', style: 'solid' }, name_effect: 'none', theme: null, plate: null, banner: null, member: false });
+  assert.deepEqual(lookOf(b, 'sostenitrice'), {
+    avatar_ring: { color: '#654321', style: 'solid', decoration: 'gems' }, name_effect: 'none', theme: null, plate: null, banner: null, member: false,
+  });
+  assert.deepEqual(lookOf(b, 'livello1').avatar_ring, { color: '#111111', style: 'gold' }, 'orbit vuole il livello 2');
+  assert.deepEqual(lookOf(b, 'livello3').avatar_ring, { color: '#222222', style: 'neon', decoration: 'orbit' });
+  assert.deepEqual(b.entries.map((e) => Object.keys(e).sort().join()), names.map(() => 'look,rank,seconds,user'), 'la persona resta quella compatta di sempre');
+
+  // Le stesse regole del profilo: anello, bordo, effetto e tinte sono quelli che vede chi apre il profilo, allo stesso istante.
+  for (const name of names) {
+    const profile = (await w.call('GET', `/v1/users/${name}`, null, p.semplice.token, at(MARCH))).body.user;
+    const look = lookOf(b, name);
+    assert.deepEqual(look.avatar_ring, profile.avatar_ring ?? null, `${name}: anello`);
+    assert.deepEqual(look.plate, profile.plate, `${name}: bordo`);
+    assert.deepEqual(look.name_effect, profile.name_effect, `${name}: effetto del nome`);
+    assert.deepEqual(look.theme, profile.theme, `${name}: tinte e carattere`);
+    if (look.member) assert.deepEqual(look.banner, profile.banner, `${name}: il banner del profilo`);
+  }
+
+  // Fra amici lo stesso aspetto.
+  await w.befriend(p.semplice, p.membra);
+  await w.befriend(p.semplice, p.scaduta);
+  const friends = await board(w, p.semplice, MARCH, '?scope=friends');
+  assert.deepEqual(handles(friends), ['semplice', 'membra', 'scaduta']);
+  assert.deepEqual(lookOf(friends, 'membra'), lookOf(b, 'membra'));
+  assert.deepEqual(lookOf(friends, 'scaduta'), lookOf(b, 'scaduta'));
+});
+
+test('aspetto di una stagione chiusa: col profilo e i badge di oggi, anche nell’elenco delle stagioni', async () => {
+  const w = await start();
+  const p = await people(w, ['campionessa', 'secondo']);
+  await seed(w, p.campionessa, '2031-03', 9 * HOUR);
+  await seed(w, p.secondo, '2031-03', 5 * HOUR);
+  await giveBadge(w, p.campionessa, 'member', { tier: 2 });
+  await dress(w, p.campionessa, { ring: { color: '#AA0000', style: 'gold', decoration: 'orbit' }, plate: { style: 'shadow' }, banner: banner('b/campionessa') });
+
+  const past = async (t) => board(w, p.secondo, t, '?season=2031-03');
+  const april = await past(APRIL);
+  assert.equal(april.season.final, true);
+  assert.deepEqual(lookOf(april, 'campionessa'), {
+    avatar_ring: { color: '#AA0000', style: 'gold', decoration: 'orbit' }, name_effect: 'none', theme: null,
+    plate: { style: 'shadow' }, banner: { url: '/v1/media/b/campionessa', type: 'image/jpeg', animated: false }, member: true,
+  });
+  // Il badge di stagione arrivato alla chiusura apre l'alloro: la decorazione scelta oggi si vede.
+  await dress(w, p.secondo, { ring: { color: '#00AA00', style: 'none', decoration: 'laurel' } });
+  assert.deepEqual(lookOf(await past(APRIL), 'secondo').avatar_ring, { color: '#00AA00', style: 'none', decoration: 'laurel' });
+
+  // L'abbonamento finisce a fine aprile: a maggio la stagione di marzo resta ferma, ma l'aspetto è quello di oggi.
+  await w.db.prepare(`UPDATE user_badges SET expires_at = ?2 WHERE user_id = ?1 AND badge_id = 'member'`).bind(p.campionessa.id, MAY - 60_000).run();
+  const may = await past(MAY);
+  assert.deepEqual(handles(may), ['campionessa', 'secondo'], 'le posizioni restano quelle della chiusura');
+  assert.deepEqual(lookOf(may, 'campionessa'), { avatar_ring: { color: '#AA0000', style: 'solid' }, name_effect: 'none', theme: null, plate: null, banner: null, member: false });
+
+  const seasons = (await w.call('GET', '/v1/seasons', null, p.secondo.token, at(MAY))).body.items;
+  const march = seasons.find((s) => s.id === '2031-03');
+  assert.deepEqual(march.champion.look, lookOf(may, 'campionessa'));
+  assert.deepEqual(march.top.map((e) => e.look.avatar_ring), [{ color: '#AA0000', style: 'solid' }, { color: '#00AA00', style: 'none', decoration: 'laurel' }]);
 });

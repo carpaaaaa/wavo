@@ -249,6 +249,60 @@ lucchetto quando chiusa):
 - Un server di prima apre la stanza e butta il titolo: il pannello lo dice, «This server doesn't support room titles
   yet» (la stanza resta aperta, senza titolo).
 
+## A6. Classifica: la persona com'è sul profilo, il banner dei membri, la lastra degli amici
+
+Richiesta di carpa del 30 novembre: nella classifica si vede la personalizzazione, e chi è membro (Buy Me a Coffee, o
+founder) ha dietro la sua scheda il banner. Codice in `Viste/VistaClassifica.swift`; contratto in `docs/API.md`
+(«Listening time, leaderboard, seasons»: ogni voce ha `look`).
+
+- Dati: ogni voce di `GET /v1/leaderboard` e di `GET /v1/seasons` ha `look` = `{ avatar_ring, name_effect, theme,
+  plate, banner, member }`, con le regole del profilo sui badge di oggi (anche per le stagioni chiuse). `plate`, gli
+  stili dei membri dell'anello e `banner` solo con i bonus; il server li ha già tolti a chi non li ha. In PlayerCloud
+  `LeaderboardEntry.look: LeaderboardLook?` (nullo da un server di prima: la voce si disegna come prima). L'app ne fa
+  un `Profilo` ridotto (`Converti.aspetto`, `VoceClassifica.aspetto`). La mia voce fissata in fondo, fuori dai primi
+  100, non ha `look`: l'aspetto viene dal mio `/v1/me`, col banner solo se `perks.member`.
+- Si riusano i pezzi del profilo, alla misura della classifica: `FotoProfilo` (anello, temi Gold, Shadow, Neon,
+  decorazione) a 68 punti per il primo, 56 per secondo e terzo, 34 nelle righe; `NomeProfilo` (carattere ed effetto)
+  a 16, 14 e 13 punti, solo per chi ha scelto un carattere o un effetto (gli altri tengono il nome di sempre). Le tinte
+  si calcolano col tema dell'app (`seguiNeutri: false`): il bianco e il nero non girano il tema della voce. Il bordo
+  fra foto e anello prende il colore che la foto ha dietro: il piano sulla tessera, il fondo nella riga (il piano
+  passandoci sopra o sulla mia), 0C0A10 al 90% sul banner. I badge del profilo nella classifica non c'erano e non ci
+  sono: resta solo il badge della stagione sul podio.
+- Podio: le decorazioni e l'anello Shadow escono dalla foto, quindi sopra e sotto la foto c'è spazio in più, uguale
+  per le tre tessere (il massimo fra le tre: 20 unità da 88 per le figure, 28 per la corona, 12 punti per l'aura
+  Shadow, 7 per gli altri anelli, meno i 10 punti che già ci sono), così il primo resta il più alto. Il nome ha
+  un'altezza fissa (1,3 volte la misura) per tutti i caratteri: un nome in Serif o in Wide non cambia l'altezza della
+  tessera.
+- Banner (solo membri): copre la tessera o la riga, ritagliato per riempire, raggio della tessera (18) o della riga
+  (14), niente dentro con un raggio suo. Sempre fermo: un fotogramma solo anche di un banner animato (`Immagine` con
+  `anima: false`), decodificato una volta alla misura della voce e tenuto in memoria (`DepositoSequenze`). Velo 0C0A10:
+  sulla tessera dall'alto in basso 0,58, 0,7 al 30%, 0,82 in fondo; nella riga da sinistra a destra 0,82, 0,68 a metà,
+  0,78 a destra (passandoci sopra 0,1 in meno). Sul banner tutto il testo è quello del tema scuro, anche col tema
+  chiaro (come la scheda con l'immagine dietro), il numero del posto in inchiostro2, le ore in inchiostro pieno.
+- Bordo sul podio: chi ha un bordo dei membri (`plate`) lo ha attorno alla sua tessera come sul profilo
+  (`BordoScheda` dietro, `BordoSchedaSopra` sopra, raggio 18). Il bordo dei membri prende il posto del filo d'accento
+  di 1,5 punti che segna la mia tessera; sono io allora lo dice il numero del posto nel mio accento (sempre, per me,
+  come nelle righe; sul banner l'accento è schiarito col bianco al 45%, se no sul velo non si legge). La tessera con
+  il bordo Shadow sta sotto le altre (`zIndex`): l'aura passa dietro alle tessere accanto.
+- Prestazioni: l'elenco è un `LazyVStack` (le righe fuori dallo schermo non esistono). Ogni tessera e ogni riga mette
+  `effettiSpenti` quando esce dallo scorrimento (`onScrollVisibilityChange`): fermi i giri dei temi, la luce delle
+  decorazioni, i nomi che si muovono, le immagini animate; il Neon si ferma già da sé. Tutta la pagina mette
+  `effettiSpenti` con «Reduce motion» o «Reduce profile effects», come la pagina del profilo. Nessuna immagine nuova:
+  i temi usano le immagini fatte una volta di `TemiMembri.swift` e `Insegna.swift`. Attenzione al tetto della cache
+  degli anelli (`TelaTemi.anelli`, 12 immagini): con le foto a 88, 68, 56 e 34 punti è pieno; un'altra misura (il
+  pannello della jam, per esempio) la svuota e la rifà di continuo, quindi va alzato insieme.
+- Il deposito delle immagini (`DepositoSequenze` in `Design/ImmagineAnimata.swift`) teneva una decodifica per gradino
+  di misura: la foto di una riga (34 punti) e quella del profilo (88) cadono nello stesso gradino, e la prima arrivata
+  sarebbe servita anche all'altra, sgranata; lo stesso per un banner largo (profilo) e uno più alto (podio). Ora una
+  decodifica si riusa solo se ha abbastanza pixel per la misura chiesta (`SequenzaImmagine.basta`); se no si
+  decodifica di nuovo e la più grande prende il suo posto.
+- Lastra degli amici: a destra della classifica la stessa `LastraAmici` della Home («Friends listening», larga 250
+  più i margini, in alto a 70 punti, con l'invito alla jam), coi dati che l'app ha già (`app.amici`, l'attività degli
+  amici che condividono). La classifica le lascia 286 punti a destra, come la Home, e con la lastra arriva fino a lei
+  (senza, al massimo 1100 punti). Con la parte delle pagine più stretta di 1032 punti (finestra sotto 1104 circa) la
+  lastra lì non c'è e la classifica prende tutta la larghezza (`AppModel.paginaLarga`, misurata in `Finestra`, cambia
+  solo quando passa la soglia).
+
 ## B. Badge del primo posto del mese: aura «Raggi»
 
 `season_champion` (Top listener), `RaggiCoppa` in `TemiMembri.swift`, dentro `DisegnoBadge` (`Design/BadgeDisegnati.swift`):
@@ -338,6 +392,12 @@ si lascia cadere un file.
   `PROVA_SENZA_BADGE=1` (il mio profilo senza bonus). Nel mondo di prova il mio
   profilo è founder con bordo Gold e anello Shadow, @tommi.wav è membro con bordo Neon e anello Gold, e ci sono
   quattro stanze pubbliche.
+- Classifica (A6): `SCATTO_VISTA=classifica`, con `PROVA_STAGIONE=<YYYY-MM>` una stagione passata (in quella del mese
+  scorso sono primo, in quella di due mesi fa sono 143° e la mia riga resta fissata in fondo). Le persone di prova
+  sono vestite come i loro profili inventati (`MondoProva.vestito`, lo stesso per profilo e classifica): fra i primi
+  quindici del mese ci sono tre membri col banner e un anello per tema (@gaiagain Neon, @mattiamono Gold, @pietro_b
+  Shadow), altri con le sole decorazioni, altri semplici. Io sono terzo, con `PROVA_BORDO` e `PROVA_ANELLO` per il tema.
+  Una misura alta (`SCATTO_MISURA=1440x3300`) mostra tutte le righe; `1080x800` la pagina senza la lastra degli amici.
 
 ## Da sapere prima di pubblicare
 
@@ -357,7 +417,11 @@ si lascia cadere un file.
   Instruments né guardati in movimento (nelle catture la finestra non è attiva: il Neon è fermo e tutto acceso, o
   fermo dove dice `PROVA_INSEGNA_T`).
 - Niente contro il server vero (stanze pubbliche, `perks`, 403 `members_only`): solo contro le forme del contratto e il
-  mondo di prova.
+  mondo di prova. Per la classifica (A6) il server ha le sue prove (`server/test/leaderboard.test.mjs`) e PlayerCloud la
+  decodifica di `look`; l'app l'ha vista solo coi dati di prova.
+- Classifica: lo scorrimento di una lista lunga non è stato misurato con Instruments; il passaggio del puntatore sulle
+  righe col banner (il velo che si apre) e il riquadro della lastra che compare e sparisce allargando la finestra non
+  sono stati guardati in movimento.
 - L'aggiornamento senza riavviare è provato solo nel mondo di prova (`PROVA_DIVENTA_MEMBRO`, catture del foglio e del
   profilo): il giro col server vero (webhook, notifica `badge`, ritorno dal browser, 10 secondi per 10 minuti) no,
   perché il webhook in produzione non è ancora configurato.
