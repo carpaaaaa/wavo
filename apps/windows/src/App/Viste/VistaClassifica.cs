@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using App.Design;
 using App.Stato;
@@ -37,6 +38,8 @@ public sealed class VistaClassifica : UserControl
     {
         this.app = app;
         Content = new Panel { Children = { scorre, fondo } };
+        // le tinte di foto e nomi seguono il tema: se cambia mentre la pagina è aperta si ridisegna
+        ActualThemeVariantChanged += (_, _) => Disegna();
         if (Prova is { } prova) { if (prova == "amici") soloAmici = true; else scelta = prova; }
         Disegna();
         Lavori.Avvia(async () =>
@@ -146,12 +149,18 @@ public sealed class VistaClassifica : UserControl
     {
         var primo = voce.Posto == 1;
         var io = voce.Persona.Amicizia == StatoAmicizia.Io;
+        // chi ha i bonus dei membri ha dietro la tessera il suo banner e attorno il bordo della sua scheda; sul banner la
+        // tessera è scura qualunque sia il tema, come la scheda del profilo con l'immagine dietro
+        var banner = BannerDi(voce);
+        var scuro = banner is not null;
+        var bordo = voce.Aspetto?.Bordo;
         var badge = new Badge(primo ? "season_champion" : "season_podium", s.Id, voce.Posto);
-        var posto = Testo($"{voce.Posto}", 13, Peso.Extra, "Inchiostro3").Cifre();
-        var nome = Testo(voce.Persona.Nome, primo ? 16 : 14, Peso.Grassetto, stretto: -0.01);
+        var posto = Testo($"{voce.Posto}", 13, Peso.Extra, io ? "AccentoTesto" : (scuro ? "Inchiostro2" : "Inchiostro3")).Cifre();
+        var nome = NomeVoce(voce, primo ? 16 : 14, Peso.Grassetto, -0.01, scuro);
         var handle = Testo("@" + voce.Persona.Handle, 12, Peso.Medio, "Inchiostro2");
         var ore = Testo(voce.Secondi.ComeOre(), 13, Peso.Semi).Cifre();
-        var pila = Pila(10, posto, new Avatar(app.Rete, voce.Persona.Foto, voce.Persona.Nome, primo ? 68 : 56, voce.Persona.Colore), Pila(1, nome, handle), ore);
+        var foto = FotoVoce(voce, primo ? 68 : 56, scuro ? FondoVoce.BordoSulBanner : ColoreTema("Piano"), scuro);
+        var pila = Pila(10, posto, foto, Pila(1, nome, handle), ore);
         // il badge che avrà (o che ha avuto, a stagione chiusa): lo dà la classifica di tutti, non quella fra amici
         if (!soloAmici)
         {
@@ -163,11 +172,59 @@ public sealed class VistaClassifica : UserControl
         void Centra(Control c) { c.HorizontalAlignment = HorizontalAlignment.Center; if (c is StackPanel p) foreach (var f in p.Children) Centra(f); if (c is TextBlock t) t.TextAlignment = TextAlignment.Center; }
         Centra(pila);
         pila.Margin = new Thickness(12, primo ? 22 : 16, 12, 16);
-        var tessera = new Panel { Children = { new Border { CornerRadius = new CornerRadius(Tema.Raggio) }.Fondo("Piano"), pila } };
-        if (io) tessera.Children.Add(new Border { CornerRadius = new CornerRadius(Tema.Raggio), BorderThickness = new Thickness(1.5) }.Colore(Border.BorderBrushProperty, "AccentoTesto"));
-        var b = Premi(tessera, () => Apri(voce.Persona), $"{voce.Posto.Ordinale()} place, {voce.Persona.Nome}, {voce.Secondi.ComeOre()}" + (io ? ", that's you" : ""));
+        var tessera = new Panel();
+        tessera.Children.Add(banner is { } url
+            ? new FondoVoce(app.Rete, url, Tema.Raggio, false, FondoVoce.VeloTessera)
+            : new Border { CornerRadius = new CornerRadius(Tema.Raggio) }.Fondo("Piano"));
+        tessera.Children.Add(pila);
+        if (bordo is not null)
+        {
+            // il bordo dei membri prende il posto del filo d'accento che segna la mia tessera
+            if (BordoVoce.Sopra(bordo, Tema.Raggio) is { } sopra) tessera.Children.Add(sopra);
+        }
+        else if (io) tessera.Children.Add(new Border { CornerRadius = new CornerRadius(Tema.Raggio), BorderThickness = new Thickness(1.5) }.Colore(Border.BorderBrushProperty, "AccentoTesto"));
+        var b = Premi(scuro ? ScuroSopra(tessera) : tessera, () => Apri(voce.Persona), $"{voce.Posto.Ordinale()} place, {voce.Persona.Nome}, {voce.Secondi.ComeOre()}" + (io ? ", that's you" : ""));
         ToolTip.SetTip(b, null);
-        return b;
+        if (bordo is null) return b;
+        // il bordo sta fuori dal pulsante, che ritaglia quello che sporge; l'aura del bordo Shadow esce di una trentina di
+        // punti: passa dietro alle tessere accanto, non sopra
+        var guscio = new Panel { Children = { BordoVoce.Dietro(bordo, Tema.Raggio), b } };
+        guscio.ZIndex = bordo == "shadow" ? 0 : 1;
+        return guscio;
+    }
+
+    // MARK: L'aspetto delle voci
+
+    /// <summary>Il banner dietro la voce: solo per chi ha i bonus dei membri.</summary>
+    internal static Uri? BannerDi(VoceClassifica voce) => voce.Aspetto is { Membro: true, Banner: { } banner } ? banner : null;
+
+    Color ColoreTema(string chiave) => (this.Pennello(chiave) as ISolidColorBrush)?.Color ?? Colors.Gray;
+
+    bool TemaScuro => ActualThemeVariant == ThemeVariant.Dark;
+
+    /// <summary>Il contenuto nel tema scuro, qualunque sia quello dell'app: i testi sul banner sono quelli del tema scuro.</summary>
+    static Control ScuroSopra(Control contenuto) => new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = contenuto };
+
+    /// <summary>
+    /// La foto di una voce com'è sul profilo: anello e bordo, alla misura della classifica. <paramref name="dietro"/> è il colore
+    /// su cui sta la foto, per il bordo fra foto e anello. Senza l'aspetto (un server di prima) la foto semplice di sempre.
+    /// </summary>
+    Control FotoVoce(VoceClassifica voce, double lato, Color dietro, bool scuro)
+    {
+        if (voce.Aspetto is not { } profilo) return new Avatar(app.Rete, voce.Persona.Foto, voce.Persona.Nome, lato, voce.Persona.Colore);
+        // le tinte col tema dell'app (o lo scuro del banner): qui il bianco e il nero non cambiano il tema della voce
+        var tinta = new TintaProfilo(profilo, scuro || TemaScuro, seguiNeutri: false).ConBordo(dietro);
+        return new FotoProfilo(app.Rete, profilo, tinta, lato);
+    }
+
+    /// <summary>Il nome di una voce col carattere e l'effetto del profilo; chi non li ha scelti tiene il nome di sempre.</summary>
+    Control NomeVoce(VoceClassifica voce, double misura, Peso peso, double stretto, bool scuro)
+    {
+        Control contenuto = voce.Aspetto is { } p && (p.Effetto != Profilo.EffettoNome.Nessuno || p.Carattere != Profilo.CarattereNome.Jakarta)
+            ? new NomeProfilo(voce.Persona.Nome, p.Effetto, p.Carattere, new TintaProfilo(p, scuro || TemaScuro, seguiNeutri: false), misura)
+            : Testo(voce.Persona.Nome, misura, peso, stretto: stretto);
+        // un'altezza sola per tutti i caratteri: un nome in Serif o in Wide non fa più alta o più bassa la sua tessera
+        return new Border { Height = Math.Ceiling(misura * 1.3), Child = contenuto, VerticalAlignment = VerticalAlignment.Center };
     }
 
     // MARK: Elenco
@@ -190,24 +247,38 @@ public sealed class VistaClassifica : UserControl
     Control RigaClassifica(VoceClassifica voce, Action azione)
     {
         var io = voce.Persona.Amicizia == StatoAmicizia.Io;
-        var posto = Testo($"{voce.Posto}", 13, Peso.Semi, io ? "AccentoTesto" : "Inchiostro3").Cifre();
+        // chi ha i bonus dei membri ha dietro la riga il suo banner, fermo, con un velo scuro
+        var banner = BannerDi(voce);
+        var scuro = banner is not null;
+        var posto = Testo($"{voce.Posto}", 13, Peso.Semi, io ? "AccentoTesto" : (scuro ? "Inchiostro2" : "Inchiostro3")).Cifre();
         posto.Width = 30;
         posto.TextAlignment = TextAlignment.Right;
-        var nome = Testo(voce.Persona.Nome, 13, Peso.Semi);
+        var nome = NomeVoce(voce, 13, Peso.Semi, 0, scuro);
         var handle = Testo("@" + voce.Persona.Handle, 12, Peso.Medio, "Inchiostro2");
-        var ore = Testo(voce.Secondi.ComeOre(), 13, io ? Peso.Semi : Peso.Medio, io ? "Inchiostro" : "Inchiostro2").Cifre();
-        var fila = FilaLarga(12, posto, new Avatar(app.Rete, voce.Persona.Foto, voce.Persona.Nome, 34, voce.Persona.Colore), nome, handle, new Panel().Allarga(), ore);
+        var ore = Testo(voce.Secondi.ComeOre(), 13, io ? Peso.Semi : Peso.Medio, io || scuro ? "Inchiostro" : "Inchiostro2").Cifre();
+        // la foto sta sul piano nella mia riga e passandoci sopra, sul fondo nelle altre: il bordo fra foto e anello prende quel colore
+        Control Foto(bool sopra) => FotoVoce(voce, 34, scuro ? FondoVoce.BordoSulBanner : ColoreTema(io || sopra ? "Piano" : "Fondo"), scuro);
+        var foto = new ContentControl { Content = Foto(false) };
+        var fila = FilaLarga(12, posto, foto, nome, handle, new Panel().Allarga(), ore);
         foreach (var c in fila.Children) c.VerticalAlignment = VerticalAlignment.Center;
         fila.Margin = new Thickness(6, 0, 14, 0);
+        var fondoVoce = banner is { } url ? new FondoVoce(app.Rete, url, 14, true, FondoVoce.VeloRiga(false)) : null;
         var fondo = new Border { CornerRadius = new CornerRadius(14), Opacity = io ? 1 : 0 }.Fondo("Piano");
-        var riga = new Panel { Height = 48, Background = Brushes.Transparent, Children = { fondo, fila } };
-        var b = Premi(riga, azione, $"{voce.Posto.Ordinale()} place, {voce.Persona.Nome}, {voce.Secondi.ComeOre()}" + (io ? ", that's you" : ""));
+        var riga = new Panel { Height = 48, Background = Brushes.Transparent, Children = { fondoVoce is not null ? fondoVoce : fondo, fila } };
+        var b = Premi(scuro ? ScuroSopra(riga) : riga, azione, $"{voce.Posto.Ordinale()} place, {voce.Persona.Nome}, {voce.Secondi.ComeOre()}" + (io ? ", that's you" : ""));
         b.RenderTransform = null;
         ToolTip.SetTip(b, null);
-        if (!io)
+        // l'anello ha un bordo del colore del fondo: passandoci sopra la foto si rifà con quello del piano
+        var anelloSuFondo = voce.Aspetto is { AnelloFoto: not null } && !scuro && !io;
+        if (fondoVoce is not null)
         {
-            b.PointerEntered += (_, _) => fondo.Opacity = 1;
-            b.PointerExited += (_, _) => fondo.Opacity = 0;
+            b.PointerEntered += (_, _) => fondoVoce.ImpostaVelo(FondoVoce.VeloRiga(true));
+            b.PointerExited += (_, _) => fondoVoce.ImpostaVelo(FondoVoce.VeloRiga(false));
+        }
+        else if (!io)
+        {
+            b.PointerEntered += (_, _) => { fondo.Opacity = 1; if (anelloSuFondo) foto.Content = Foto(true); };
+            b.PointerExited += (_, _) => { fondo.Opacity = 0; if (anelloSuFondo) foto.Content = Foto(false); };
         }
         return b;
     }

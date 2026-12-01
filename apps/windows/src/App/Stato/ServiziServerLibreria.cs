@@ -123,6 +123,7 @@ public sealed class ServerLibreria(Server server) : IServizioLibreria
             Id = lista.Id, Tipo = TipoRaccolta.Playlist, Titolo = lista.Name, Sottotitolo = lista.Owner.DisplayName, Descrizione = lista.Description,
             Copertina = Converti.Media(lista.Cover, Client), Visibilita = visibilita, Collaborativa = lista.Collaborative,
             Collaboratori = collaboratori, Proprietario = proprietario, Mia = lista.Role == PlaylistRole.Owner, Seguita = lista.Role == PlaylistRole.Follower,
+            Fissata = lista.Role == PlaylistRole.Owner && lista.Pinned,
             Seguaci = lista.Visibility == PlaylistVisibility.Public ? lista.Followers : null,
             Voci = pagina.Items.Select(voce => new VoceRaccolta(voce.Id, voce.Track,
                 voce.AddedBy is { } da && chi.TryGetValue(da, out var p) ? p : null, voce.AddedAt.Date)).ToList(),
@@ -184,6 +185,7 @@ public sealed class ServerLibreria(Server server) : IServizioLibreria
             };
             if (visibilita != prima.Visibility) patch = patch with { Visibility = visibilita };
             if (raccolta.Collaborativa != prima.Collaborative) patch = patch with { Collaborative = raccolta.Collaborativa };
+            if (raccolta.Fissata != prima.Pinned) patch = patch with { Pinned = raccolta.Fissata };
             if (patch == new PlaylistPatch()) return;
             await AlServer.Fai(() => client.UpdatePlaylistAsync(id, patch));
         }

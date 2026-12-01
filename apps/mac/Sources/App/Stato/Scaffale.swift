@@ -72,9 +72,39 @@ final class Scaffale {
 
     private func leggi(_ app: AppModel) async {
         guard let lette = try? await app.servizi.libreria.playlist() else { return }
-        playlist = lette
+        let ordinate = Self.ordina(lette)
+        playlist = ordinate
         // la fila a sinistra mostra le stesse playlist
-        app.playlist = lette.map { PlaylistBreve(id: $0.id, nome: $0.titolo, copertina: $0.figura) }
+        app.playlist = ordinate.map { PlaylistBreve(id: $0.id, nome: $0.titolo, copertina: $0.figura) }
+    }
+
+    // MARK: Playlist fissate
+
+    /// Quante playlist si possono fissare in cima alla libreria.
+    static let massimoFissate = 3
+
+    /// Le playlist con quelle fissate in cima; fra loro e fra le altre l'ordine resta quello di prima.
+    static func ordina(_ elenco: [Raccolta]) -> [Raccolta] {
+        elenco.filter { $0.mia && $0.fissata } + elenco.filter { !($0.mia && $0.fissata) }
+    }
+
+    /// Quante delle mie sono fissate adesso.
+    var quanteFissate: Int { playlist.filter { $0.mia && $0.fissata }.count }
+
+    /// Si può fissare se è mia e c'è ancora posto; una già fissata si può sempre togliere.
+    func puoFissare(_ lista: Raccolta) -> Bool { lista.mia && (lista.fissata || quanteFissate < Self.massimoFissate) }
+
+    /// Fissa o toglie una playlist mia dalla cima della libreria. Il server tiene la scelta (`pinned`): la vedono anche gli
+    /// altri apparecchi. Oltre il massimo non fa niente: l'interfaccia non lo offre nemmeno.
+    func fissa(_ lista: Raccolta, _ acceso: Bool, in app: AppModel) {
+        guard lista.mia, lista.fissata != acceso, !acceso || puoFissare(lista) else { return }
+        var nuova = lista
+        nuova.fissata = acceso
+        Task {
+            try? await app.servizi.libreria.salva(nuova)
+            // com'è davvero sul server, anche se non è andata
+            await self.cambiata(app)
+        }
     }
 
     // MARK: Azioni

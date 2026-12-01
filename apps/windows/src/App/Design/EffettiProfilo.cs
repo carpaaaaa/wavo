@@ -146,7 +146,7 @@ public sealed class TintaProfilo
     public bool Scuro { get; }
     public ThemeVariant Schema => Scuro ? ThemeVariant.Dark : ThemeVariant.Light;
     /// <summary>Il colore della scheda dove sta la foto: fa da bordo fra la foto e il banner.</summary>
-    public Color Bordo { get; }
+    public Color Bordo { get; private set; }
     /// <summary>Il nome colorato, la sfumatura del nome, l'ombra piena del rilievo, l'anello, il lampo del luccichio.</summary>
     public Color Nome { get; }
     public IReadOnlyList<Color> SfumatoNome { get; }
@@ -225,6 +225,17 @@ public sealed class TintaProfilo
         Rilievo = (fonte is { } f1 ? f1.Dentro(scuro ? 0.52 : 0.74, 0.14) : Grigio(scuro ? 0.45 : 0.8)).Colore;
         Anello = (fonte is { } f2 ? f2.Dentro(scuro ? 0.78 : 0.55, 0.13) : Grigio(scuro ? 0.95 : 0.22)).Colore;
         Lampo = (fonte is { } f3 ? f3.Dentro(scuro ? 0.97 : 0.66, scuro ? 0.05 : 0.17) : Grigio(scuro ? 1 : 0.55)).Colore;
+    }
+
+    /// <summary>
+    /// Le stesse tinte con un altro bordo fra la foto e l'anello: nella classifica la foto non sta sulla scheda del profilo
+    /// ma sul piano, sul fondo o sul banner della voce, e il bordo prende quel colore.
+    /// </summary>
+    public TintaProfilo ConBordo(Color bordo)
+    {
+        var copia = (TintaProfilo)MemberwiseClone();
+        copia.Bordo = bordo;
+        return copia;
     }
 
     /// <summary>Il pennello della sfumatura del fondo.</summary>

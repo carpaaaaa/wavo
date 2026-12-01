@@ -219,6 +219,7 @@ enum PersoneProva {
             $0.descrizione = raccolta.descrizione
             $0.visibilita = raccolta.visibilita
             $0.collaborativa = raccolta.collaborativa
+            $0.fissata = raccolta.fissata
             // seguirla conta una persona in più, come sul server
             if $0.seguita != raccolta.seguita, let seguaci = $0.seguaci { $0.seguaci = max(0, seguaci + (raccolta.seguita ? 1 : -1)) }
             $0.seguita = raccolta.seguita

@@ -34,9 +34,22 @@ public interface IMotoreWeb
     IPlaybackSource Sorgente { get; }
     bool? Entrato { get; }
 
-    /// <summary>Carica e fa partire il brano; falso se quello che ha trovato la sorgente non è una pagina del sito.</summary>
-    Task<bool> Carica(string id, Playable trovato, string? album);
+    /// <summary>
+    /// Carica il brano e, con <paramref name="parte"/>, lo fa partire; falso se quello che ha trovato la sorgente non è
+    /// una pagina del sito.
+    /// </summary>
+    Task<bool> Carica(string id, Playable trovato, string? album, bool parte = true);
     void Prepara(string id, Playable? trovato, string? album);
+    /// <summary>
+    /// Passa subito al brano preparato, se è quello e se è già caricato e fermo nella piastra di riserva; falso se no
+    /// (allora non cambia niente). Il passaggio si annuncia con <see cref="Passato"/>.
+    /// </summary>
+    bool SaltaAlPreparato(string id);
+    /// <summary>
+    /// Play o pausa chiesti mentre il brano <paramref name="id"/> si carica: valgono per lui, anche se il caricamento
+    /// non è ancora cominciato. Una pausa ferma anche il brano di prima, se suona ancora.
+    /// </summary>
+    void Vuole(string id, bool suona);
     void Suona();
     void Pausa();
     void Vai(double secondi);
@@ -76,12 +89,12 @@ public sealed class ComandiInAttesa
     int turno;
     bool parte = true;
 
-    /// <summary>Un caricamento: il suo turno. Quelli chiesti prima non valgono più.</summary>
-    public int Carica()
+    /// <summary>Un caricamento, che parte da solo o arriva fermo: il suo turno. Quelli chiesti prima non valgono più.</summary>
+    public int Carica(bool suona = true)
     {
         lock (gate)
         {
-            parte = true;
+            parte = suona;
             return ++turno;
         }
     }
@@ -283,20 +296,32 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
         set { regolazioni = value; if (motore is not null) motore.Settings = Impostazioni(value); }
     }
 
-    public async Task<bool> Carica(string id, Playable trovato, string? album)
+    public async Task<bool> Carica(string id, Playable trovato, string? album, bool parte = true)
     {
         if (WebItem.From(id, trovato, album) is not { } voce) return false;
-        var mio = comandi.Carica();
+        var mio = comandi.Carica(parte);
         var m = await Pronto();
         // mentre le piastre si aprivano può essere arrivato un altro brano, un Ferma o una pausa
-        var (vale, parte) = comandi.Esito(mio);
+        var (vale, ancoraParte) = comandi.Esito(mio);
         if (!vale) return true;
-        await m.LoadAsync(voce, autoplay: parte);
+        await m.LoadAsync(voce, autoplay: ancoraParte);
         return true;
     }
 
     public void Prepara(string id, Playable? trovato, string? album) =>
         motore?.PrepareNext(trovato is null ? null : WebItem.From(id, trovato, album));
+
+    public bool SaltaAlPreparato(string id) => motore?.TrySkipToPrepared(id) ?? false;
+
+    public void Vuole(string id, bool suona)
+    {
+        if (suona) comandi.Suona(); else comandi.Pausa();
+        if (motore?.Current is not { } ora) return;
+        // il brano nuovo è già nella piastra: il comando va a lui
+        if (ora.Id == id) { if (suona) motore.Play(); else motore.Pause(); }
+        // c'è ancora quello di prima: si ferma su una pausa, e non riparte su un play (partirà il nuovo, appena caricato)
+        else if (!suona) motore.Pause();
+    }
 
     public void Suona() { comandi.Suona(); motore?.Play(); }
     public void Pausa() { comandi.Pausa(); motore?.Pause(); }

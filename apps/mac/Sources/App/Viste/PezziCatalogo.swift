@@ -170,6 +170,12 @@ struct SchedaRaccolta: View {
     var sotto = ""
     var tonda = false
     var suona: (() -> Void)? = nil
+    /// Per le mie playlist: fissa o toglie la puntina (in cima alla libreria, al massimo tre).
+    var fissa: (() -> Void)? = nil
+    /// Vero se è già fissata: la puntina resta sempre in vista, in un angolo della figura.
+    var fissata = false
+    /// Falso quando le tre puntine sono già usate: quella di una non fissata non si offre.
+    var puoFissare = true
     let apri: () -> Void
 
     @State private var su = false
@@ -220,6 +226,33 @@ struct SchedaRaccolta: View {
                         .offset(y: su || fermo ? 0 : 4)
                         .accessibilityLabel("Play \(sopra)")
                     }
+            }
+        }
+        .overlay(alignment: .top) {
+            if let fissa, fissata || puoFissare {
+                // la puntina nell'angolo in alto a destra: sempre in vista se è fissata, passandoci sopra se no
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        Button(action: fissa) {
+                            Icona(fissata ? "pin.fill" : "pin", misura: 13, peso: .semibold)
+                                .foregroundStyle(fissata ? Tema.fondo : Tema.inchiostro)
+                                .frame(width: 30, height: 30)
+                                .background(fissata ? Tema.inchiostro : Tema.piano, in: .circle)
+                                .contentShape(.circle)
+                        }
+                        .buttonStyle(Premuto())
+                        .padding(8)
+                        .opacity(fissata || su ? 1 : 0)
+                        .accessibilityLabel(fissata ? "Unpin \(sopra)" : "Pin \(sopra) to the top")
+                    }
+            }
+        }
+        // la stessa scelta dal tasto destro; con le tre puntine già usate la voce c'è ma è spenta e lo dice
+        .contextMenu {
+            if let fissa {
+                Button(fissata ? "Unpin from the top" : (puoFissare ? "Pin to the top" : "Pin to the top (3 already pinned)"), action: fissa)
+                    .disabled(!fissata && !puoFissare)
             }
         }
         .onHover { su = $0 }

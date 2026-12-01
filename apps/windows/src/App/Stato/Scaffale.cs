@@ -28,6 +28,34 @@ public sealed class Scaffale(AppModel app) : Osservabile
     /// <summary>L'ultima ricerca fatta, per ritrovarla tornando alla pagina.</summary>
     public (string Testo, RisultatiRicerca Risultati)? UltimaRicerca { get; set; }
 
+    /// <summary>Quante playlist si possono fissare in cima alla libreria.</summary>
+    public const int MassimoFissate = 3;
+
+    /// <summary>Le playlist con quelle fissate in cima; fra loro e fra le altre l'ordine resta quello di prima.</summary>
+    public static IReadOnlyList<Raccolta> Ordina(IReadOnlyList<Raccolta> elenco) => elenco.OrderByDescending(r => r.Mia && r.Fissata).ToList();
+
+    /// <summary>Quante delle mie sono fissate adesso.</summary>
+    public int QuanteFissate => playlist.Count(r => r.Mia && r.Fissata);
+
+    /// <summary>Si può fissare se è mia e c'è ancora posto; una già fissata si può sempre togliere.</summary>
+    public bool PuoFissare(Raccolta lista) => lista.Mia && (lista.Fissata || QuanteFissate < MassimoFissate);
+
+    /// <summary>
+    /// Fissa o toglie una playlist mia dalla cima della libreria. Il server tiene la scelta (<c>pinned</c>): la vedono anche
+    /// gli altri apparecchi. Oltre il massimo non fa niente: l'interfaccia non lo offre nemmeno.
+    /// </summary>
+    public void Fissa(Raccolta lista, bool fissa)
+    {
+        if (!lista.Mia || lista.Fissata == fissa || (fissa && !PuoFissare(lista))) return;
+        Lavori.Avvia(async () =>
+        {
+            try { await app.Servizi.Libreria.Salva(lista with { Fissata = fissa }); }
+            catch (Exception) { }
+            // com'è davvero sul server, anche se non è andata
+            await Cambiata();
+        });
+    }
+
     /// <summary>Le playlist in cui posso mettere brani.</summary>
     public IReadOnlyList<Raccolta> Mie => playlist.Where(p => p.Mia).ToList();
 
@@ -57,7 +85,7 @@ public sealed class Scaffale(AppModel app) : Osservabile
     {
         try
         {
-            playlist = await app.Servizi.Libreria.Playlist();
+            playlist = Ordina(await app.Servizi.Libreria.Playlist());
             // la fila a sinistra mostra le stesse playlist
             app.Playlist = playlist.Select(p => new PlaylistBreve(p.Id, p.Titolo, p.Figura)).ToList();
             Avvisa(nameof(PlaylistLette));

@@ -210,6 +210,15 @@ public sealed class Lettore : Osservabile
     /// <summary>Dove portare il brano appena caricato (in una jam si entra a brano già iniziato).</summary>
     double? posizioneIniziale;
 
+    /// <summary>Una pausa chiesta mentre il brano si cerca e si carica: allora arriva fermo.</summary>
+    bool pausaInCaricamento;
+    /// <summary>Quando è partito l'ultimo brano (<see cref="Environment.TickCount64"/>): un play/pausa subito dopo è il secondo clic di un doppio clic.</summary>
+    long avviatoIl;
+    /// <summary>Sotto questo tempo dalla partenza, un play/pausa durante il caricamento non vale.</summary>
+    const long DoppioClicMs = 600;
+    /// <summary>I brani già cercati in anticipo (la riga sotto il puntatore).</summary>
+    readonly HashSet<string> anticipati = [];
+
     // Il tempo per finta
     bool fintoSuona;
     double fintoBase;
@@ -226,10 +235,12 @@ public sealed class Lettore : Osservabile
         get
         {
             if (PerFinta) return fintoSuona;
-            if (InCaricamento) return true;
+            // mentre si carica vale quello che si è chiesto: parte da solo, salvo una pausa chiesta intanto
+            if (InCaricamento) return !pausaInCaricamento;
             return attivo switch
             {
-                Quale.Web => motore?.Stato is StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita,
+                // la piastra che carica il brano dopo (avanti, fine del brano) sta per suonare: niente icona di pausa a metà
+                Quale.Web => motore?.Stato is StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita or StatoWeb.Carica,
                 _ => motoreFile?.State.Kind is EngineStateKind.Playing or EngineStateKind.Buffering,
             };
         }
@@ -309,6 +320,9 @@ public sealed class Lettore : Osservabile
     public void Suona(Track brano, IReadOnlyList<Track>? nuova = null)
     {
         if (Stanza is { } s) { s.SuonaSubito(brano); return; }
+        // lo stesso brano che si sta ancora caricando (il doppio clic sulla riga, dopo il clic sul suo tasto): non si
+        // ricomincia da capo, che vorrebbe dire aspettare di nuovo; cambia solo la coda
+        var giaInArrivo = !PerFinta && InCaricamento && Corrente?.Key == brano.Key;
         Corrente = brano;
         posizioneIniziale = null;
         coda = nuova is { Count: > 0 } ? nuova.ToList() : [brano];
@@ -318,6 +332,12 @@ public sealed class Lettore : Osservabile
         Automatici.Clear();
         if (Casuale) Mescola(true);
         CodaCambiata();
+        if (giaInArrivo)
+        {
+            // chi preme play lo vuole sentire, anche se nel frattempo era stata chiesta una pausa
+            if (pausaInCaricamento) Vuole(suona: true);
+            return;
+        }
         Avvia(brano);
     }
 
@@ -343,12 +363,21 @@ public sealed class Lettore : Osservabile
             Avvisa(nameof(Suonando));
             return;
         }
+        // mentre il brano nuovo si cerca e si carica, play e pausa valgono per lui e non per quello di prima, che può
+        // suonare ancora: prima il secondo clic di un doppio clic fermava quello vecchio, e il nuovo arrivava in pausa
+        if (InCaricamento)
+        {
+            if (Environment.TickCount64 - avviatoIl < DoppioClicMs) return;
+            Vuole(suona: pausaInCaricamento);
+            return;
+        }
         if (attivo == Quale.Web)
         {
             if (motore is null) { if (Corrente is { } c) Avvia(c); return; }
             switch (motore.Stato)
             {
-                case StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita: motore.Pausa(); break;
+                // anche mentre la piastra carica il brano dopo: l'icona mostra la pausa, e la pausa si fa
+                case StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita or StatoWeb.Carica: motore.Pausa(); break;
                 case StatoWeb.Finito or StatoWeb.Fermo or StatoWeb.Errore or StatoWeb.Bloccato:
                     if (Corrente is { } c)
                     {
@@ -406,9 +435,56 @@ public sealed class Lettore : Osservabile
             if (RiproduzioneAutomatica) { aspettaAltri = true; RifornisciSubito(); }
             return;
         }
-        Corrente = prossimo;
         posizioneIniziale = null;
+        // il brano dopo è già pronto nell'altra piastra: parte da lì all'istante (chi lo segue è Segui)
+        if (SaltaAlPreparato(prossimo)) return;
+        Corrente = prossimo;
         Avvia(prossimo);
+    }
+
+    /// <summary>
+    /// Passa al brano dopo già caricato e fermo nella piastra di riserva del lettore web: niente ricerca e niente
+    /// caricamento, si sente subito. Falso se non è lì pronto (allora si carica come sempre).
+    /// </summary>
+    bool SaltaAlPreparato(Track prossimo)
+    {
+        if (PerFinta || InCaricamento || attivo != Quale.Web || motore is null || Corrente is null) return false;
+        if (!motore.SaltaAlPreparato(prossimo.Key)) return false;
+        // di solito Segui ha già seguito il passaggio, perché il motore lo dice subito; se no si allinea qui
+        if (Corrente != prossimo) { Corrente = prossimo; MotoreCambiato(); RaccontaOra(); }
+        pausaInCaricamento = false;
+        avviatoIl = Environment.TickCount64;
+        return true;
+    }
+
+    /// <summary>
+    /// Play o pausa chiesti mentre il brano si carica: si ricordano (il brano arriva fermo o parte da solo) e si danno
+    /// subito al motore che lo sta già caricando. Una pausa ferma anche il brano di prima, se suonava ancora.
+    /// </summary>
+    void Vuole(bool suona)
+    {
+        pausaInCaricamento = !suona;
+        if (Corrente is { } c) motore?.Vuole(c.Key, suona);
+        if (!suona && motoreFile?.State.Kind is EngineStateKind.Playing or EngineStateKind.Buffering) motoreFile.Pause();
+        Avvisa(nameof(Suonando));
+        RaccontaOra();
+    }
+
+    /// <summary>
+    /// Cerca in anticipo dove suona un brano (la riga sotto il puntatore): al clic la ricerca è già fatta e il brano
+    /// parte prima. Una volta per brano; la ricerca che è già in corso per lo stesso brano non si ripete.
+    /// </summary>
+    public void Anticipa(Track brano)
+    {
+        if (PerFinta || Stanza is not null || risolutore is not { } r || brano.Key == Corrente?.Key) return;
+        if (anticipati.Count > 500) anticipati.Clear();
+        if (!anticipati.Add(brano.Key)) return;
+        _ = AnticipaOra(r, brano);
+    }
+
+    static async Task AnticipaOra(SourceResolver r, Track brano)
+    {
+        try { await r.ResolveAsync(brano); } catch (Exception) { }
     }
 
     public void Indietro()
@@ -782,6 +858,8 @@ public sealed class Lettore : Osservabile
             return;
         }
         var mia = ++richiesta;
+        pausaInCaricamento = false;
+        avviatoIl = Environment.TickCount64;
         InCaricamento = true;
         _ = Risolvi(brano, mia);
     }
@@ -863,7 +941,8 @@ public sealed class Lettore : Osservabile
         if (attivo == Quale.File) motoreFile?.Stop();
         attivo = Quale.Web;
         bool caricato;
-        try { caricato = await motore.Carica(brano.Key, trovato, Album(brano)); }
+        var inizio = DateTimeOffset.UtcNow;
+        try { caricato = await motore.Carica(brano.Key, trovato, Album(brano), parte: !pausaInCaricamento); }
         catch (Exception e)
         {
             DiarioAccesso.Scrivi("player", $"web load threw {DiarioAccesso.Descrivi(e)}");
@@ -874,6 +953,9 @@ public sealed class Lettore : Osservabile
             return;
         }
         if (mia != richiesta || Corrente?.Key != brano.Key) return;
+        // i caricamenti lenti nel diario: senza, «parte piano» non si può capire dopo
+        var secondi = (DateTimeOffset.UtcNow - inizio).TotalSeconds;
+        if (secondi > 2) DiarioAccesso.Scrivi("player", $"web load {brano.Key} -> {motore.Stato} in {secondi:0.0} s");
         InCaricamento = false;
         if (!caricato)
         {
@@ -897,7 +979,7 @@ public sealed class Lettore : Osservabile
         var file = AccendiFile();
         if (attivo == Quale.Web) motore?.Ferma();
         attivo = Quale.File;
-        Osserva(file.Load(VoceFile(brano, trovato), autoplay: true));
+        Osserva(file.Load(VoceFile(brano, trovato), autoplay: !pausaInCaricamento));
         InCaricamento = false;
         if (SoloAnteprima) AvvisoBrano = "Preview only";
         RaccontaOra();

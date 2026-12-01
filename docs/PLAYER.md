@@ -312,16 +312,31 @@ default. Zero means really off: the next track starts when the current one ends.
 |---|---|---|
 | Decks | 2 web views; the idle one loads the next track paused | 2 decks with scheduled start |
 | Ask the app for the next track | remaining <= 12 + crossfade + 10 s | remaining <= max(30, crossfade + 10) s |
-| Load the next track | remaining <= 12 s + effective crossfade | as soon as it is prepared |
+| Load the next track | remaining <= 12 s + effective crossfade; Windows also once the current track has played 4 s (`EarlyPrepareAfter`) | as soon as it is prepared |
 | No crossfade when | crossfade 0; smart on and both have the same album id (no check for an empty id); current duration < 2 * crossfade + 1 | crossfade 0; smart on and same non empty album id |
 | Length of the crossfade | starts when remaining <= crossfade and > 0.3 s, lasts the remaining time | at most half of each track; shortened to start no earlier than now + 0.45 s; under 20 ms becomes gapless |
 | Curve | equal power on gain: `g = sqrt(from^2 * (1 - w) + to^2 * w)`, `w = sin^2(p * pi / 2)` | `sin(t * pi / 2)` in, `cos(t * pi / 2)` out (float32) |
 | Gapless | the next track plays when the current ends; if not loaded yet, it starts as soon as it is | the next deck starts at the exact host time of the end |
-| Pressed next, previous or jump (the Mac app calls `load`) | the prepared deck is stopped and dropped, the active deck loads the new video: no fade | the new track loads on the other deck while the playing one fades out in 0.15 s; the prepared track is dropped |
+| Pressed next, previous or jump (the Mac app calls `load`) | the prepared deck is stopped and dropped, the active deck loads the new video: no fade. Windows: next uses the prepared deck when it holds that track already loaded and paused (`TrySkipToPrepared`), so it plays at once | the new track loads on the other deck while the playing one fades out in 0.15 s; the prepared track is dropped |
 | Other | a seek during a crossfade ends it; a paused crossfade waits; old deck stopped at fade + 0.6 s | optional silence trim (not used by the Mac app); 10 ms anti click ramps on start, pause and seek; non manual switch fades 0.012 s |
 
 In a crossfade each file deck's limiter keeps its share of the ceiling, `g / (g + g_other)` (`FadeEnvelope.overlapShare`),
 so the sum never clips. Fixture: `fades.json` (file engine curves, envelopes and `TransitionPlanner.plan`).
+
+A gapless web transition announces the transition before the end of the old track (both clients since 1 December
+2026): the other order made the app start the next track again from the top, over the one that had just started.
+
+Windows only, measured on 1 December 2026 with `tools/Diag --app --fluidita`:
+
+- **Stalls** (`WebDeck` guard, every 0.5 s while a deck should play): position frozen in loading or buffering within
+  5 s of the end for 2.5 s ends the track as if the page had said so (the page sometimes never sends `ended` at the end
+  of the file, and the next track never started); frozen for 8 s anywhere else asks the page for the same video again
+  from that position, once per load, without a new load (whoever waits for it keeps waiting).
+- **Play or pause while a track is still being found and loaded** applies to that track, not to the one before (which
+  may still be playing): the button shows the intent, a pause makes the track arrive paused (`Carica(parte: false)`),
+  and a second press within 600 ms of the start is ignored (the second click of a double click). Pressing play again on
+  the track that is still loading only replaces the queue.
+- **Hovering a track row for 250 ms** resolves it in the background (once per track), so a click skips the search.
 
 ## 11. Loudness
 

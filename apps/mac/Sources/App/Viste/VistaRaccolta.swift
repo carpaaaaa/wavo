@@ -1,4 +1,5 @@
 import AppKit
+import PlayerCore
 import PlayerModels
 import SwiftUI
 
@@ -23,6 +24,13 @@ struct VistaRaccolta: View {
     @State private var scheda: SchedaPlaylist = Prova.valore("PROVA_REGISTRO") != nil ? .attivita : .brani
     /// Per un album: se sta nella libreria.
     @State private var salvato = false
+    /// I brani consigliati in fondo a una mia playlist, quelli già mostrati (il ricaricamento non li ripete) e se se ne cercano.
+    @State private var consigliati: [Track] = []
+    @State private var consigliatiVisti: Set<String> = []
+    @State private var cercoConsigli = false
+    @State private var richiestaConsigli = 0
+    /// Quanti brani consigliati si mostrano.
+    private static let quantiConsigliati = 5
 
     private var scaffale: Scaffale { .comune }
     private var libreria: any ServizioLibreria { app.servizi.libreria }
@@ -44,6 +52,7 @@ struct VistaRaccolta: View {
                                 RegistroPlaylist(id: id).padding(.top, 10)
                             } else {
                                 elenco(raccolta).padding(.top, 14)
+                                consigli
                             }
                         }
                         .padding(.horizontal, Tema.margine)
@@ -284,6 +293,78 @@ struct VistaRaccolta: View {
         }
     }
 
+    // MARK: Consigliati
+
+    /// I consigli ci sono per le mie playlist con almeno un brano da cui partire.
+    private var puoAvereConsigli: Bool {
+        tipo == .playlist && raccolta?.mia == true && !voci.isEmpty && app.lettore.trovaAltri != nil
+    }
+
+    /// In fondo a una mia playlist: cinque brani da aggiungere, scelti su quello che c'è dentro. «Refresh» ne cerca altri
+    /// cinque; il «+» aggiunge un brano e un altro prende il suo posto. Ascoltarne uno fa partire anche gli altri e poi i
+    /// brani consigliati a partire da lì, senza fine (la riproduzione automatica di sempre).
+    @ViewBuilder private var consigli: some View {
+        if puoAvereConsigli, !consigliati.isEmpty || cercoConsigli {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        TitoloSezione("Recommended")
+                        Text("Songs to add, picked from what's in this playlist").carattere(12).foregroundStyle(Tema.inchiostro2)
+                    }
+                    Pillola(titolo: "Refresh", quieta: true) { Task { await cercaConsigli(nuovi: true) } }
+                        .disabled(cercoConsigli)
+                }
+                if consigliati.isEmpty {
+                    Text("Looking for songs")
+                        .carattere(13).foregroundStyle(Tema.inchiostro2)
+                        .padding(.top, 18).padding(.bottom, 8)
+                } else {
+                    LazyVStack(spacing: 2) {
+                        ForEach(consigliati) { brano in
+                            RigaBrano(brano: brano, coda: consigliati, aggiungiQui: { aggiungiConsigliato(brano) })
+                        }
+                    }
+                    .padding(.horizontal, -RigaBrano.sporgenza)
+                }
+            }
+            .padding(.top, 36)
+        }
+    }
+
+    /// Cerca i brani consigliati, a partire da un brano della playlist scelto a caso. `nuovi` li cambia tutti (il
+    /// ricaricamento); se no si tengono quelli che ci sono ancora e si completano fino a cinque. Non si ripete mai un
+    /// brano che è già nella playlist o che si è già visto qui.
+    private func cercaConsigli(nuovi: Bool) async {
+        guard puoAvereConsigli, let trova = app.lettore.trovaAltri, let seme = voci.randomElement()?.brano else { return }
+        richiestaConsigli += 1
+        let mia = richiestaConsigli
+        let inPlaylist = Set(voci.map { SongIdentity.key($0.brano) })
+        let tengo = nuovi ? [] : consigliati.filter { !inPlaylist.contains(SongIdentity.key($0)) }
+        if tengo.count >= Self.quantiConsigliati {
+            consigliati = Array(tengo.prefix(Self.quantiConsigliati))
+            cercoConsigli = false
+            return
+        }
+        cercoConsigli = true
+        if nuovi { consigliati = [] }
+        var evitare = inPlaylist.union(consigliatiVisti)
+        evitare.formUnion(tengo.map { SongIdentity.key($0) })
+        let trovati = await trova(seme, evitare, [], Self.quantiConsigliati - tengo.count)
+        // nel frattempo può essere partita un'altra ricerca, o la playlist può essere cambiata: vale solo l'ultima
+        guard mia == richiestaConsigli else { return }
+        var visti = Set<String>()
+        let tutti = (tengo + trovati).filter { visti.insert(SongIdentity.key($0)).inserted }
+        withAnimation(Tema.breve) { consigliati = Array(tutti.prefix(Self.quantiConsigliati)) }
+        consigliatiVisti.formUnion(trovati.map { SongIdentity.key($0) })
+        cercoConsigli = false
+    }
+
+    /// Il «+»: il brano entra nella playlist, sparisce dai consigliati e un altro prende il suo posto.
+    private func aggiungiConsigliato(_ brano: Track) {
+        withAnimation(Tema.breve) { consigliati.removeAll { $0.key == brano.key } }
+        scaffale.aggiungi([brano], a: id, in: app)
+    }
+
     private func corrisponde(_ brano: Track, _ cercato: String) -> Bool {
         brano.title.localizedStandardContains(cercato) || brano.artistLine.localizedStandardContains(cercato)
             || (brano.album?.title.localizedStandardContains(cercato) ?? false)
@@ -303,6 +384,8 @@ struct VistaRaccolta: View {
             if tipo == .album {
                 salvato = ((try? await libreria.albumSalvati()) ?? []).contains { $0.id == id }
             }
+            // in fondo a una mia playlist, cinque brani da aggiungere: se ne mancano (la prima volta, o dopo averne aggiunto uno) si cercano
+            if puoAvereConsigli { Task { await cercaConsigli(nuovi: false) } }
         } catch is CancellationError {
         } catch {
             raccolta = nil

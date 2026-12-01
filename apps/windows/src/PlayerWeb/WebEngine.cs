@@ -167,6 +167,11 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
 
     /// <summary>Quanto prima della fine si carica il brano dopo, oltre alla dissolvenza.</summary>
     internal const double PrepareLead = 12;
+    /// <summary>
+    /// Dopo quanti secondi di ascolto il brano dopo si carica comunque, fermo nella piastra di riserva: così «avanti»
+    /// lo fa sentire all'istante (<see cref="TrySkipToPrepared"/>). Non subito, per non togliere banda all'inizio del brano in corso.
+    /// </summary>
+    internal const double EarlyPrepareAfter = 4;
 
     WebDeck Active => Decks[_activeIndex];
     WebDeck Standby => Decks[1 - _activeIndex];
@@ -305,6 +310,18 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
         Active.Seek(seconds);
         Anchor = Active.Position;
         Check();
+    }
+
+    /// <summary>
+    /// Passa al brano preparato solo se è quello chiesto ed è già caricato e fermo nella piastra di riserva: allora si
+    /// sente all'istante. Falso, e non cambia niente, se non è così.
+    /// </summary>
+    public bool TrySkipToPrepared(string id)
+    {
+        Environment.Dispatcher.VerifyAccess();
+        if (Current is null || Prepared?.Id != id || _preparation != Preparation.Ready) return false;
+        SkipToPrepared();
+        return true;
     }
 
     /// <summary>Passa subito al brano preparato, se c'è.</summary>
@@ -491,7 +508,8 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
             return;
         }
         var fade = CrossfadeForNext;
-        if (_preparation == Preparation.Waiting && remaining <= PrepareLead + fade) LoadStandby();
+        var early = State == WebDeckState.Playing && Position >= EarlyPrepareAfter;
+        if (_preparation == Preparation.Waiting && (remaining <= PrepareLead + fade || early)) LoadStandby();
         if (fade > 0 && _preparation == Preparation.Ready && State == WebDeckState.Playing && remaining <= fade && remaining > 0.3)
             BeginCrossfade(remaining);
     }
@@ -613,9 +631,11 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
         };
         old.Stop();
         old.SetGain(1);
+        // prima il passaggio, poi la fine del brano di prima: chi ascolta sa già che si è andati avanti. Al contrario, chi
+        // sentiva «finito» col brano vecchio ancora corrente faceva partire il brano dopo da capo, sopra quello appena partito
+        OnTransition?.Invoke(oldItem, next);
         NotifyEnded(oldItem);
         _endNotified = false;
-        OnTransition?.Invoke(oldItem, next);
         AskForNext();
     }
 

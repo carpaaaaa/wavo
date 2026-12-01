@@ -59,6 +59,8 @@ public sealed record Raccolta
     /// <summary>Vero se è mia e la posso modificare.</summary>
     public bool Mia { get; init; }
     public bool Seguita { get; init; }
+    /// <summary>Vero se l'ho fissata in cima alla libreria (si fissano solo le mie, al massimo <see cref="Scaffale.MassimoFissate"/>).</summary>
+    public bool Fissata { get; init; }
     /// <summary>Quante persone la seguono; null dove non si sa.</summary>
     public int? Seguaci { get; init; }
     public IReadOnlyList<VoceRaccolta> Voci { get; init; } = [];
@@ -81,7 +83,7 @@ public static class VisibilitaTesti
 
 public sealed record PaginaArtista(Artist Artista, IReadOnlyList<Track> Brani, IReadOnlyList<Album> Album, IReadOnlyList<Artist> Simili);
 
-public sealed record VoceClassifica(int Posto, Persona Persona, int Secondi)
+public sealed record VoceClassifica(int Posto, Persona Persona, int Secondi, Profilo? Aspetto = null)
 {
     public string Id => Persona.Id;
 }

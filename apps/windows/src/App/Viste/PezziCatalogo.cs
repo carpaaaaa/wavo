@@ -128,7 +128,11 @@ public sealed class SchedaBrano : Button
 /// </summary>
 public sealed class SchedaRaccolta : Panel
 {
-    public SchedaRaccolta(AppModel app, Uri? figura, string sopra, Action apri, string sotto = "", bool tonda = false, Action? suona = null)
+    /// <param name="fissa">Per le mie playlist: fissa o toglie la puntina (in cima alla libreria, al massimo tre).</param>
+    /// <param name="fissata">Vero se è già fissata: la puntina resta sempre in vista, in un angolo della figura.</param>
+    /// <param name="puoFissare">Falso quando le tre puntine sono già usate: quella di una non fissata non si offre.</param>
+    public SchedaRaccolta(AppModel app, Uri? figura, string sopra, Action apri, string sotto = "", bool tonda = false, Action? suona = null,
+                          Action? fissa = null, bool fissata = false, bool puoFissare = true)
     {
         var immagine = tonda ? new Copertina(app.Rete, figura?.Ridotta(500), 0, tonda: true) : new Copertina(app.Rete, figura?.Ridotta(500), nota: true);
         var quadrato = new Quadrato(immagine);
@@ -152,6 +156,29 @@ public sealed class SchedaRaccolta : Panel
             Children.Add(angolo);
             PointerEntered += (_, _) => TastoSopra.Mostra(tasto, true);
             PointerExited += (_, _) => TastoSopra.Mostra(tasto, false);
+        }
+        if (fissa is not null && (fissata || puoFissare))
+        {
+            // la puntina nell'angolo in alto a destra: sempre in vista se è fissata, passandoci sopra se no
+            var simbolo = new Icona { Nome = "pin", Misura = 14, Peso = PesoIcona.Semi }.Colore(Icona.ColoreProperty, fissata ? "Fondo" : "Inchiostro");
+            var cerchio = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Child = simbolo }.Fondo(fissata ? "Inchiostro" : "Piano");
+            var puntina = Premi(cerchio, fissa, fissata ? $"Unpin {sopra}" : $"Pin {sopra} to the top");
+            puntina.HorizontalAlignment = HorizontalAlignment.Right;
+            puntina.VerticalAlignment = VerticalAlignment.Top;
+            puntina.Margin = new Thickness(8);
+            puntina.Opacity = fissata ? 1 : 0;
+            Children.Add(new Quadrato(new Panel { Children = { puntina } }) { VerticalAlignment = VerticalAlignment.Top });
+            PointerEntered += (_, _) => puntina.Opacity = 1;
+            PointerExited += (_, _) => puntina.Opacity = fissata ? 1 : 0;
+        }
+        if (fissa is not null)
+        {
+            // la stessa scelta dal tasto destro; con le tre puntine già usate la voce c'è ma è spenta e lo dice
+            var voce = new MenuItem { Header = fissata ? "Unpin from the top" : puoFissare ? "Pin to the top" : "Pin to the top (3 already pinned)", IsEnabled = fissata || puoFissare };
+            voce.Click += (_, _) => fissa();
+            var menu = new ContextMenu();
+            menu.Items.Add(voce);
+            ContextMenu = menu;
         }
     }
 }

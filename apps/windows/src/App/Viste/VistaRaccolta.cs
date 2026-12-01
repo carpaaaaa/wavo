@@ -5,8 +5,10 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using App.Design;
 using App.Stato;
+using PlayerCore;
 using PlayerModels;
 using static App.Design.Pezzi;
 using static App.Design.Ui;
@@ -25,6 +27,13 @@ public sealed class VistaRaccolta : PaginaCheScorre
     /// <summary>Per un album: se sta nella libreria.</summary>
     bool salvato;
     ContentControl elenco = new();
+    /// <summary>I brani consigliati in fondo a una mia playlist, quelli già mostrati (il ricaricamento non li ripete) e se se ne cercano.</summary>
+    IReadOnlyList<Track> consigliati = [];
+    readonly HashSet<string> consigliatiVisti = [];
+    bool cercoConsigli;
+    int richiestaConsigli;
+    /// <summary>Quanti brani consigliati si mostrano.</summary>
+    public const int QuantiConsigliati = 5;
 
     IReadOnlyList<Track> Brani => voci.Select(v => v.Brano).ToList();
     bool SuonaDaQui => voci.Any(v => v.Brano.Key == App.Lettore.Corrente?.Key);
@@ -56,7 +65,12 @@ public sealed class VistaRaccolta : PaginaCheScorre
         catch (Avviso a) { raccolta = null; mancante = a.Testo; }
         catch (Exception) { raccolta = null; mancante = "Can't open this page"; }
         Ricostruisci();
+        // in fondo a una mia playlist, cinque brani da aggiungere: se ne mancano (la prima volta, o dopo averne aggiunto uno) si cercano
+        if (PuoAvereConsigli) Lavori.Avvia(() => CercaConsigli(false));
     }
+
+    /// <summary>I consigli ci sono per le mie playlist con almeno un brano da cui partire.</summary>
+    bool PuoAvereConsigli => tipo == TipoRaccolta.Playlist && raccolta is { Mia: true } && voci.Count > 0 && App.Lettore.TrovaAltri is not null;
 
     protected override Control Costruisci()
     {
@@ -65,7 +79,69 @@ public sealed class VistaRaccolta : PaginaCheScorre
         var comandi = Comandi(r);
         comandi.Margin = new Thickness(0, 22, 0, 0);
         elenco = new ContentControl { Content = Elenco(r), Margin = new Thickness(0, 14, 0, 0) };
-        return Pila(0, Intestazione(r), comandi, elenco);
+        return Pila(0, Intestazione(r), comandi, elenco, Consigli());
+    }
+
+    // MARK: Consigliati
+
+    /// <summary>
+    /// In fondo a una mia playlist: cinque brani da aggiungere, scelti su quello che c'è dentro. «Refresh» ne cerca altri
+    /// cinque; il «+» aggiunge un brano e un altro prende il suo posto. Ascoltarne uno fa partire anche gli altri e poi i
+    /// brani consigliati a partire da lì, senza fine (la riproduzione automatica di sempre).
+    /// </summary>
+    Control Consigli()
+    {
+        if (!PuoAvereConsigli || (consigliati.Count == 0 && !cercoConsigli)) return new Panel();
+        var ricarica = new Pillola("Refresh", () => Lavori.Avvia(() => CercaConsigli(true)), quieta: true) { VerticalAlignment = VerticalAlignment.Center };
+        ricarica.IsEnabled = !cercoConsigli;
+        var testa = FilaLarga(12, Pila(2, TitoloSezione("Recommended"), Testo("Songs to add, picked from what's in this playlist", 12, Peso.Medio, "Inchiostro2")).Allarga(), ricarica);
+        Control corpo = consigliati.Count == 0
+            ? Testo("Looking for songs", 13, Peso.Medio, "Inchiostro2").Margine(0, 18, 0, 8)
+            : RigaBrano.Colonna(consigliati.Select(b => (Control)new RigaBrano(App, b, consigliati, copertina: true, artista: true, album: true,
+                                                                               aggiungiQui: () => AggiungiConsigliato(b))));
+        var pila = Pila(12, testa, corpo);
+        pila.Margin = new Thickness(0, 36, 0, 0);
+        return pila;
+    }
+
+    /// <summary>
+    /// Cerca i brani consigliati, a partire da un brano della playlist scelto a caso. <paramref name="nuovi"/> li cambia tutti
+    /// (il ricaricamento); se no si tengono quelli che ci sono ancora e si completano fino a cinque. Non si ripete mai un
+    /// brano che è già nella playlist o che si è già visto qui.
+    /// </summary>
+    async Task CercaConsigli(bool nuovi)
+    {
+        if (!PuoAvereConsigli || App.Lettore.TrovaAltri is not { } trova) return;
+        var mia = ++richiestaConsigli;
+        var inPlaylist = voci.Select(v => SongIdentity.Key(v.Brano)).ToHashSet();
+        var tengo = nuovi ? [] : consigliati.Where(b => !inPlaylist.Contains(SongIdentity.Key(b))).ToList();
+        // già al completo: una ricerca rimasta a metà non conta più, quindi si toglie anche l'attesa
+        if (tengo.Count >= QuantiConsigliati) { await Dispatcher.UIThread.InvokeAsync(() => { consigliati = tengo.Take(QuantiConsigliati).ToList(); cercoConsigli = false; Ricostruisci(); }); return; }
+        await Dispatcher.UIThread.InvokeAsync(() => { cercoConsigli = true; if (nuovi) consigliati = []; Ricostruisci(); });
+        var evitare = new HashSet<string>(inPlaylist);
+        evitare.UnionWith(consigliatiVisti);
+        evitare.UnionWith(tengo.Select(SongIdentity.Key));
+        var seme = voci[Random.Shared.Next(voci.Count)].Brano;
+        IReadOnlyList<Track> trovati = [];
+        try { trovati = await trova(seme, evitare, new HashSet<string>(), QuantiConsigliati - tengo.Count); } catch (Exception) { }
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            // nel frattempo può essere partita un'altra ricerca, o la playlist può essere cambiata: vale solo l'ultima
+            if (mia != richiestaConsigli) return;
+            var tutti = tengo.Concat(trovati).DistinctBy(SongIdentity.Key).Take(QuantiConsigliati).ToList();
+            consigliati = tutti;
+            foreach (var b in trovati) consigliatiVisti.Add(SongIdentity.Key(b));
+            cercoConsigli = false;
+            Ricostruisci();
+        });
+    }
+
+    /// <summary>Il «+»: il brano entra nella playlist, sparisce dai consigliati e un altro prende il suo posto.</summary>
+    void AggiungiConsigliato(Track brano)
+    {
+        consigliati = consigliati.Where(b => b.Key != brano.Key).ToList();
+        Ricostruisci();
+        App.Scaffale.Aggiungi([brano], id);
     }
 
     // MARK: Intestazione

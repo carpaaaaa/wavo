@@ -24,6 +24,8 @@ struct RigaBrano: View {
     var quando: Date? = nil
     /// Dentro una playlist mia: toglie il brano.
     var togli: (() -> Void)? = nil
+    /// Per i brani consigliati in fondo a una playlist: il tasto «+» che li aggiunge a quella playlist.
+    var aggiungiQui: (() -> Void)? = nil
 
     @Environment(AppModel.self) private var app
     @Environment(Aspetto.self) private var aspetto
@@ -161,6 +163,10 @@ struct RigaBrano: View {
                 Scaffale.comune.alternaPreferito(brano, in: app)
             }
             .opacity(piace || sopra ? 1 : 0)
+            // il «+» dei consigliati sta sempre in vista: è il motivo per cui la riga è lì
+            if let aggiungiQui {
+                PulsanteIcona(nome: "plus", etichetta: "Add to this playlist", misura: 14, colore: Tema.inchiostro, azione: aggiungiQui)
+            }
         }
     }
 

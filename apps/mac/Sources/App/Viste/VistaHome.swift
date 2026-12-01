@@ -407,13 +407,7 @@ struct LastraAmici: View {
                     .padding(.bottom, 10)
                 }
                 ForEach(app.amici) { amico in
-                    HStack(spacing: 10) {
-                        Avatar(url: amico.foto, nome: amico.nome, lato: 34, colore: Color(hex: amico.colore))
-                        DueRighe(sopra: amico.nome, sotto: amico.brano.map { "\($0.title), \($0.artistLine)" } ?? "Paused")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if amico.suona { Barre(colore: aspetto.accentoTesto(schema)) }
-                    }
-                    .padding(.vertical, 5).padding(.horizontal, 4)
+                    RigaAmicoNellaLastra(amico: amico)
                 }
                 // l'invito vero arriva dal server; con i dati di prova se ne mostra uno d'esempio
                 if Server.comune.invitoJam != nil || app.servizi.jam is ProvaJam {
@@ -455,5 +449,33 @@ struct LastraAmici: View {
         .frame(maxWidth: .infinity)
         .padding(12)
         .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tema.filo) }
+    }
+}
+
+/// Un amico nella lastra: tutta la riga apre il suo profilo, dove si vede bene cosa ascolta e com'è fatto. Al passaggio il
+/// fondo si alza appena, come nelle altre liste.
+private struct RigaAmicoNellaLastra: View {
+    let amico: AmicoInAscolto
+
+    @Environment(AppModel.self) private var app
+    @Environment(Aspetto.self) private var aspetto
+    @Environment(\.colorScheme) private var schema
+    @State private var sopra = false
+
+    var body: some View {
+        Button { app.vai(.persona(amico.handle)) } label: {
+            HStack(spacing: 10) {
+                Avatar(url: amico.foto, nome: amico.nome, lato: 34, colore: Color(hex: amico.colore))
+                DueRighe(sopra: amico.nome, sotto: amico.brano.map { "\($0.title), \($0.artistLine)" } ?? "Paused")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if amico.suona { Barre(colore: aspetto.accentoTesto(schema)) }
+            }
+            .padding(.vertical, 5).padding(.horizontal, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(amico.nome), @\(amico.handle)")
+        .rigaSensibile(sopra, raggio: 12)
+        .onHover { sopra = $0 }
     }
 }

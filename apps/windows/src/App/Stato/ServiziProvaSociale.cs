@@ -134,20 +134,52 @@ public sealed class MondoProva
         var posto = 1;
         foreach (var persona in ordine)
         {
-            if (posto == mioPosto) { voci.Add(new VoceClassifica(posto, Io, Secondi(posto, passo))); posto++; }
-            voci.Add(new VoceClassifica(posto, persona with { Amicizia = Amicizia(persona.Handle) }, Secondi(posto, passo)));
+            if (posto == mioPosto) { voci.Add(new VoceClassifica(posto, Io, Secondi(posto, passo), AspettoIo())); posto++; }
+            voci.Add(new VoceClassifica(posto, persona with { Amicizia = Amicizia(persona.Handle) }, Secondi(posto, passo), AspettoDiProva(persona, posto)));
             posto++;
         }
-        var mia = voci.FirstOrDefault(v => v.Persona.Amicizia == StatoAmicizia.Io) ?? new VoceClassifica(mioPosto, Io, 4 * 3600 + 38 * 60);
+        var mia = voci.FirstOrDefault(v => v.Persona.Amicizia == StatoAmicizia.Io) ?? new VoceClassifica(mioPosto, Io, 4 * 3600 + 38 * 60, AspettoIo());
         if (soloAmici)
         {
             var cerchia = voci.Where(v => v.Persona.Amicizia is StatoAmicizia.Amico or StatoAmicizia.Io).ToList();
             voci = cerchia.Select((v, i) => v with { Posto = i + 1 }).ToList();
             // fuori dalla lista generale ma ultimo fra gli amici
-            if (mioPosto > 100) voci.Add(new VoceClassifica(voci.Count + 1, Io, mia.Secondi));
+            if (mioPosto > 100) voci.Add(new VoceClassifica(voci.Count + 1, Io, mia.Secondi, AspettoIo()));
             mia = voci.FirstOrDefault(v => v.Persona.Amicizia == StatoAmicizia.Io) ?? mia;
         }
         return new Stagione(id, Fine(id), id != corrente, voci, Riservatezza.InClassifica ? mia : null);
+    }
+
+    /// <summary>
+    /// Come si vestono alcune voci della classifica di prova, per vederle nelle prove e negli scatti: tre membri col banner e
+    /// un bordo per tema (Gold, Shadow, Neon), uno col banner sulla riga e due con l'anello e il nome del profilo.
+    /// </summary>
+    Profilo? AspettoDiProva(Persona p, int posto)
+    {
+        var album = pronto?.Album ?? [];
+        Uri? Banner(int i) => album.Count == 0 ? null : album[i % album.Count].Artwork;
+        Profilo Base() => new() { Nome = p.Nome, Handle = p.Handle, Id = p.Id, Foto = p.Foto, Accento = p.Colore };
+        return posto switch
+        {
+            1 => Base() with { Membro = true, Banner = Banner(5), Bordo = "gold", Effetto = Profilo.EffettoNome.Luccichio,
+                               Carattere = Profilo.CarattereNome.Serif, Sfumatura = [0xF2C14E, 0xD07AA8], AnelloFoto = new Profilo.Anello(0xF2C14E) },
+            2 => Base() with { Membro = true, Banner = Banner(9), Bordo = "shadow", Effetto = Profilo.EffettoNome.Onda, Sfumatura = [0x8B5CF6, 0xD07AA8] },
+            4 => Base() with { Membro = true, Banner = Banner(12), Sfumatura = [0x6E7FD8, 0xD07AA8] },
+            5 => Base() with { AnelloFoto = new Profilo.Anello(0xA7C7FF, true), Effetto = Profilo.EffettoNome.Tinta, Sfumatura = [0x3B82F6, 0x60A5FA] },
+            7 => Base() with { Membro = true, Banner = Banner(15), Bordo = "neon", Carattere = Profilo.CarattereNome.Wide },
+            _ => null,
+        };
+    }
+
+    /// <summary>La mia voce: sono un membro, con il banner e il bordo Neon.</summary>
+    Profilo AspettoIo()
+    {
+        var album = pronto?.Album ?? [];
+        return new Profilo
+        {
+            Nome = Io.Nome, Handle = Io.Handle, Id = Io.Id, Foto = Io.Foto, Accento = Io.Colore, Membro = true, Bordo = "neon",
+            Banner = album.Count == 0 ? null : album[7 % album.Count].Artwork, Sfumatura = [0x6E7FD8, 0xD07AA8],
+        };
     }
 
     /// <summary>I secondi di ascolto di chi sta a un certo posto: scendono piano, con qualche minuto di scarto.</summary>

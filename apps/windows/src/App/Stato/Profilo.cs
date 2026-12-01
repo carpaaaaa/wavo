@@ -94,6 +94,10 @@ public sealed record Profilo
     public EffettoNome Effetto { get; init; } = EffettoNome.Nessuno;
     public CarattereNome Carattere { get; init; } = CarattereNome.Jakarta;
     public Anello? AnelloFoto { get; init; }
+    /// <summary>Chi ha i bonus dei membri (un abbonamento attivo o founder): solo loro hanno il banner dietro la voce in classifica.</summary>
+    public bool Membro { get; init; }
+    /// <summary>Il bordo della scheda dei membri: <c>gold</c>, <c>shadow</c> o <c>neon</c>. Lo disegna la classifica sul podio.</summary>
+    public string? Bordo { get; init; }
     /// <summary>Le canzoni del profilo, fino a 3, in ordine.</summary>
     public IReadOnlyList<Track> Inni { get; init; } = [];
     public string Luogo { get; init; } = "";

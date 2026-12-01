@@ -81,8 +81,10 @@ public class BarraAltaERisposta
         public RegolazioniWeb Regolazioni { set { } }
         public IPlaybackSource Sorgente => sorgente;
         public bool? Entrato => null;
-        public Task<bool> Carica(string id, Playable trovato, string? album) => Task.FromResult(false);
+        public Task<bool> Carica(string id, Playable trovato, string? album, bool parte = true) => Task.FromResult(false);
         public void Prepara(string id, Playable? trovato, string? album) { }
+        public bool SaltaAlPreparato(string id) => false;
+        public void Vuole(string id, bool suona) { }
         public void Suona() { }
         public void Pausa() { }
         public void Vai(double secondi) { }

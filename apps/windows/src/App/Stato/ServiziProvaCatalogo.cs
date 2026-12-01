@@ -271,7 +271,7 @@ public sealed class ProvaLibreria(CatalogoPubblico pubblico) : IServizioLibreria
             return r with
             {
                 Titolo = raccolta.Titolo, Descrizione = raccolta.Descrizione, Visibilita = raccolta.Visibilita,
-                Collaborativa = raccolta.Collaborativa, Seguita = raccolta.Seguita, Seguaci = seguaci,
+                Collaborativa = raccolta.Collaborativa, Seguita = raccolta.Seguita, Seguaci = seguaci, Fissata = raccolta.Fissata,
             };
         });
     }

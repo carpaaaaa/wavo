@@ -367,15 +367,55 @@ public sealed class ServerSociale(Server server) : IServizioSociale
         {
             try { io = (await client.MeAsync()).User; } catch (Exception) { }
         }
-        var voci = tavola.Entries.Select(e => new VoceClassifica(e.Rank, PersonaDa(e.User), e.Seconds)).ToList();
+        var voci = tavola.Entries.Select(e => new VoceClassifica(e.Rank, PersonaDa(e.User), e.Seconds, AspettoVoce(e.User, e.Look))).ToList();
         VoceClassifica? mia = null;
         if (tavola.Me is { } me)
         {
+            // la mia voce fuori dai primi cento non ha l'aspetto: lo si legge dal mio profilo
             mia = voci.FirstOrDefault(v => v.Persona.Amicizia == StatoAmicizia.Io)
-                  ?? (io is { } user ? new VoceClassifica(me.Rank, Converti.Persona(user.Compact, StatoAmicizia.Io, client), me.Seconds) : null);
+                  ?? (io is { } user ? new VoceClassifica(me.Rank, Converti.Persona(user.Compact, StatoAmicizia.Io, client), me.Seconds, AspettoMio(user)) : null);
         }
         return new Stagione(tavola.Season.Id, tavola.Season.EndsAt.Date, tavola.Season.Final, voci, mia);
     }
+
+    /// <summary>
+    /// La voce com'è sul profilo della persona: foto con l'anello, nome col suo carattere e il suo effetto, e per chi ha i
+    /// bonus dei membri il banner e il bordo. Nulla da un server che non manda l'aspetto: la voce si disegna come prima.
+    /// </summary>
+    ProfiloApp? AspettoVoce(CompactUser utente, LeaderboardLook? look)
+    {
+        if (look is null) return null;
+        var profilo = new ProfiloApp
+        {
+            Nome = utente.DisplayName, Handle = utente.Handle, Id = utente.Id, Foto = Converti.Media(utente.Avatar, Client),
+            Accento = Converti.Colore(utente.Accent),
+            Sfumatura = (look.Theme?.Colors ?? (IReadOnlyList<string>)[]).Select(Converti.Colore).OfType<uint>().ToList(),
+            Verso = look.Theme?.Angle ?? 135,
+            Effetto = Converti.Effetto(look.NameEffect),
+            Carattere = Converti.Carattere(look.Theme?.Font),
+            Membro = look.Member,
+            // il server li toglie a chi non ha i bonus; qui si controlla di nuovo
+            Banner = look.Member ? Converti.Media(look.Banner, Client) : null,
+            Bordo = look.Member ? Piastra(look.Plate?.Style) : null,
+        };
+        // gli stili dei membri dell'anello (gold, shadow, neon) qui sono una linea semplice, come per chi non ha i bonus
+        if (look.AvatarRing is { } anello && anello.Style != RingStyle.None)
+            profilo = profilo with { AnelloFoto = new ProfiloApp.Anello(Converti.Colore(anello.Color) ?? profilo.Tinta(), anello.Style == RingStyle.Double) };
+        return profilo;
+    }
+
+    /// <summary>L'aspetto della mia voce, dal mio profilo: il banner solo se ho i bonus (badge <c>member</c> o <c>founder</c>).</summary>
+    ProfiloApp? AspettoMio(PrivateUser utente)
+    {
+        var membro = utente.Badges.Any(b => b.Id == BadgeId.Member || b.Id == BadgeId.Founder);
+        return AspettoVoce(utente.Compact, new LeaderboardLook
+        {
+            AvatarRing = utente.AvatarRing, NameEffect = utente.NameEffect, Theme = utente.Theme, Banner = utente.Banner, Member = membro,
+        });
+    }
+
+    /// <summary>Il nome del bordo come lo manda il server (un vecchio «dither» è «neon»); uno sconosciuto non si disegna.</summary>
+    static string? Piastra(string? stile) => stile switch { "gold" => "gold", "shadow" => "shadow", "neon" or "dither" => "neon", _ => null };
 
     public async Task<IReadOnlyList<string>> StagioniPassate()
     {

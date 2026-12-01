@@ -362,7 +362,86 @@ public sealed class WebDeck
             return State;
         }
         Watch(token);
+        _ = GuardAsync(token);
         return await SettledAsync(token);
+    }
+
+    /// <summary>Fermo a caricare a meno di tanti secondi dalla fine, per più di <see cref="EndStall"/> secondi: il brano è finito.</summary>
+    internal const double EndSlack = 5;
+    internal const double EndStall = 2.5;
+    /// <summary>Fermo a caricare altrove per più di tanti secondi: il brano si richiede alla pagina dal punto dov'era, una volta.</summary>
+    internal const double MidStall = 8;
+    /// <summary>Quante volte un brano fermo a caricare è stato fatto finire o richiesto da capo (per le prove).</summary>
+    public int StallRecoveries { get; private set; }
+
+    /// <summary>
+    /// Il brano che resta fermo a caricare mentre deve suonare. Alla fine del file la pagina a volte non dice mai «finito»
+    /// e resta in attesa per sempre (il brano dopo non partiva più); a metà, o all'inizio, una richiesta dell'audio può
+    /// non tornare. Dopo qualche secondo col tempo fermo: vicino alla fine il brano si fa finire, altrove lo si richiede
+    /// alla pagina dal punto dov'era, una volta per caricamento.
+    /// </summary>
+    async Task GuardAsync(int token)
+    {
+        double? lastT = null;
+        var since = 0.0;
+        var retried = false;
+        while (token == _generation && !_invalidated)
+        {
+            await Task.Delay(500);
+            if (token != _generation || _invalidated || _wanted is not { } w) return;
+            if (!w.Playing || IsAdShowing || State.Kind is not (WebDeckStateKind.Loading or WebDeckStateKind.Buffering))
+            {
+                lastT = null;
+                continue;
+            }
+            var t = Position.Position;
+            if (lastT is not double before || Math.Abs(t - before) > 0.05)
+            {
+                lastT = t;
+                since = WebClock.Now();
+                continue;
+            }
+            var stuck = WebClock.Now() - since;
+            var d = Position.Duration;
+            if (d > 0 && d - t < EndSlack && stuck >= EndStall)
+            {
+                StallRecoveries += 1;
+                EndHere(token);
+                return;
+            }
+            if (!retried && stuck >= MidStall)
+            {
+                retried = true;
+                StallRecoveries += 1;
+                lastT = null;
+                await ReloadHereAsync(token, w, t);
+            }
+        }
+    }
+
+    /// <summary>Il brano è finito anche se la pagina non lo dice: come all'evento «ended».</summary>
+    void EndHere(int token)
+    {
+        if (token != _generation || _wanted is not { } w) return;
+        w.Playing = false;
+        Run($"window.__deck && window.__deck.want({token}, false);");
+        LastEndedStamp = WebClock.Now();
+        Update(new WebPosition(Position.Duration, Position.Duration, 0, WebClock.Now()));
+        State = WebDeckState.Ended;
+    }
+
+    /// <summary>
+    /// Richiede il brano alla pagina dal punto dov'era, nello stesso caricamento: chi aspetta che parta continua ad
+    /// aspettare, e gli eventi della pagina valgono come prima.
+    /// </summary>
+    async Task ReloadHereAsync(int token, Wanted w, double at)
+    {
+        await EvaluateAsync("return window.__deck ? window.__deck.want(token, playing, loading) : false",
+            [new("token", token), new("playing", true), new("loading", true)]);
+        if (token != _generation || !w.Playing) return;
+        w.StartAt = at;
+        _seekBackDone = false;
+        await PageAsync(WebPageScripts.Load, [new("id", w.VideoId), new("start", at), new("cue", false)]);
     }
 
     public void Play()

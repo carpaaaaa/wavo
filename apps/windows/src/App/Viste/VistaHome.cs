@@ -126,7 +126,7 @@ public sealed class LastraAmici : UserControl
             var riga = FilaLarga(10, new Avatar(app.Rete, amico.Foto, amico.Nome, 34, amico.Colore), righe.Allarga(),
                                  amico.Suona ? new Barre(true, "AccentoTesto") { VerticalAlignment = VerticalAlignment.Center } : null);
             riga.Margin = new Thickness(4, 5);
-            pila.Children.Add(riga);
+            pila.Children.Add(ApriProfilo(amico, riga));
         }
         // l'invito vero arriva dal server; con i dati di prova se ne mostra uno d'esempio
         if (app.Servizi.Jam is ProvaJam) pila.Children.Add(Invito().Margine(0, 8, 0, 0));
@@ -134,6 +134,23 @@ public sealed class LastraAmici : UserControl
         // 250 in tutto, margini compresi, come `.padding(12).frame(width: 250)`
         pila.Width = 250 - 24;
         Content = new Lastra(pila);
+    }
+
+    /// <summary>
+    /// La riga di un amico che apre il suo profilo: lì si vede bene cosa ascolta e com'è fatto il suo profilo. Al passaggio
+    /// il fondo si alza appena, come nelle altre liste; il fondo sporge di 4 per tenere il testo dov'era.
+    /// </summary>
+    Control ApriProfilo(AmicoInAscolto amico, Control riga)
+    {
+        var fondo = new Border { CornerRadius = new CornerRadius(12), Opacity = 0, Margin = new Thickness(-4, 0) }.Fondo("Piano");
+        var b = Premi(new Panel { Background = Brushes.Transparent, Children = { fondo, riga } },
+                      () => app.Vai(Pagina.Persona(amico.Handle)), $"{amico.Nome}, @{amico.Handle}");
+        b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        ToolTip.SetTip(b, null);
+        b.PointerEntered += (_, _) => fondo.Opacity = 1;
+        b.PointerExited += (_, _) => fondo.Opacity = 0;
+        return b;
     }
 
     /// <summary>Un invito a una jam. Raggio 10: è a 12 dal bordo di una lastra di raggio 22.</summary>

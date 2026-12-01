@@ -66,7 +66,8 @@ struct VistaLibreria: View {
         let dischi = (try? await libreria.albumSalvati()) ?? []
         let seguiti = (try? await libreria.artistiSeguiti()) ?? []
         withAnimation(Tema.breve) {
-            playlist = liste; brani = amati; album = dischi; artisti = seguiti
+            // le fissate in cima
+            playlist = Scaffale.ordina(liste); brani = amati; album = dischi; artisti = seguiti
             letta = true
         }
     }
@@ -78,7 +79,10 @@ struct VistaLibreria: View {
             NuovaPlaylist { app.foglio = .nuovaPlaylist }
             ForEach(playlist) { lista in
                 SchedaRaccolta(figura: lista.figura, sopra: lista.titolo, sotto: lista.sottotitolo,
-                               suona: lista.voci.isEmpty ? nil : { scaffale.suona(lista.voci.map(\.brano), in: app) }) {
+                               suona: lista.voci.isEmpty ? nil : { scaffale.suona(lista.voci.map(\.brano), in: app) },
+                               // le mie si possono fissare in cima, fino a tre
+                               fissa: lista.mia ? { scaffale.fissa(lista, !lista.fissata, in: app) } : nil,
+                               fissata: lista.fissata, puoFissare: scaffale.puoFissare(lista)) {
                     app.vai(.playlist(lista.id))
                 }
             }

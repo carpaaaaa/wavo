@@ -64,12 +64,32 @@ public sealed record Season
     [JsonPropertyName("final")] public required bool Final { get; init; }
 }
 
+/// <summary>Il bordo della scheda dei membri: <c>gold</c>, <c>shadow</c> o <c>neon</c> (un vecchio <c>dither</c> è <c>neon</c>).</summary>
+public sealed record LookPlate([property: JsonPropertyName("style")] string Style);
+
+/// <summary>
+/// Come la persona veste il suo profilo, perché la voce si disegni come una piccola scheda: anello, effetto e carattere del
+/// nome, tinte, bordo e banner. Le regole sono quelle del profilo, sui badge di oggi. <c>Plate</c>, gli stili dei membri
+/// dell'anello e <c>Banner</c> li ha solo chi ha i bonus (<c>Member</c>): il server li toglie agli altri.
+/// </summary>
+public sealed record LeaderboardLook
+{
+    [JsonPropertyName("avatar_ring")] public AvatarRing? AvatarRing { get; init; }
+    [JsonPropertyName("name_effect")] public NameEffect NameEffect { get; init; } = NameEffect.None;
+    [JsonPropertyName("theme")] public ProfileTheme? Theme { get; init; }
+    [JsonPropertyName("plate")] public LookPlate? Plate { get; init; }
+    [JsonPropertyName("banner")] public MediaImage? Banner { get; init; }
+    [JsonPropertyName("member")] public bool Member { get; init; }
+}
+
 public sealed record LeaderboardEntry
 {
     [JsonPropertyName("rank")] public required int Rank { get; init; }
     [JsonPropertyName("user")] public required CompactUser User { get; init; }
     /// <summary>I secondi che contano.</summary>
     [JsonPropertyName("seconds")] public required int Seconds { get; init; }
+    /// <summary>L'aspetto della persona; nullo da un server che non lo manda (la voce si disegna come prima).</summary>
+    [JsonPropertyName("look")] public LeaderboardLook? Look { get; init; }
 
     [JsonIgnore] public string Id => User.Id;
 }

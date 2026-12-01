@@ -31,6 +31,8 @@ public sealed class RigaBrano : Border
     readonly Persona? persona;
     readonly DateTimeOffset? quando;
     readonly Action? togli;
+    /// <summary>Per i brani consigliati in fondo a una playlist: il tasto «+» che li aggiunge a quella playlist.</summary>
+    readonly Action? aggiungiQui;
     readonly Panel segnoPosto = new() { Width = 24 };
     readonly Panel tastoCopertina = new();
     PulsanteIcona cuore = null!;
@@ -40,10 +42,11 @@ public sealed class RigaBrano : Border
     bool Piace => app.Lettore.Preferiti.Contains(brano.Key);
 
     public RigaBrano(AppModel app, Track brano, IReadOnlyList<Track>? coda = null, int? numero = null, bool copertina = true, bool artista = true,
-                     bool album = true, bool colonnaPersona = false, Persona? persona = null, DateTimeOffset? quando = null, Action? togli = null)
+                     bool album = true, bool colonnaPersona = false, Persona? persona = null, DateTimeOffset? quando = null, Action? togli = null,
+                     Action? aggiungiQui = null)
     {
         this.app = app; this.brano = brano; this.coda = coda ?? []; this.numero = numero; this.copertina = copertina;
-        this.artista = artista; this.album = album; this.colonnaPersona = colonnaPersona; this.persona = persona; this.quando = quando; this.togli = togli;
+        this.artista = artista; this.album = album; this.colonnaPersona = colonnaPersona; this.persona = persona; this.quando = quando; this.togli = togli; this.aggiungiQui = aggiungiQui;
         Padding = new Thickness(Sporgenza, 0);
         Height = copertina ? 52 : 44;
         CornerRadius = new CornerRadius(10);
@@ -88,6 +91,8 @@ public sealed class RigaBrano : Border
         // si vede passando sopra, o sempre se il cuore c'è già; il posto resta suo, così le colonne non si spostano
         cuore.Opacity = Piace || sopra ? 1 : 0;
         colonne.Add(cuore);
+        if (aggiungiQui is not null)
+            colonne.Add(new PulsanteIcona("plus", "Add to this playlist", aggiungiQui, 14, colore: "Inchiostro", peso: PesoIcona.Semi) { VerticalAlignment = VerticalAlignment.Center });
         var durata = Testo((brano.Duration ?? 0).ComeTempo(), 12, Peso.Regolare, "Inchiostro2").Cifre();
         durata.Width = 38;
         durata.TextAlignment = TextAlignment.Right;
@@ -98,9 +103,14 @@ public sealed class RigaBrano : Border
         Segno();
     }
 
+    /// <summary>La ricerca anticipata del brano, se il puntatore resta sulla riga: al clic parte prima.</summary>
+    IDisposable? anticipo;
+
     void Sopra(bool dentro)
     {
         sopra = dentro;
+        anticipo?.Dispose();
+        anticipo = dentro ? Avalonia.Threading.DispatcherTimer.RunOnce(() => { if (sopra) app.Lettore.Anticipa(brano); }, TimeSpan.FromMilliseconds(250)) : null;
         if (dentro) this.Fondo("Piano"); else Background = Brushes.Transparent;
         cuore.Opacity = Piace || dentro ? 1 : 0;
         Segno();

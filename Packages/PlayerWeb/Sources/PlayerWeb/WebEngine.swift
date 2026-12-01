@@ -479,9 +479,11 @@ public final class WebEngine {
         pendingReport = (WebTransitionReport(kind: .gapless, fadeSeconds: 0), asked, old.lastEndedStamp)
         old.suspendMedia()
         old.setGain(1)
+        // prima il passaggio, poi la fine del brano di prima: chi ascolta sa già che si è andati avanti. Al contrario, chi
+        // sentiva «finito» col brano vecchio ancora corrente faceva partire il brano dopo da capo, sopra quello appena partito
+        onTransition?(oldItem, next)
         notifyEnded(oldItem)
         endNotified = false
-        onTransition?(oldItem, next)
         askForNext()
     }
 

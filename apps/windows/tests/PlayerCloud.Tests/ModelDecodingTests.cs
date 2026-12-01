@@ -302,6 +302,41 @@ public sealed class ModelDecodingTests
         Assert.Equal("WyIyMDI2LTEwIl0", page.NextCursor);
     }
 
+    [Fact]
+    public void ClassificaConLAspettoDiOgniVoce()
+    {
+        // La forma di docs/API.md: ogni voce ha `look`, come la persona veste il profilo (anello, effetto, tinte, bordo, banner).
+        const string json = """
+        {"season":{"id":"2031-03","starts_at":1930089600000,"ends_at":1932768000000,"final":false},
+         "entries":[
+          {"rank":1,"user":{"id":"u1","handle":"ada","display_name":"Ada","avatar":null,"accent":null},"seconds":18000,
+           "look":{"avatar_ring":{"color":"#AA3355","style":"neon","decoration":"gems"},"name_effect":"shimmer",
+                   "theme":{"colors":["#6E7FD8","#D07AA8"],"angle":135,"font":"serif"},"plate":{"style":"neon"},
+                   "banner":{"url":"/v1/media/banners/98aabc53.jpg","type":"image/jpeg","animated":false},"member":true}},
+          {"rank":2,"user":{"id":"u2","handle":"bruno","display_name":"Bruno","avatar":null,"accent":null},"seconds":14400,
+           "look":{"avatar_ring":null,"name_effect":"none","theme":null,"plate":null,"banner":null,"member":false}},
+          {"rank":3,"user":{"id":"u3","handle":"cara","display_name":"Cara","avatar":null,"accent":null},"seconds":600}],
+         "me":{"rank":4,"seconds":3600}}
+        """;
+        var board = Decode<Leaderboard>(json);
+        var ada = board.Entries[0].Look;
+        Assert.NotNull(ada);
+        Assert.True(ada.Member);
+        Assert.Equal("neon", ada.Plate?.Style);
+        Assert.Equal("/v1/media/banners/98aabc53.jpg", ada.Banner?.Url);
+        Assert.Equal("serif", ada.Theme?.Font);
+        Assert.Equal("#AA3355", ada.AvatarRing?.Color);
+        Assert.Equal("shimmer", ada.NameEffect.RawValue);
+        // senza i bonus il server manda bordo e banner nulli
+        var bruno = board.Entries[1].Look;
+        Assert.NotNull(bruno);
+        Assert.False(bruno.Member);
+        Assert.Null(bruno.Plate);
+        Assert.Null(bruno.Banner);
+        // un server di prima non manda l'aspetto: la voce resta com'era
+        Assert.Null(board.Entries[2].Look);
+    }
+
     // Notifiche e stanze
 
     [Fact]

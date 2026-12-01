@@ -100,6 +100,7 @@ final class ServerLibreria: ServizioLibreria {
         return Raccolta(id: lista.id, tipo: .playlist, titolo: lista.name, sottotitolo: lista.owner.displayName, descrizione: lista.description,
                         copertina: Converti.media(lista.cover, client), visibilita: visibilita, collaborativa: lista.collaborative,
                         collaboratori: collaboratori, proprietario: proprietario, mia: lista.role == .owner, seguita: lista.role == .follower,
+                        fissata: lista.role == .owner && lista.pinned,
                         seguaci: lista.visibility == .public ? lista.followers : nil,
                         voci: pagina.items.map { voce in
                             VoceRaccolta(id: voce.id, brano: voce.track, aggiuntoDa: voce.addedBy.flatMap { chi[$0] }, aggiuntoIl: voce.addedAt.date)
@@ -168,6 +169,7 @@ final class ServerLibreria: ServizioLibreria {
             }
             if visibilita != prima.visibility { patch.visibility = visibilita }
             if raccolta.collaborativa != prima.collaborative { patch.collaborative = raccolta.collaborativa }
+            if raccolta.fissata != prima.pinned { patch.pinned = raccolta.fissata }
             guard patch != PlaylistPatch() else { return }
             _ = try await alServer { try await client.updatePlaylist(id: id, patch) }
         } else if raccolta.seguita != (prima.role == .follower) {

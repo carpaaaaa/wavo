@@ -67,6 +67,8 @@ struct Raccolta: Identifiable, Hashable {
     /// Vero se è mia e la posso modificare.
     var mia = false
     var seguita = false
+    /// Vero se l'ho fissata in cima alla libreria (si fissano solo le mie, al massimo `Scaffale.massimoFissate`).
+    var fissata = false
     /// Quante persone la seguono; nil dove non si sa (gli album, le pagine che non lo leggono).
     var seguaci: Int? = nil
     var voci: [VoceRaccolta] = []

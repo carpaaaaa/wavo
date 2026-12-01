@@ -42,6 +42,8 @@ static class Applicazione
                 w.ShowActivated = false;
                 w.WindowStartupLocation = WindowStartupLocation.Manual;
                 w.Position = new PixelPoint(-30000, -30000);
+                // le piastre a -100 dB prima che il motore nasca: chi usa il PC non sente niente
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "--fluidita") >= 0) ((Finestra)w).Modello.Lettore.InSilenzio = true;
                 Program.Say("main window prepared (transparent, off screen)");
                 w.Opened += (_, _) =>
                 {
@@ -170,6 +172,11 @@ static class Applicazione
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--morte") >= 0)
             {
                 await Morte(modello.Lettore);
+                return;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--fluidita") >= 0)
+            {
+                await Fluidita.Prova(modello);
                 return;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--comandi") >= 0)

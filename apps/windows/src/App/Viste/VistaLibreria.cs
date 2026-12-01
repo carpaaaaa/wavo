@@ -34,7 +34,7 @@ public sealed class VistaLibreria : PaginaCheScorre
     {
         await Scaffale.Prepara();
         var libreria = App.Servizi.Libreria;
-        playlist = await Prova(libreria.Playlist());
+        playlist = Scaffale.Ordina(await Prova(libreria.Playlist()));
         brani = await Prova(libreria.Preferiti());
         album = await Prova(libreria.AlbumSalvati());
         artisti = await Prova(libreria.ArtistiSeguiti());
@@ -84,7 +84,10 @@ public sealed class VistaLibreria : PaginaCheScorre
         griglia.Children.Add(NuovaPlaylist());
         foreach (var lista in playlist)
             griglia.Children.Add(new SchedaRaccolta(App, lista.Figura, lista.Titolo, () => App.Vai(Pagina.Playlist(lista.Id)), lista.Sottotitolo,
-                                                    suona: lista.Voci.Count == 0 ? null : () => Scaffale.Suona(lista.Voci.Select(v => v.Brano).ToList())));
+                                                    suona: lista.Voci.Count == 0 ? null : () => Scaffale.Suona(lista.Voci.Select(v => v.Brano).ToList()),
+                                                    // le mie si possono fissare in cima, fino a tre
+                                                    fissa: lista.Mia ? () => Scaffale.Fissa(lista, !lista.Fissata) : null,
+                                                    fissata: lista.Fissata, puoFissare: Scaffale.PuoFissare(lista)));
         return griglia;
     }
 
