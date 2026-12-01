@@ -28,7 +28,8 @@ static class ProvaAggiornamento
         Program.Say($"installation: com.carpa.wavo {versione}, packages in {pacchetti}");
 
         var locator = new TestVelopackLocator("com.carpa.wavo", versione, pacchetti);
-        var gestore = new UpdateManager(new SimpleFileSource(new DirectoryInfo(feed)), new UpdateOptions { ExplicitChannel = "win-x64" }, locator);
+        IUpdateSource fonte = feed.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? new SimpleWebSource(feed) : new SimpleFileSource(new DirectoryInfo(feed));
+        var gestore = new UpdateManager(fonte, new UpdateOptions { ExplicitChannel = "win-x64" }, locator);
         Program.Say($"installed: {gestore.IsInstalled}, current {gestore.CurrentVersion}");
         var trovato = await gestore.CheckForUpdatesAsync();
         if (trovato is null) { Program.Say("CHECK: no update found"); return 2; }
