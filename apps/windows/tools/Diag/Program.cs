@@ -28,6 +28,7 @@ static class Program
     {
         if (args.Contains("--app")) return Applicazione.Avvia(args);
         if (args.Contains("--file")) return ProvaFile.Avvia().GetAwaiter().GetResult();
+        if (args.Contains("--aggiorna")) return ProvaAggiornamento.Avvia(args).GetAwaiter().GetResult();
         return MainEngine(args).GetAwaiter().GetResult();
     }
 
