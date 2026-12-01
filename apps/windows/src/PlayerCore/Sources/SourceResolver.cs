@@ -247,6 +247,18 @@ public sealed class SourceResolver
         }
     }
 
+    /// <summary>
+    /// Dimentica solo gli errori e i ritardi di un brano (non i «non ce l'ho»): chi preme play di nuovo vuole che si
+    /// riprovi subito, non fra due minuti. Su Windows il sito si apre a freddo e il primo tentativo può scadere.
+    /// </summary>
+    public void ForgetErrors(Track track)
+    {
+        lock (gate)
+        {
+            foreach (var source in sources) errors.Remove(track.Key + "|" + source.Id);
+        }
+    }
+
     /// <summary>La ricerca nei cataloghi propri delle sorgenti accese, una dopo l'altra; chi dà errore si salta.</summary>
     public async Task<IReadOnlyList<(SourceInfo Source, IReadOnlyList<Track> Tracks)>> SearchAsync(string query, int limit,
         CancellationToken cancellationToken = default)

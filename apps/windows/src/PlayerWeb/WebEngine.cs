@@ -191,9 +191,18 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
             var s = settings ?? new EngineSettings();
             var configuration = (deck ?? new WebDeck.Configuration()) with { BlockAds = s.BlockAds };
             var deposit = store ?? WebStore.Standard;
-            var a = await WebDeck.CreateAsync(environment, "a", deposit, configuration);
-            var b = await WebDeck.CreateAsync(environment, "b", deposit, configuration);
-            return new WebEngine(environment, s, configuration, deposit, a, b);
+            // le due piastre nascono insieme: una dopo l'altra, il primo brano a freddo aspettava il doppio
+            var nascitaA = WebDeck.CreateAsync(environment, "a", deposit, configuration);
+            var nascitaB = WebDeck.CreateAsync(environment, "b", deposit, configuration);
+            try { await Task.WhenAll(nascitaA, nascitaB); }
+            catch
+            {
+                // se una non nasce, l'altra non resta in giro con la sua finestra
+                foreach (var nascita in new[] { nascitaA, nascitaB })
+                    if (nascita.IsCompletedSuccessfully) nascita.Result.Invalidate();
+                throw;
+            }
+            return new WebEngine(environment, s, configuration, deposit, nascitaA.Result, nascitaB.Result);
         });
 
     async Task ListenAsync(WebDeck deck)
@@ -219,10 +228,11 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
     // Comandi
 
     /// <summary>Carica il sito nelle due piastre senza suonare niente, così il primo brano parte in decimi di secondo.</summary>
-    public async Task WarmUpAsync()
+    public async Task<bool> WarmUpAsync()
     {
         Environment.Dispatcher.VerifyAccess();
-        await Task.WhenAll(Decks[0].WarmUpAsync(), Decks[1].WarmUpAsync());
+        var aperte = await Task.WhenAll(Decks[0].WarmUpAsync(), Decks[1].WarmUpAsync());
+        return aperte.Any(aperta => aperta);
     }
 
     public async Task LoadAsync(WebItem item, bool autoplay = true)

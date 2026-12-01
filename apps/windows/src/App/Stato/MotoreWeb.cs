@@ -41,7 +41,10 @@ public interface IMotoreWeb
     void Pausa();
     void Vai(double secondi);
     void Ferma();
-    Task Scalda();
+    /// <summary>Apre il sito nelle piastre; vero se almeno una lo ha aperto.</summary>
+    Task<bool> Scalda();
+    /// <summary>Vero dopo che il sito si è aperto almeno una volta: da lì in poi la ricerca non ha più bisogno di aspettarlo.</summary>
+    bool SitoAperto { get; }
 
     Task<IReadOnlyList<VersioneWeb>> Versioni(Track brano);
     void Scegli(VersioneWeb versione, Track brano);
@@ -136,7 +139,15 @@ public interface ISitoImportazione
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
 {
-    readonly Task<WebEngine> pronto;
+    Task<WebEngine> pronto;
+    readonly object gatePronto = new();
+    /// <summary>Il filo dell'interfaccia, preso alla nascita: da lì il motore si rifà anche se a chiederlo è un filo del pool (la ricerca).</summary>
+    readonly WebDispatcher? filo;
+    readonly string datiWebView2;
+    readonly bool silenzioso;
+    /// <summary>Il processo del browser di WebView2 si è chiuso: le piastre non tornano, il motore va rifatto.</summary>
+    volatile bool browserMorto;
+    volatile bool apertoUnaVolta;
     readonly ComandiInAttesa comandi = new();
     WebEngine? motore;
     readonly YouTubeMusicSource sito;
@@ -161,16 +172,69 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
         this.finestra = finestra;
         sito = new YouTubeMusicSource(this, cartella);
         Sorgente = new SorgenteWeb(sito);
-        pronto = Apri(datiWebView2, silenzioso);
+        this.datiWebView2 = datiWebView2;
+        this.silenzioso = silenzioso;
+        // il filo dell'interfaccia di Avalonia fa già girare i messaggi di Windows: il motore vive lì, come sul Mac
+        try { filo = WebDispatcher.FromCurrent(); }
+        catch (Exception e) { DiarioAccesso.Scrivi("player", $"no interface thread for the web engine: {e.Message}"); }
+        pronto = Apri();
     }
 
-    async Task<WebEngine> Apri(string datiWebView2, bool silenzioso)
+    /// <summary>
+    /// Il motore pronto. Se la prima apertura è fallita (la cartella dei dati tenuta da un browser rimasto da una copia
+    /// chiusa male, per esempio) o il processo del browser si è chiuso, si rifà da capo: senza, ogni brano restava
+    /// «non raggiungibile» fino al riavvio dell'app.
+    /// </summary>
+    Task<WebEngine> Pronto()
     {
-        // il filo dell'interfaccia di Avalonia fa già girare i messaggi di Windows: il motore vive lì, come sul Mac
-        var filo = WebDispatcher.FromCurrent();
+        lock (gatePronto)
+        {
+            if (filo is null || !(pronto.IsFaulted || pronto.IsCanceled || browserMorto)) return pronto;
+            var vecchio = motore;
+            motore = null;
+            browserMorto = false;
+            apertoUnaVolta = false;
+            if (vecchio is not null) filo.Post(() => { try { vecchio.Invalidate(); } catch (Exception) { } });
+            DiarioAccesso.Scrivi("player", "web engine restarted");
+            pronto = Apri();
+            return pronto;
+        }
+    }
+
+    /// <summary>Vero dopo che il sito si è aperto almeno una volta in questo motore: da lì in poi non serve più aspettarlo.</summary>
+    public bool SitoAperto => apertoUnaVolta && !browserMorto;
+
+    Task<WebEngine> Apri()
+    {
+        if (filo is null) return Task.FromException<WebEngine>(new InvalidOperationException("no interface thread"));
+        return filo.InvokeAsync(ApriConDiario);
+    }
+
+    async Task<WebEngine> ApriConDiario()
+    {
+        var inizio = DateTimeOffset.UtcNow;
+        try { return await ApriDavvero(filo!, datiWebView2, silenzioso, inizio); }
+        catch (Exception e)
+        {
+            // senza questa riga un lettore web che non nasce si vede solo come «non trovato» su ogni brano
+            DiarioAccesso.Scrivi("player", $"web engine did not start after {(DateTimeOffset.UtcNow - inizio).TotalSeconds:0.0} s: {DiarioAccesso.Descrivi(e)} {e.Message}");
+            throw;
+        }
+    }
+
+    async Task<WebEngine> ApriDavvero(WebDispatcher filo, string datiWebView2, bool silenzioso, DateTimeOffset inizio)
+    {
         var ambiente = await WebEnvironment.CreateAsync(filo, new WebEnvironmentOptions { UserDataFolder = datiWebView2 });
+        ambiente.Core.BrowserProcessExited += (_, e) =>
+        {
+            // il processo del browser non c'è più: le piastre non tornano, la prossima richiesta rifà il motore
+            browserMorto = true;
+            DiarioAccesso.Scrivi("player", $"web browser process exited ({e.BrowserProcessExitKind})");
+            Cambiato?.Invoke();
+        };
         var nuovo = await WebEngine.CreateAsync(ambiente, settings: regolazioni is { } r ? Impostazioni(r) : null,
                                                 deck: new WebDeck.Configuration { Silent = silenzioso });
+        DiarioAccesso.Scrivi("player", $"web engine started in {(DateTimeOffset.UtcNow - inizio).TotalSeconds:0.0} s, WebView2 {WebEnvironment.RuntimeVersion()}");
         nuovo.Volume = volume;
         nuovo.OnNeedsNext = () => ServeProssimo?.Invoke();
         nuovo.OnTransition = (_, nuova) => Passato?.Invoke(nuova.Id);
@@ -223,7 +287,7 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
     {
         if (WebItem.From(id, trovato, album) is not { } voce) return false;
         var mio = comandi.Carica();
-        var m = await pronto;
+        var m = await Pronto();
         // mentre le piastre si aprivano può essere arrivato un altro brano, un Ferma o una pausa
         var (vale, parte) = comandi.Esito(mio);
         if (!vale) return true;
@@ -239,15 +303,17 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
     public void Vai(double secondi) => motore?.Seek(secondi);
     public void Ferma() { comandi.Ferma(); motore?.Stop(); }
 
-    public async Task Scalda()
+    public async Task<bool> Scalda()
     {
-        var m = await pronto;
-        await m.WarmUpAsync();
+        var m = await Pronto();
+        var aperto = await m.WarmUpAsync();
+        if (aperto && ReferenceEquals(m, motore) && !browserMorto) apertoUnaVolta = true;
+        return aperto;
     }
 
     public async Task<string> SearchJsonAsync(string query, string? searchParams, CancellationToken cancellationToken = default)
     {
-        var m = await pronto.WaitAsync(cancellationToken);
+        var m = await Pronto().WaitAsync(cancellationToken);
         return await m.SearchJsonAsync(query, searchParams, cancellationToken);
     }
 
@@ -264,19 +330,19 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
 
     public async Task Entra()
     {
-        var m = await pronto;
+        var m = await Pronto();
         await m.Account.OpenSignInWindowAsync(finestra(), "Sign in to YouTube");
     }
 
     public async Task Esci()
     {
-        var m = await pronto;
+        var m = await Pronto();
         await m.Account.SignOutAsync();
         Cambiato?.Invoke();
     }
 
     /// <summary>Il motore vero, per l'importazione (la libreria di chi ha fatto l'accesso).</summary>
-    public Task<WebEngine> Motore => pronto;
+    public Task<WebEngine> Motore => Pronto();
 }
 
 /// <summary>Il lettore web sa già fare quello che chiede una sorgente: qui lo si mette in fila con le altre.</summary>

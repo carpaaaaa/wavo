@@ -15,7 +15,7 @@ public sealed partial class MotoreWebVero : ISitoImportazione
 {
     public async Task<byte[]> SfogliaLibreria(string? browseId, string? continuation, CancellationToken annulla)
     {
-        var m = await pronto.WaitAsync(annulla);
+        var m = await Pronto().WaitAsync(annulla);
         try
         {
             return Encoding.UTF8.GetBytes(await m.BrowseJsonAsync(browseId, continuation, annulla));
@@ -37,7 +37,7 @@ public sealed partial class MotoreWebVero : ISitoImportazione
     /// <summary>Apre la pagina d'accesso di YouTube e aspetta che la persona entri; chiudere la finestra ferma l'attesa.</summary>
     public async Task EntraEAspetta(CancellationToken annulla)
     {
-        var m = await pronto.WaitAsync(annulla);
+        var m = await Pronto().WaitAsync(annulla);
         var attesa = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Cambiato(bool dentro) { if (dentro) attesa.TrySetResult(); }
         await m.Environment.Dispatcher.InvokeAsync(async () =>
@@ -59,7 +59,7 @@ public sealed partial class MotoreWebVero : ISitoImportazione
 
     public async Task<IPaginaSpotify> ApriPaginaSpotify()
     {
-        var m = await pronto;
+        var m = await Pronto();
         return await PaginaSpotifyWindows.Crea(m.Environment, finestra());
     }
 }

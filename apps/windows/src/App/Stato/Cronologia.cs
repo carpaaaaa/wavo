@@ -224,6 +224,9 @@ public sealed class Cronologia : Osservabile
         }
     }
 
+    /// <summary>Le scritture dei file di questa cartella, una alla volta.</summary>
+    static readonly Lock scritture = new();
+
     void Scrivi<T>(T valore, string nome, bool attendi = false)
     {
         if (Percorso(nome) is not { } percorso) return;
@@ -231,13 +234,25 @@ public sealed class Cronologia : Osservabile
         try { dati = JsonSerializer.SerializeToUtf8Bytes(valore, Opzioni); } catch (Exception) { return; }
         void Fai()
         {
-            try
+            // Una scrittura alla volta, ciascuna col suo file provvisorio: due insieme (due album che finiscono nello
+            // stesso istante) sullo stesso «.tmp» su Windows si bloccano a vicenda e una andava persa in silenzio. E se
+            // un antivirus tiene il file per un attimo, si riprova.
+            lock (scritture)
             {
-                var provvisorio = percorso + ".tmp";
-                File.WriteAllBytes(provvisorio, dati);
-                File.Move(provvisorio, percorso, overwrite: true);
+                var provvisorio = $"{percorso}.{Guid.NewGuid():N}.tmp";
+                for (var tentativo = 0; tentativo < 4; tentativo++)
+                {
+                    try
+                    {
+                        File.WriteAllBytes(provvisorio, dati);
+                        File.Move(provvisorio, percorso, overwrite: true);
+                        return;
+                    }
+                    catch (IOException) { Thread.Sleep(60); }
+                    catch (Exception) { break; }
+                }
+                try { File.Delete(provvisorio); } catch (Exception) { }
             }
-            catch (Exception) { }
         }
         // fuori dal filo dell'interfaccia: sono poche centinaia di brani, ma non si scrive mai mentre si disegna.
         // All'uscita invece si aspetta, se no l'app si chiude prima.

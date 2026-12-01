@@ -287,6 +287,22 @@ public class SourceResolverTests
     }
 
     [Fact]
+    public async Task ForgetErrorsAsksTheBrokenSourceAgainButNotTheOnesThatSaidNo()
+    {
+        // chi preme play di nuovo vuole che si riprovi subito: l'errore di un minuto fa non deve contare, il «non ce l'ho» sì
+        FakeSource broken = new("rotta", fails: true), no = new("no", has: false);
+        var resolver = new SourceResolver([broken, no]);
+        _ = await resolver.ResolveAsync(track);
+        var second = await resolver.ResolveAsync(track);
+        Assert.Equal([SourceResolver.Outcome.Skipped, SourceResolver.Outcome.Skipped], second.Attempts.Select(x => x.Outcome));
+        resolver.ForgetErrors(track);
+        var third = await resolver.ResolveAsync(track);
+        Assert.Equal([SourceResolver.Outcome.Failed, SourceResolver.Outcome.Skipped], third.Attempts.Select(x => x.Outcome));
+        Assert.Equal(2, broken.Asked.Value);
+        Assert.Equal(1, no.Asked.Value);
+    }
+
+    [Fact]
     public async Task SearchGoesThroughTheSourcesWithACatalogue()
     {
         FakeSource a = new("a"), empty = new("vuota", has: false), broken = new("rotta", fails: true);

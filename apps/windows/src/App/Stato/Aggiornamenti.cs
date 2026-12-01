@@ -115,6 +115,8 @@ public sealed class Aggiornamenti : Osservabile
         catch (Exception e)
         {
             System.Diagnostics.Debug.WriteLine(e);
+            // senza questa riga un aggiornamento che non arriva non lascia nessuna traccia
+            DiarioAccesso.Scrivi("update", $"check failed: {DiarioAccesso.Descrivi(e)} {e.Message}");
             Stato = Fase.Errore;
         }
         finally { uno.Release(); }

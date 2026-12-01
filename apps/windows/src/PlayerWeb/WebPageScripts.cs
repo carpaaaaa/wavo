@@ -48,6 +48,19 @@ try {
 return JSON.stringify(out);
 """;
 
+    /// <summary>
+    /// «Video paused. Continue watching?»: preme il pulsante della domanda come farebbe una persona. Solo su Windows:
+    /// la piastra nascosta nessuno la tocca mai, e dopo ore di ascolto il sito ferma la musica per chiedere se c'è ancora qualcuno.
+    /// </summary>
+    public const string ConfirmYouThere = """
+var there = document.querySelector('ytmusic-you-there-renderer');
+if (!there) return JSON.stringify({ ok: false, why: 'no-prompt' });
+var b = there.querySelector('button, tp-yt-paper-button, yt-button-renderer, [role="button"]');
+if (!b) return JSON.stringify({ ok: false, why: 'no-button' });
+b.click();
+return JSON.stringify({ ok: true });
+""";
+
     /// <summary>Un brano col lettore del sito: <c>cue</c> vero lo mette solo in attesa, senza caricare l'audio.</summary>
     public const string Load = """
 var p = document.getElementById('movie_player');

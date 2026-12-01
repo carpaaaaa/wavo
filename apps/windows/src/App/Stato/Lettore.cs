@@ -310,6 +310,7 @@ public sealed class Lettore : Osservabile
     {
         if (Stanza is { } s) { s.SuonaSubito(brano); return; }
         Corrente = brano;
+        posizioneIniziale = null;
         coda = nuova is { Count: > 0 } ? nuova.ToList() : [brano];
         ordineOriginale = null;
         // una coda nuova: quelli in arrivo per la vecchia non servono più
@@ -348,7 +349,15 @@ public sealed class Lettore : Osservabile
             switch (motore.Stato)
             {
                 case StatoWeb.Suona or StatoWeb.Attesa or StatoWeb.Pubblicita: motore.Pausa(); break;
-                case StatoWeb.Finito or StatoWeb.Fermo or StatoWeb.Errore or StatoWeb.Bloccato: if (Corrente is { } c) Avvia(c); break;
+                case StatoWeb.Finito or StatoWeb.Fermo or StatoWeb.Errore or StatoWeb.Bloccato:
+                    if (Corrente is { } c)
+                    {
+                        // un blocco o un errore a metà brano (il sito che chiede se c'è ancora qualcuno): si riparte da
+                        // dov'era, non da capo. Un brano finito o fermo riparte dall'inizio.
+                        if (motore.Stato is StatoWeb.Bloccato or StatoWeb.Errore && PosizioneOra() > 1) posizioneIniziale = PosizioneOra();
+                        Avvia(c);
+                    }
+                    break;
                 default: motore.Suona(); break;
             }
         }
@@ -398,6 +407,7 @@ public sealed class Lettore : Osservabile
             return;
         }
         Corrente = prossimo;
+        posizioneIniziale = null;
         Avvia(prossimo);
     }
 
@@ -414,6 +424,7 @@ public sealed class Lettore : Osservabile
         if (qui == 0 && RiproduzioneAutomatica) { Cerca(0); return; }
         var prima = coda[(qui - 1 + coda.Count) % coda.Count];
         Corrente = prima;
+        posizioneIniziale = null;
         Avvia(prima);
     }
 
@@ -778,15 +789,29 @@ public sealed class Lettore : Osservabile
     async Task Risolvi(Track brano, int mia)
     {
         var risolutore = Accendi();
+        // chi preme play vuole che si riprovi: un errore di due minuti fa (il sito ancora chiuso) non deve contare
+        risolutore.ForgetErrors(brano);
+        // il lettore web appena acceso deve aprire il sito: a freddo (primo avvio, PC occupato) ci mette più dei quindici
+        // secondi che ha la ricerca, e il brano risultava «non trovato». Si aspetta qui, col brano in caricamento, poi la
+        // ricerca parte col suo tempo intero.
+        await AspettaIlSito();
+        if (mia != richiesta || Corrente?.Key != brano.Key) return;
+        var inizio = DateTimeOffset.UtcNow;
         SourceResolver.Resolution risposta;
         try { risposta = await risolutore.ResolveAsync(brano); }
-        catch (Exception) { risposta = new SourceResolver.Resolution(); }
+        catch (Exception e)
+        {
+            DiarioAccesso.Scrivi("player", $"resolve threw {DiarioAccesso.Descrivi(e)}");
+            risposta = new SourceResolver.Resolution();
+        }
+        Diario(brano, risposta, DateTimeOffset.UtcNow - inizio);
         if (mia != richiesta || Corrente?.Key != brano.Key) return;
         if (risposta.Playable is not { } trovato || !SiPuoSuonare(trovato))
         {
             InCaricamento = false;
             if (Automatici.Contains(brano.Key) && Stanza is null) { ScartaAutomatico(brano); return; }
-            AvvisoBrano = NonTrovato;
+            // il sito che non risponde non è un brano che non c'è: si dice com'è, e premere play riprova
+            AvvisoBrano = SitoNonRisponde(risposta) ? NonRaggiungibile : NonTrovato;
             RaccontaOra();
             return;
         }
@@ -799,6 +824,38 @@ public sealed class Lettore : Osservabile
         else SuonaFile(brano, trovato);
     }
 
+    /// <summary>Quanto si aspetta, al massimo, che il lettore web apra il sito prima di cercare il brano.</summary>
+    static readonly TimeSpan AttesaSito = TimeSpan.FromSeconds(35);
+
+    /// <summary>
+    /// Il sito del lettore web pronto in entrambe le piastre, solo finché non si è aperto la prima volta: a freddo ci
+    /// mette molto, e quel tempo non deve contare come tempo della ricerca. Dopo, non si tocca niente: una piastra che
+    /// suona o ha un brano preparato non va disturbata. Se non si apre, la ricerca dirà com'è andata.
+    /// </summary>
+    async Task AspettaIlSito()
+    {
+        if (motore is not { SitoAperto: false } web) return;
+        var inizio = DateTimeOffset.UtcNow;
+        bool aperto;
+        try { aperto = await web.Scalda().WaitAsync(AttesaSito); }
+        catch (TimeoutException) { DiarioAccesso.Scrivi("player", $"site not ready after {AttesaSito.TotalSeconds:0} s"); return; }
+        catch (Exception e) { DiarioAccesso.Scrivi("player", $"web engine failed: {DiarioAccesso.Descrivi(e)}"); return; }
+        var secondi = (DateTimeOffset.UtcNow - inizio).TotalSeconds;
+        if (!aperto) { DiarioAccesso.Scrivi("player", $"site did not open, gave up after {secondi:0.0} s"); return; }
+        if (secondi > 1) DiarioAccesso.Scrivi("player", $"site ready after {secondi:0.0} s");
+    }
+
+    /// <summary>Una riga nel diario per ogni brano cercato: chi ha risposto, com'è andata con ogni sorgente e quanto ci ha messo.</summary>
+    static void Diario(Track brano, SourceResolver.Resolution risposta, TimeSpan durata)
+    {
+        var tentativi = string.Join(" ", risposta.Attempts.Select(a => $"{a.SourceId}={a.Outcome}"));
+        DiarioAccesso.Scrivi("player", $"resolve {brano.Key} -> {risposta.SourceId ?? "nothing"}{(risposta.FromMemory ? " (memory)" : "")} in {durata.TotalSeconds:0.0} s [{tentativi}]");
+    }
+
+    /// <summary>Vero se il lettore web non ha risposto (errore o tempo scaduto): allora il brano può esserci, non si è saputo.</summary>
+    static bool SitoNonRisponde(SourceResolver.Resolution risposta) =>
+        risposta.Attempts.Any(a => a.SourceId == "youtube" && a.Outcome is SourceResolver.Outcome.TimedOut or SourceResolver.Outcome.Failed);
+
     /// <summary>Il brano va sul lettore web: si ferma il motore dei file, se suonava.</summary>
     async Task SuonaSulWebOra(Track brano, Playable trovato, int mia)
     {
@@ -807,8 +864,9 @@ public sealed class Lettore : Osservabile
         attivo = Quale.Web;
         bool caricato;
         try { caricato = await motore.Carica(brano.Key, trovato, Album(brano)); }
-        catch (Exception)
+        catch (Exception e)
         {
+            DiarioAccesso.Scrivi("player", $"web load threw {DiarioAccesso.Descrivi(e)}");
             if (mia != richiesta || Corrente?.Key != brano.Key) return;
             InCaricamento = false;
             AvvisoBrano = "Can't start this song";
@@ -824,6 +882,7 @@ public sealed class Lettore : Osservabile
         }
         ApplicaPosizioneIniziale();
         ControllaDurataTesto(brano);
+        if (motore.Stato is StatoWeb.Bloccato or StatoWeb.Errore) DiarioAccesso.Scrivi("player", $"web deck {motore.Stato} for {brano.Key}");
         if (motore.Stato == StatoWeb.Bloccato)
             AvvisoBrano = motore.BloccatoPerAccesso ? "This song needs a YouTube sign-in" : "This song can't be played here";
         else if (motore.Stato == StatoWeb.Errore) AvvisoBrano = "Can't start this song";
@@ -1080,6 +1139,8 @@ public sealed class Lettore : Osservabile
     public bool PuoCercareVersioni => (SoloAnteprima || AvvisoBrano == NonTrovato) && Corrente is not null && Stanza is null;
 
     public const string NonTrovato = "Can't find this song";
+    /// <summary>YouTube Music non ha risposto in tempo: il brano non è «non trovato», si può riprovare.</summary>
+    public const string NonRaggiungibile = "Can't reach YouTube Music. Press play to try again";
 
     /// <summary>Le altre versioni del brano in corso che ha il sito, anche caricate da altri; nullo se il sito non risponde.</summary>
     public async Task<IReadOnlyList<VersioneWeb>?> CercaVersioni()

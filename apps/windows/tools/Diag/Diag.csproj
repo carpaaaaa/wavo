@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- La diagnosi del lettore web sul PC vero: cerca brani sul sito, li carica e dice cosa è andato storto. Solo Windows.
+       Non sta nella soluzione e non scrive finestre sullo schermo (le piastre sono fuori schermo e silenziose). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <AssemblyName>Diag</AssemblyName>
+    <RootNamespace>Diag</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PlayerWeb/PlayerWeb.csproj" />
+    <ProjectReference Include="../../src/PlayerCore/PlayerCore.csproj" />
+    <ProjectReference Include="../../src/App/App.csproj" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
+  </ItemGroup>
+  <Target Name="SenzaInvolucriWebView2" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+</Project>

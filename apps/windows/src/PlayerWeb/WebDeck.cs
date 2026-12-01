@@ -991,7 +991,30 @@ public sealed class WebDeck
     async Task CheckIdlePromptAsync()
     {
         if (await PageInfoAsync() is not { YouThere: true } || State != WebDeckState.Paused) return;
+        // Su Windows si prova a rispondere alla domanda, come farebbe una persona: la musica continua. Se il sito non
+        // riprende, si resta come prima (bloccata, e chi preme play riparte dal punto dov'era).
+        if (await ConfirmIdlePromptAsync()) return;
         State = WebDeckState.Blocked(new WebBlockReason(WebBlockKind.IdleCheck));
+    }
+
+    /// <summary>Preme il pulsante della domanda e fa ripartire il brano; vero se dopo qualche istante suona di nuovo.</summary>
+    async Task<bool> ConfirmIdlePromptAsync()
+    {
+        var token = _generation;
+        try
+        {
+            if (await PageAsync(WebPageScripts.ConfirmYouThere) is not { } answer || Bool(answer, "ok") != true) return false;
+            await PageAsync(WebPageScripts.Play);
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(250);
+                // un altro brano o la chiusura: non è più affar nostro
+                if (_invalidated || token != _generation || _wanted is not { Playing: true }) return true;
+                if (State == WebDeckState.Playing) return true;
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        return false;
     }
 
     // Dove va la pagina

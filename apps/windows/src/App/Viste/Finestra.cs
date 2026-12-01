@@ -50,17 +50,22 @@ public sealed class Finestra : Window
         Content = new Ingresso(modello);
         RequestedThemeVariant = modello.Aspetto.Variante;
         modello.Aspetto.PropertyChanged += (_, _) => RequestedThemeVariant = modello.Aspetto.Variante;
-        KeyDown += (_, e) =>
+        // Dall'alto verso il basso (Tunnel): dopo un clic il pulsante tiene il fuoco e gestisce lo spazio da sé, e il
+        // KeyDown che sale dal basso non arriva mai alla finestra. Si sentiva così: si accende un interruttore, si preme
+        // spazio per la pausa, e l'interruttore si rispegne mentre la musica continua.
+        AddHandler(KeyDownEvent, (_, e) =>
         {
             // i comandi del menu Playback del Mac: spazio, ctrl+frecce, ctrl+L
             // Esc chiude il foglio o la domanda aperti
             if (e.Key == Key.Escape && (modello.Foglio is not null || modello.Domanda is not null)) { modello.Foglio = null; modello.Domanda = null; e.Handled = true; return; }
             if (e.Source is TextBox) return;
-            if (e.Key == Key.Space) { modello.Lettore.Alterna(); e.Handled = true; }
+            // con un foglio o una domanda aperti lo spazio resta al pulsante che ha il fuoco (Cancel, Create…)
+            if (modello.Foglio is not null || modello.Domanda is not null) return;
+            if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None) { modello.Lettore.Alterna(); e.Handled = true; }
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Right) modello.Lettore.Avanti();
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Left) modello.Lettore.Indietro();
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.L && modello.Lettore.HaBrano) modello.TestoAperto = !modello.TestoAperto;
-        };
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     /// <summary>
@@ -122,12 +127,7 @@ public sealed class Ingresso : UserControl
     }
 
     /// <summary>Una striscia trasparente in cima da cui si sposta la finestra: le pagine d'accesso non hanno la barra in alto.</summary>
-    static Control ConPresa(Control pagina)
-    {
-        var presa = new Border { Height = 44, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
-        WindowDecorationProperties.SetElementRole(presa, WindowDecorationsElementRole.TitleBar);
-        return new Panel { Children = { pagina, presa } };
-    }
+    static Control ConPresa(Control pagina) => Guscio.ConPresa(pagina);
 }
 
 /// <summary>
@@ -180,7 +180,9 @@ public sealed class Guscio : UserControl
         if (app.PaginaAperta.Tipo == TipoPagina.Home && app.AmiciAperti && !app.TestoAperto && app.Pannello is null)
             lastraAmici.Children.Add(new LastraAmici(app));
         testo.Children.Clear();
-        if (app.TestoAperto) testo.Children.Add(new VistaTesto(app));
+        // il testo copre anche la barra in alto: senza una presa sopra di lui la finestra non si sposta e il doppio clic
+        // non la ingrandisce finché è aperto
+        if (app.TestoAperto) testo.Children.Add(ConPresa(new VistaTesto(app)));
         pannello.Children.Clear();
         if (app.Pannello is { } p)
             pannello.Children.Add(p switch
@@ -235,6 +237,14 @@ public sealed class Guscio : UserControl
             BoxShadow = BoxShadows.Parse("0 18 40 0 #33000000"),
         }.Fondo("Fondo").Colore(Border.BorderBrushProperty, "Filo");
         sopra.Children.Add(scheda);
+    }
+
+    /// <summary>Una pagina con sopra una striscia trasparente di 44 px da cui si sposta la finestra (ruolo TitleBar di Avalonia).</summary>
+    internal static Control ConPresa(Control pagina)
+    {
+        var presa = new Border { Height = 44, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
+        WindowDecorationProperties.SetElementRole(presa, WindowDecorationsElementRole.TitleBar);
+        return new Panel { Children = { pagina, presa } };
     }
 
     Control PaginaPer(Pagina pagina) => pagina.Tipo switch
@@ -370,6 +380,10 @@ public sealed class BarraAlta : UserControl
         if (OperatingSystem.IsWindows()) destra.Margin = new Thickness(0, 0, 138, 0);
         var riga = new Panel { Children = { sinistra, ricerca, destra }, Margin = new Thickness(22, 14, 22, 8), Background = Brushes.Transparent };
         WindowDecorationProperties.SetElementRole(riga, WindowDecorationsElementRole.TitleBar);
+        // la riga intera sposta la finestra, ma i controlli dentro devono restare cliccabili: senza il ruolo User Windows li
+        // tratta come barra del titolo e il clic li salta (il profilo, indietro, avanti e la ricerca non rispondevano)
+        foreach (var zona in new Control[] { sinistra, ricerca, destra })
+            WindowDecorationProperties.SetElementRole(zona, WindowDecorationsElementRole.User);
         Content = riga;
         Disegna();
         this.Osserva(app, Disegna, nameof(AppModel.PuoIndietro), nameof(AppModel.PuoAvanti), nameof(AppModel.TestoAperto), nameof(AppModel.Profilo));
