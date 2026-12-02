@@ -166,8 +166,9 @@ public sealed class Avanzamento : UserControl
         foreach (var c in fila.Children) c.VerticalAlignment = VerticalAlignment.Center;
         Content = fila;
         Aggiorna();
-        // la barra si muove da sola mentre suona, quattro volte al secondo
-        var orologio = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => Aggiorna());
+        // la barra si muove da sola mentre suona, quattro volte al secondo. Non in sottofondo: quello gira solo quando
+        // il filo dell'interfaccia non ha altro (niente mouse che si muove, niente animazioni), e la barra restava ferma
+        var orologio = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => Aggiorna());
         AttachedToVisualTree += (_, _) => orologio.Start();
         DetachedFromVisualTree += (_, _) => orologio.Stop();
         Avalonia.Automation.AutomationProperties.SetName(this, "Progress");

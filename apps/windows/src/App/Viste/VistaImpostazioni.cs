@@ -79,7 +79,7 @@ public sealed class VistaImpostazioni : UserControl
         var a = app.Aspetto;
         return Tessera(16, TitoloTessera("Appearance"),
             Riga("Theme", new Segmenti<Aspetto.Modo>([(Aspetto.Modo.Sistema, "System"), (Aspetto.Modo.Chiaro, "Light"), (Aspetto.Modo.Scuro, "Dark")], a.ModoTema, m => a.ModoTema = m) { Width = 250 }),
-            Riga("Accent", new SceltaColore(a.AccentoHex, "Accent", c => a.AccentoHex = c)),
+            Riga("Accent", new SceltaColore(a.AccentoHex, "Accent", c => a.AccentoHex = c, anteprima: a.Anteprima)),
             new RigaInterruttore("Reduce profile effects", "Backgrounds, animated names and moving images stay still", Movimenti.Riduci, v => Movimenti.Riduci = v));
     }
 

@@ -136,6 +136,8 @@ public sealed class WebDeck
 
     Wanted? _wanted;
     int _generation;
+    /// <summary>Quando è arrivato l'ultimo tempo della pagina per il caricamento in corso (per capire un brano che non parte).</summary>
+    double? _lastTimeAt;
     readonly List<Channel<WebDeckEvent>> _subscribers = [];
     readonly WebHostWindow _host;
     string? _scriptId;
@@ -343,7 +345,7 @@ public sealed class WebDeck
         LoudnessDb = null; AdsAnnounced = null; IsAdShowing = false;
         _seekBackDone = false;
         Timings = new WebDeckTimings();
-        _loadAskedAt = WebClock.Now(); _playAskedAt = null;
+        _loadAskedAt = WebClock.Now(); _playAskedAt = null; _lastTimeAt = null;
         Update(new WebPosition(start, 0, 0, WebClock.Now()));
         State = WebDeckState.Loading;
 
@@ -791,8 +793,27 @@ public sealed class WebDeck
             if (HasArrived) return State;
             await Task.Delay(10);
         }
-        if (token == _generation && !HasArrived) State = WebDeckState.Failed("il brano non è partito in tempo");
+        if (token == _generation && !HasArrived)
+        {
+            // nel diario deve restare perché: senza, «non partito» non si può capire dopo
+            var come = await PercheNonParteAsync();
+            if (token == _generation && !HasArrived) State = WebDeckState.Failed($"il brano non è partito in tempo ({come})");
+        }
         return State;
+    }
+
+    /// <summary>Quello che si sa di un caricamento che non arriva: lo stato qui, l'ultimo tempo e cosa dice la pagina.</summary>
+    async Task<string> PercheNonParteAsync()
+    {
+        var qui = $"stato {State.Kind}, t {Position.Position:0.0}, ultimo tempo {(_lastTimeAt is double a ? $"{WebClock.Now() - a:0.0} s fa" : "mai")}";
+        try
+        {
+            if (await DiagnosticsAsync().WaitAsync(TimeSpan.FromSeconds(2)) is not { } s) return qui + ", pagina muta";
+            string Campo(string nome) => s.TryGetProperty(nome, out var v) ? v.ToString() : "?";
+            return $"{qui}, pagina: element {Campo("element")} token {Campo("token")}/{_generation} playing {Campo("playing")} paused {Campo("paused")} " +
+                   $"t {Campo("t")} ready {Campo("ready")} ahead {Campo("ahead")} ad {Campo("ad")} visibility {Campo("visibility")}";
+        }
+        catch (Exception e) { return $"{qui}, pagina: {e.GetType().Name}"; }
     }
 
     bool HasArrived
@@ -1015,7 +1036,14 @@ public sealed class WebDeck
         var ready = Int(m, "ready") ?? 0;
         var why = Str(m, "why") ?? "";
         var moving = !paused && ready >= 3 && why != "seeking" && w.Playing;
+        var prima = Position.Position;
+        _lastTimeAt = WebClock.Now();
         Update(new WebPosition(t, d, moving ? Double(m, "rate") ?? 1 : 0, WebPosition.Stamp(Double(m, "at")), Double(m, "ahead") ?? 0));
+        // il tempo che corre è la prova che suona. Se l'evento «playing» della pagina va perso, o uno «stalled» lascia
+        // lo stato in attesa mentre l'elemento va avanti, la piastra restava «in caricamento» con la musica che si
+        // sentiva: nella barra la rotellina al posto del play, il tempo fermo a 0:00, e dopo 25 secondi «non partito»
+        if (moving && !IsAdShowing && State.Kind is WebDeckStateKind.Loading or WebDeckStateKind.Buffering && t > prima + 0.2 && t - prima < 3)
+            Changed("playing", w, Double(m, "at"));
         // col grafo, a ogni aggiornamento si chiedono anche i livelli: qualche volta al secondo, come la posizione
         if (moving && Settings.SoundPath == WebSoundPath.Graph) _ = RefreshLevelsAsync();
         // una piastra che si prepara: quando è ferma coi dati pronti la si riporta al punto giusto ed è pronta

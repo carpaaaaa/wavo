@@ -2,7 +2,8 @@
 // delle applicazioni, dati di prova e una cartella dati nuova (mai il server, mai l'account di chi usa il PC). Si
 // preme play su un brano vero come farebbe una persona e si guarda cosa dice il lettore, passo per passo.
 //
-//   Diag --app [--secondi 60] [--brano 0|1|2]
+//   Diag --app [--secondi 60] [--brano 0|1|2] [--cartella <dati>] [--con-audio]
+//   Diag --app --barra ["ricerca" | dz:123] [--poi "ricerca"] [--sistema] [--finto-stallo]   (vedi Barra.cs)
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -24,7 +25,9 @@ static class Applicazione
             if (args[i] == "--secondi") secondi = int.Parse(args[i + 1]);
             if (args[i] == "--brano") quale = int.Parse(args[i + 1]);
         }
+        // --cartella: una cartella dati già pronta (per esempio una copia del profilo web di chi usa il PC, mai l'originale)
         var cartella = Path.Combine(Path.GetTempPath(), "wavo-diag-app-" + Guid.NewGuid().ToString("N"));
+        for (var i = 0; i < args.Length - 1; i++) if (args[i] == "--cartella") cartella = args[i + 1];
         Directory.CreateDirectory(cartella);
         Environment.SetEnvironmentVariable("DATI_PROVA", "1");
         Environment.SetEnvironmentVariable("PROVA_CARTELLA", cartella);
@@ -43,7 +46,8 @@ static class Applicazione
                 w.WindowStartupLocation = WindowStartupLocation.Manual;
                 w.Position = new PixelPoint(-30000, -30000);
                 // le piastre a -100 dB prima che il motore nasca: chi usa il PC non sente niente
-                if (Array.IndexOf(Environment.GetCommandLineArgs(), "--fluidita") >= 0) ((Finestra)w).Modello.Lettore.InSilenzio = true;
+                // sempre, salvo --con-audio: chi usa il PC non deve sentire le prove
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "--con-audio") < 0) ((Finestra)w).Modello.Lettore.InSilenzio = true;
                 Program.Say("main window prepared (transparent, off screen)");
                 w.Opened += (_, _) =>
                 {
@@ -177,6 +181,11 @@ static class Applicazione
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--fluidita") >= 0)
             {
                 await Fluidita.Prova(modello);
+                return;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--barra") >= 0)
+            {
+                await Barra.Prova(finestra, secondi == 60 ? 30 : secondi);
                 return;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--comandi") >= 0)

@@ -21,6 +21,8 @@ public sealed record RegolazioniWeb(double Dissolvenza, bool AlbumSenzaPause, do
 public interface IMotoreWeb
 {
     StatoWeb Stato { get; }
+    /// <summary>Il perché di un errore o di un blocco della piastra che suona, per il diario.</summary>
+    string? Perche => null;
     /// <summary>Vero quando il sito ha bloccato il brano perché vuole un accesso (età, bot).</summary>
     bool BloccatoPerAccesso { get; }
     double Durata { get; }
@@ -280,6 +282,7 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
         _ => StatoWeb.Errore,
     };
 
+    public string? Perche => motore?.State.Message ?? motore?.State.Reason?.Kind.ToString();
     public bool BloccatoPerAccesso => motore?.State.Reason?.NeedsSignIn ?? false;
     public double Durata => motore?.Duration ?? 0;
     public double Posizione => motore?.Position ?? 0;

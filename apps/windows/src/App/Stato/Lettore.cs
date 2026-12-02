@@ -964,7 +964,7 @@ public sealed class Lettore : Osservabile
         }
         ApplicaPosizioneIniziale();
         ControllaDurataTesto(brano);
-        if (motore.Stato is StatoWeb.Bloccato or StatoWeb.Errore) DiarioAccesso.Scrivi("player", $"web deck {motore.Stato} for {brano.Key}");
+        if (motore.Stato is StatoWeb.Bloccato or StatoWeb.Errore) DiarioAccesso.Scrivi("player", $"web deck {motore.Stato} for {brano.Key}: {motore.Perche}");
         if (motore.Stato == StatoWeb.Bloccato)
             AvvisoBrano = motore.BloccatoPerAccesso ? "This song needs a YouTube sign-in" : "This song can't be played here";
         else if (motore.Stato == StatoWeb.Errore) AvvisoBrano = "Can't start this song";

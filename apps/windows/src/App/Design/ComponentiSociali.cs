@@ -300,12 +300,17 @@ public sealed class Campione : Panel
 }
 
 /// <summary>
-/// Un colore a piacere: si vede come un campione (o un «più» finché non è quello scelto), premendolo si scrive il
-/// colore in esadecimale. Sul Mac apre la tavolozza di sistema, che su Windows non c'è fra i controlli inclusi.
+/// Un colore a piacere: si vede come un campione (o un «più» finché non è quello scelto), premendolo si apre una
+/// finestrella con due cursori (tinta e tono) e il colore in esadecimale. Sul Mac apre la tavolozza di sistema, che su
+/// Windows non c'è fra i controlli inclusi.
 /// </summary>
 public sealed class PozzettoColore : Panel
 {
-    public PozzettoColore(uint hex, string etichetta, Action<uint> cambia, bool scelto = false, bool mostraSempre = true)
+    /// <summary>La finestrella dei cursori (per le prove).</summary>
+    internal Flyout Finestrella { get; }
+
+    /// <param name="anteprima">Se c'è, riceve il colore mentre si trascina un cursore (l'accento lo mostra in tutta l'app).</param>
+    public PozzettoColore(uint hex, string etichetta, Action<uint> cambia, bool scelto = false, bool mostraSempre = true, Action<uint>? anteprima = null)
     {
         Width = 28; Height = 28;
         Control figura = mostraSempre || scelto
@@ -316,19 +321,145 @@ public sealed class PozzettoColore : Panel
                 Child = new Icona { Nome = "plus", Misura = 10, Peso = PesoIcona.Semi }.Colore(Icona.ColoreProperty, "Inchiostro2"),
             }.Fondo("Fondo");
         var b = Premi(figura, () => { }, etichetta);
-        var campo = new TextBox
+
+        // il colore della finestrella: si sceglie trascinando, e vale quando la finestrella si chiude. Darlo subito
+        // ridisegnerebbe la pagina sotto, e la finestrella si chiuderebbe a metà del trascinamento
+        var hsv = Tema.Colore(hex).ToHsv();
+        double tinta = hsv.H, sat = hsv.S, lum = hsv.V;
+        uint? nuovo = null;
+        var campione = new Ellipse { Width = 24, Height = 24, Fill = new SolidColorBrush(Tema.Colore(hex)), VerticalAlignment = VerticalAlignment.Center };
+        var campo = new TextBox { Text = $"#{hex:X6}", Width = 110, FontFamily = Tema.Jakarta, FontSize = 13 };
+        var strisciaTinta = new StrisciaColore(StrisciaColore.Tipo.Tinta, $"{etichetta}: hue");
+        var strisciaTono = new StrisciaColore(StrisciaColore.Tipo.Tono, $"{etichetta}: shade");
+
+        void Mostra(bool ancheCampo = true)
         {
-            Text = $"#{hex:X6}", Width = 110, FontFamily = Tema.Jakarta, FontSize = 13,
+            var colore = HsvColor.ToRgb(tinta, sat, lum);
+            campione.Fill = new SolidColorBrush(colore);
+            if (ancheCampo) campo.Text = $"#{Tema.Esadecimale(colore):X6}";
+            strisciaTinta.Imposta(tinta, sat, lum);
+            strisciaTono.Imposta(tinta, sat, lum);
+        }
+        void Scelto()
+        {
+            nuovo = Tema.Esadecimale(HsvColor.ToRgb(tinta, sat, lum));
+            Mostra();
+            anteprima?.Invoke(nuovo.Value);
+        }
+        strisciaTinta.Cambiato = q =>
+        {
+            tinta = q * 360;
+            // un grigio non ha tinta: per vederla cambiare gli si dà un po' di colore
+            if (sat < 0.15) { sat = 0.6; lum = Math.Max(lum, 0.6); }
+            Scelto();
         };
-        var finestrella = new Flyout { Content = Pila(8, Testo("Hex color", 12, Peso.Semi, "Inchiostro2"), campo), Placement = PlacementMode.Bottom };
+        strisciaTono.Cambiato = q => { (sat, lum) = StrisciaColore.DaTono(q); Scelto(); };
+        Mostra(ancheCampo: false);
+
+        var contenuto = Pila(10,
+            Testo("Hue", 12, Peso.Semi, "Inchiostro2"), strisciaTinta,
+            Testo("Shade", 12, Peso.Semi, "Inchiostro2"), strisciaTono,
+            Testo("Hex color", 12, Peso.Semi, "Inchiostro2"), Fila(10, campione, campo));
+        contenuto.Width = 232;
+        var finestrella = new Flyout { Content = contenuto, Placement = PlacementMode.Bottom };
+        Finestrella = finestrella;
         campo.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter) return;
-            if (Tema.DaTesto(campo.Text ?? "") is uint nuovo) cambia(nuovo);
+            if (Tema.DaTesto(campo.Text ?? "") is uint scritto) { nuovo = null; cambia(scritto); }
             finestrella.Hide();
+        };
+        finestrella.Closed += (_, _) =>
+        {
+            if (nuovo is not { } c) return;
+            nuovo = null;
+            cambia(c);
         };
         b.Click += (_, _) => finestrella.ShowAt(b);
         Children.Add(b);
+    }
+}
+
+/// <summary>
+/// Un cursore di colore: la pista mostra i colori che si possono scegliere e il pomello quello scelto. La tinta va su
+/// tutto l'arcobaleno; il tono, nella tinta scelta, va dal tenue al pieno allo scuro.
+/// </summary>
+public sealed class StrisciaColore : Control
+{
+    public enum Tipo { Tinta, Tono }
+
+    readonly Tipo tipo;
+    double tinta, sat = 1, lum = 1;
+    double valore;
+    public Action<double>? Cambiato { get; set; }
+
+    public StrisciaColore(Tipo tipo, string etichetta)
+    {
+        this.tipo = tipo;
+        Height = 20;
+        Focusable = true;
+        Cursor = new Cursor(StandardCursorType.Hand);
+        Avalonia.Automation.AutomationProperties.SetName(this, etichetta);
+        PointerPressed += (_, e) => { e.Pointer.Capture(this); Sposta(e.GetPosition(this).X); e.Handled = true; };
+        PointerMoved += (_, e) => { if (e.Pointer.Captured == this) Sposta(e.GetPosition(this).X); };
+        PointerReleased += (_, e) => e.Pointer.Capture(null);
+        KeyDown += (_, e) =>
+        {
+            var passo = e.Key switch { Key.Left or Key.Down => -0.01, Key.Right or Key.Up => 0.01, _ => 0 };
+            if (passo == 0) return;
+            valore = Math.Clamp(valore + passo, 0, 1);
+            Cambiato?.Invoke(valore);
+            e.Handled = true;
+        };
+    }
+
+    /// <summary>Il pomello sta sotto il raggio: la pista comincia e finisce a mezzo pomello dai bordi.</summary>
+    const double Raggio = 9;
+
+    void Sposta(double x)
+    {
+        valore = Math.Clamp((x - Raggio) / Math.Max(1, Bounds.Width - 2 * Raggio), 0, 1);
+        Cambiato?.Invoke(valore);
+    }
+
+    /// <summary>Il colore scelto adesso: sposta il pomello e, per il tono, rifà la pista nella tinta nuova.</summary>
+    public void Imposta(double tinta, double sat, double lum)
+    {
+        this.tinta = tinta; this.sat = sat; this.lum = lum;
+        valore = tipo == Tipo.Tinta ? tinta / 360 : VersoTono(sat, lum);
+        InvalidateVisual();
+    }
+
+    /// <summary>Il tono da 0 a 1: fino a metà sale la saturazione (dal tenue al pieno), poi scende la luce (verso lo scuro).</summary>
+    public static (double Sat, double Lum) DaTono(double q) =>
+        q <= 0.5 ? (0.2 + 0.8 * (q / 0.5), 1) : (1, 1 - 0.6 * ((q - 0.5) / 0.5));
+
+    static double VersoTono(double sat, double lum) =>
+        lum >= 0.99 ? Math.Clamp((sat - 0.2) / 0.8, 0, 1) * 0.5 : 0.5 + Math.Clamp((1 - lum) / 0.6, 0, 1) * 0.5;
+
+    Color Colore(double q)
+    {
+        if (tipo == Tipo.Tinta) return HsvColor.ToRgb(q * 360, 1, 1);
+        var (s, l) = DaTono(q);
+        return HsvColor.ToRgb(tinta, s, l);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        var w = Bounds.Width;
+        var alto = 10.0;
+        var y = (Bounds.Height - alto) / 2;
+        var pista = new Rect(Raggio - alto / 2, y, Math.Max(0, w - 2 * Raggio + alto), alto);
+        var sfumatura = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative) };
+        var fermate = tipo == Tipo.Tinta ? 12 : 8;
+        for (var i = 0; i <= fermate; i++) sfumatura.GradientStops.Add(new GradientStop(Colore(i / (double)fermate), i / (double)fermate));
+        context.DrawRectangle(sfumatura, null, new RoundedRect(pista, alto / 2));
+        context.DrawRectangle(null, new Pen(this.Pennello("Filo"), 1), new RoundedRect(pista.Deflate(0.5), alto / 2 - 0.5));
+        // il pomello: un tondo del colore scelto con l'anello bianco, piatto
+        var centro = new Point(Raggio + valore * Math.Max(0, w - 2 * Raggio), Bounds.Height / 2);
+        var scelto = tipo == Tipo.Tinta ? HsvColor.ToRgb(tinta, Math.Max(sat, 0.15), Math.Max(lum, 0.3)) : HsvColor.ToRgb(tinta, sat, lum);
+        context.DrawEllipse(new SolidColorBrush(scelto), new Pen(Brushes.White, 2.5), centro, Raggio - 1.5, Raggio - 1.5);
+        context.DrawEllipse(null, new Pen(this.Pennello("Filo"), 1), centro, Raggio, Raggio);
     }
 }
 
@@ -338,7 +469,7 @@ public sealed class SceltaColore : StackPanel
     /// <summary>Gli accenti pronti: primo il rosso dell'app, poi colori tenui. Il testo sopra si sceglie da solo (<c>Tema.Sopra</c>).</summary>
     public static readonly IReadOnlyList<uint> Accenti = [0xF71735, 0xB7E0D2, 0x9FC2F5, 0xCDB8F0, 0xF4A9C0, 0xFFB199, 0xF2C66D, 0xE3D5B8];
 
-    public SceltaColore(uint hex, string etichetta, Action<uint> cambia, IReadOnlyList<uint>? campioni = null)
+    public SceltaColore(uint hex, string etichetta, Action<uint> cambia, IReadOnlyList<uint>? campioni = null, Action<uint>? anteprima = null)
     {
         Orientation = Orientation.Horizontal;
         Spacing = 6;
@@ -351,7 +482,7 @@ public sealed class SceltaColore : StackPanel
             b.RenderTransform = null;
             Children.Add(b);
         }
-        Children.Add(new PozzettoColore(hex, $"{etichetta}: custom color", cambia, !tutti.Contains(hex), mostraSempre: false));
+        Children.Add(new PozzettoColore(hex, $"{etichetta}: custom color", cambia, !tutti.Contains(hex), mostraSempre: false, anteprima: anteprima));
     }
 }
 

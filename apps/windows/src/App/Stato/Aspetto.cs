@@ -50,24 +50,33 @@ public sealed class Aspetto : Osservabile
     /// L'accento per testi e linee: com'è sullo scuro, scurito (stessa tinta) sul chiaro quando è troppo tenue.
     /// Tenue vuol dire chiaro alla misura del contrasto, non alla luminosità: il rosso pieno resta com'è.
     /// </summary>
-    public Color AccentoTesto(bool scuro)
+    public Color AccentoTesto(bool scuro) => AccentoTesto(AccentoHex, scuro);
+
+    static Color AccentoTesto(uint hex, bool scuro)
     {
-        if (scuro || Tema.Luminanza(AccentoHex) <= 0.4) return Accento;
-        var hsv = Accento.ToHsv();
+        if (scuro || Tema.Luminanza(hex) <= 0.4) return Tema.Colore(hex);
+        var hsv = Tema.Colore(hex).ToHsv();
         return HsvColor.ToRgb(hsv.H, Math.Min(0.7, Math.Max(0.45, hsv.S * 1.6)), 0.42);
     }
 
     /// <summary>Porta accento e tema nelle risorse dell'app: le viste li leggono per nome e cambiano da sole.</summary>
-    public void Applica(Application? app = null)
+    public void Applica(Application? app = null) => Colora(app ?? Application.Current, AccentoHex);
+
+    /// <summary>
+    /// Mostra un accento in tutta l'app senza sceglierlo (mentre si trascina il cursore del colore): non si ricorda e
+    /// non avvisa, così la pagina delle impostazioni non si ridisegna sotto il dito.
+    /// </summary>
+    public void Anteprima(uint hex) => Colora(Application.Current, hex);
+
+    void Colora(Application? app, uint hex)
     {
-        app ??= Application.Current;
         if (app is null) return;
-        app.Resources["Accento"] = new SolidColorBrush(Accento);
-        app.Resources["SopraAccento"] = new SolidColorBrush(SopraAccento);
+        app.Resources["Accento"] = new SolidColorBrush(Tema.Colore(hex));
+        app.Resources["SopraAccento"] = new SolidColorBrush(Tema.Sopra(hex));
         if (app.Resources.ThemeDictionaries.TryGetValue(ThemeVariant.Light, out var chiaro) && chiaro is IResourceDictionary c)
-            c["AccentoTesto"] = new SolidColorBrush(AccentoTesto(scuro: false));
+            c["AccentoTesto"] = new SolidColorBrush(AccentoTesto(hex, scuro: false));
         if (app.Resources.ThemeDictionaries.TryGetValue(ThemeVariant.Dark, out var scuro) && scuro is IResourceDictionary s)
-            s["AccentoTesto"] = new SolidColorBrush(AccentoTesto(scuro: true));
+            s["AccentoTesto"] = new SolidColorBrush(AccentoTesto(hex, scuro: true));
         app.RequestedThemeVariant = Variante;
     }
 }
