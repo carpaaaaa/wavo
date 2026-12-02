@@ -34,8 +34,9 @@ internal static class WebScripts
     /// <summary>Uno dei tre file, com'è. Vuoto se manca (non succede: sono dentro la libreria).</summary>
     public static string Resource(string name)
     {
-        using var stream = typeof(WebScripts).Assembly.GetManifestResourceStream($"PlayerWeb.Resources.{name}.js");
-        if (stream is null) return "";
+        // mancante è un errore, non uno script vuoto: senza, le piastre suonavano senza mai dirlo all'app
+        using var stream = typeof(WebScripts).Assembly.GetManifestResourceStream($"PlayerWeb.Resources.{name}.js")
+            ?? throw new InvalidOperationException($"script della piastra mancante: {name}.js");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }

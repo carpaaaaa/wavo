@@ -349,19 +349,30 @@ public sealed class WebDeck
         Update(new WebPosition(start, 0, 0, WebClock.Now()));
         State = WebDeckState.Loading;
 
-        if (!await EnsureSiteAsync() || token != _generation) return State;
-        // prima si dice ai nostri script che cosa si vuole (aperto o chiuso), poi si dà il comando al lettore
-        await EvaluateAsync("return window.__deck ? window.__deck.want(token, playing, loading) : false",
-            [new("token", token), new("playing", autoplay), new("loading", !cued)]);
-        PushSound();
-        if (token != _generation) return State;
-        var answer = await PageAsync(WebPageScripts.Load, [new("id", videoId), new("start", start), new("cue", cued)]);
-        if (token != _generation) return State;
-        if (!(answer is { } a && Bool(a, "ok") == true))
+        // due tentativi: se la pagina si stava ricaricando il lettore non c'è (o la risposta si perde), e allora si aspetta
+        // che il sito torni pronto e si ridà il comando una volta
+        for (var tentativo = 1; ; tentativo++)
         {
+            if (!await EnsureSiteAsync())
+            {
+                if (token == _generation && State == WebDeckState.Loading) State = WebDeckState.Failed("il sito non si è aperto");
+                return State;
+            }
+            if (token != _generation) return State;
+            // prima si dice ai nostri script che cosa si vuole (aperto o chiuso), poi si dà il comando al lettore
+            await EvaluateAsync("return window.__deck ? window.__deck.want(token, playing, loading) : false",
+                [new("token", token), new("playing", autoplay), new("loading", !cued)]);
+            PushSound();
+            if (token != _generation) return State;
+            var answer = await PageAsync(WebPageScripts.Load, [new("id", videoId), new("start", start), new("cue", cued)]);
+            if (token != _generation) return State;
+            if (answer is { } a && Bool(a, "ok") == true) break;
             _siteReady = false;
-            State = WebDeckState.Failed("il lettore della pagina non risponde");
-            return State;
+            if (tentativo >= 2)
+            {
+                State = WebDeckState.Failed($"il lettore della pagina non risponde ({(answer is { } r ? Str(r, "why") ?? "no" : "nessuna risposta")})");
+                return State;
+            }
         }
         Watch(token);
         _ = GuardAsync(token);
@@ -905,9 +916,15 @@ public sealed class WebDeck
     internal async Task<string?> EvaluateAsync(string body, KeyValuePair<string, object?>[]? arguments = null)
     {
         if (_invalidated) return null;
-        try { return await View.ExecuteScriptAsync(WebScripts.Call(body, arguments)); }
+        // con un limite: un comando dato mentre la pagina si ricarica può non rispondere mai, e chi aspettava (il
+        // caricamento di un brano) restava appeso per sempre, col tasto play che girava
+        try { return await View.ExecuteScriptAsync(WebScripts.Call(body, arguments)).WaitAsync(ScriptTimeout); }
+        catch (TimeoutException) { return null; }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { return null; }
     }
+
+    /// <summary>Quanto si aspetta la risposta di un comando JavaScript che non aspetta promesse (quelli tornano subito).</summary>
+    static readonly TimeSpan ScriptTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>Come <see cref="EvaluateAsync"/>, per i corpi che tornano una stringa: la stringa, già tolta dal JSON.</summary>
     async Task<string?> EvaluateStringAsync(string body, KeyValuePair<string, object?>[]? arguments = null) =>

@@ -79,7 +79,8 @@ commit=$(git -C "$repo" rev-parse --short HEAD)
 rm -rf "$lavoro"
 mkdir -p "$sorgente" "$uscita"
 : > "$log"
-git -C "$repo" archive HEAD apps/windows spec marchio.json | tar -x -C "$sorgente"
+# anche gli script delle piastre: PlayerWeb li prende da Packages/ (senza, le piastre suonavano senza dirlo all'app)
+git -C "$repo" archive HEAD apps/windows spec marchio.json Packages/PlayerWeb/Sources/PlayerWeb/Resources | tar -x -C "$sorgente"
 win="$sorgente/apps/windows"
 
 marchio() { sed -nE "s|.*<$1>([^<]*)</$1>.*|\1|p" "$win/Marchio.props" | head -1 }
@@ -207,6 +208,9 @@ for arch in x64 arm64; do
     [[ "$(pe "$lavoro/publish/win-$arch/$nativa")" == "$arch "* ]] || fallito "$nativa per $arch è «$(pe "$lavoro/publish/win-$arch/$nativa")»"
   done
   [[ -f "$lavoro/publish/win-$arch/Velopack.dll" ]] || fallito "manca Velopack.dll nella pubblicazione per $arch"
+  for script in deck guard sound; do
+    grep -aq "PlayerWeb.Resources.$script.js" "$lavoro/publish/win-$arch/PlayerWeb.dll" || fallito "PlayerWeb.dll per $arch non contiene $script.js"
+  done
   ha_icona "$exe" || fallito "$nome.exe per $arch non ha l'icona"
   echo "  win-$arch: $(ls "$lavoro/publish/win-$arch" | wc -l | tr -d ' ') file, $(du -sh "$lavoro/publish/win-$arch" | cut -f1 | tr -d ' ')"
 done

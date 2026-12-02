@@ -18,6 +18,13 @@
                       Link="Resources/%(Filename)%(Extension)"
                       LogicalName="PlayerWeb.Resources.%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Senza i tre script la compilazione andava a buon fine lo stesso, e l'app usciva con le piastre mute: la pagina
+       suonava ma non diceva mai all'app che suonava (tasto play che gira per sempre, tempo fermo a 0:00). Successo con
+       i pacchetti fatti da una copia di apps/windows senza Packages/ (0.1.3-0.1.5). -->
+  <Target Name="ControllaScriptPiastra" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('../../../../Packages/PlayerWeb/Sources/PlayerWeb/Resources/deck.js') Or !Exists('../../../../Packages/PlayerWeb/Sources/PlayerWeb/Resources/guard.js') Or !Exists('../../../../Packages/PlayerWeb/Sources/PlayerWeb/Resources/sound.js')"
+           Text="Mancano gli script della piastra (Packages/PlayerWeb/Sources/PlayerWeb/Resources/*.js): una copia del progetto per il pacchetto deve includere anche quella cartella." />
+  </Target>
   <!-- Il pacchetto aggiunge anche gli involucri per WPF e WinForms, che qui non servono e tirano dentro WindowsBase. -->
   <Target Name="SenzaInvolucriWebView2" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

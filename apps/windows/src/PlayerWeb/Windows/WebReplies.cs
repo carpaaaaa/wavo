@@ -27,7 +27,9 @@ internal sealed class WebReplies
         var (call, reply) = Register(host);
         try
         {
-            await view.ExecuteScriptAsync(WebScripts.CallWithReply(body, call, arguments));
+            // anche il lancio ha un limite: dato mentre la pagina si ricarica può non tornare mai
+            try { await view.ExecuteScriptAsync(WebScripts.CallWithReply(body, call, arguments)).WaitAsync(timeout, cancellationToken); }
+            catch (TimeoutException) { return null; }
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             using (limit.Token.Register(() => reply.TrySetResult(null)))

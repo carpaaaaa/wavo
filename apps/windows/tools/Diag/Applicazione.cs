@@ -47,7 +47,9 @@ static class Applicazione
                 w.Position = new PixelPoint(-30000, -30000);
                 // le piastre a -100 dB prima che il motore nasca: chi usa il PC non sente niente
                 // sempre, salvo --con-audio: chi usa il PC non deve sentire le prove
-                if (Array.IndexOf(Environment.GetCommandLineArgs(), "--con-audio") < 0) ((Finestra)w).Modello.Lettore.InSilenzio = true;
+                // --muto: le piastre come nell'app vera (non «in silenzio»), ma col volume a zero
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "--muto") >= 0) ((Finestra)w).Modello.Lettore.Volume = 0;
+                else if (Array.IndexOf(Environment.GetCommandLineArgs(), "--con-audio") < 0) ((Finestra)w).Modello.Lettore.InSilenzio = true;
                 Program.Say("main window prepared (transparent, off screen)");
                 w.Opened += (_, _) =>
                 {

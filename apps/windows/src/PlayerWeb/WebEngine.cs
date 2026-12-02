@@ -699,9 +699,12 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
     void AccountChanged(bool signedIn)
     {
         IsSignedIn = signedIn;
-        // le piastre ferme ricaricano il sito per vedere l'account nuovo; quella che suona lo vedrà al prossimo caricamento
+        // le piastre ferme ricaricano il sito per vedere l'account nuovo; quella che suona lo vedrà al prossimo caricamento.
+        // Solo quelle che hanno detto il contrario: una che non l'ha ancora detto sta aprendo il sito e lo vedrà da sé.
+        // All'avvio le due piastre lo dicono una dopo l'altra, e la seconda veniva ricaricata da capo proprio mentre le
+        // arrivava il primo brano: il comando di caricarlo andava perso e il tasto play restava a girare
         foreach (var deck in Decks)
-            if ((deck.State == WebDeckState.Idle || deck.State == WebDeckState.Ended) && deck.IsSignedIn != signedIn) deck.ReloadSite();
+            if ((deck.State == WebDeckState.Idle || deck.State == WebDeckState.Ended) && deck.IsSignedIn is bool detto && detto != signedIn) deck.ReloadSite();
     }
 
     // La ricerca e la libreria passano da una piastra
