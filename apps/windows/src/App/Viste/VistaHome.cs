@@ -25,6 +25,8 @@ public sealed class VistaHome : PaginaCheScorre
         this.Osserva(app, Ricostruisci, nameof(AppModel.Profilo), nameof(AppModel.AmiciAperti));
         // si legge a ogni ritorno sulla Home e dopo l'accesso; una Home fatta da poco si lascia com'è
         Lavori.Avvia(() => app.Scoperta.Carica(app));
+        // le stanze pubbliche: al massimo ogni 30 secondi
+        Lavori.Avvia(() => app.Scoperta.CaricaStanze(app));
     }
 
     // la lastra degli amici sta sopra a destra, come una colonna fissa: i contenuti le lasciano il posto
@@ -39,6 +41,9 @@ public sealed class VistaHome : PaginaCheScorre
         var saluto = Testo(Saluto, 30, Peso.Extra, stretto: -0.03);
         saluto.Margin = new Thickness(0, 0, 0, -6);
         pila.Children.Add(saluto);
+        // «Rooms for you»: le stanze pubbliche aperte adesso, in cima; «See all» porta alla pagina Rooms
+        if (App.Scoperta.Stanze is { Count: > 0 } stanze)
+            pila.Children.Add(new Carosello("Rooms for you", stanze.Count, Colonne, i => new SchedaStanza(App, stanze[i]), ("See all", () => App.Vai(Pagina.Stanze))));
         var sezioni = App.Scoperta.Sezioni;
         foreach (var sezione in sezioni) pila.Children.Add(Sezione(sezione));
         if (sezioni.Count == 0)
@@ -98,6 +103,9 @@ public sealed class LastraAmici : UserControl
         this.app = app;
         Disegna();
         this.Osserva(app, Disegna, nameof(AppModel.Amici));
+        // l'invito a una jam arriva e se ne va da solo; e quando si entra nella stanza si toglie
+        if (app.ServerInUso is { } server) this.Osserva(server, Disegna, nameof(Server.InvitoJam));
+        if (app.Servizi.Jam is System.ComponentModel.INotifyPropertyChanged jam) this.Osserva(jam, Disegna, nameof(IServizioJam.Stato));
     }
 
     void Disegna()
@@ -128,8 +136,10 @@ public sealed class LastraAmici : UserControl
             riga.Margin = new Thickness(4, 5);
             pila.Children.Add(ApriProfilo(amico, riga));
         }
-        // l'invito vero arriva dal server; con i dati di prova se ne mostra uno d'esempio
-        if (app.Servizi.Jam is ProvaJam) pila.Children.Add(Invito().Margine(0, 8, 0, 0));
+        // l'invito vero arriva dal server (una notifica): «Join» entra nella stanza. Con i dati di prova se ne mostra uno d'esempio
+        if (app.ServerInUso?.InvitoJam is { } invito && app.Servizi.Jam.Stato?.Codice != invito.Codice)
+            pila.Children.Add(InvitoVero(invito).Margine(0, 8, 0, 0));
+        else if (app.Servizi.Jam is ProvaJam) pila.Children.Add(Invito().Margine(0, 8, 0, 0));
         pila.Margin = new Thickness(12);
         // 250 in tutto, margini compresi, come `.padding(12).frame(width: 250)`
         pila.Width = 250 - 24;
@@ -154,6 +164,50 @@ public sealed class LastraAmici : UserControl
     }
 
     /// <summary>Un invito a una jam. Raggio 10: è a 12 dal bordo di una lastra di raggio 22.</summary>
+    /// <summary>
+    /// L'invito di un amico a una jam, com'è arrivato dal server: «Join» entra nella stanza e apre il pannello. Se la stanza
+    /// non c'è più l'invito si toglie e lo si dice; «Not now» lo toglie e basta.
+    /// </summary>
+    Control InvitoVero(InvitoJam invito)
+    {
+        var faccia = new Avatar(app.Rete, invito.Da.Foto, invito.Da.Nome, 28, invito.Da.Colore) { HorizontalAlignment = HorizontalAlignment.Center };
+        var a = Testo($"{invito.Da.Nome} invites you to a jam", 13, Peso.Semi, righe: 2);
+        var b = Testo("Join and listen together", 12, Peso.Medio, "Inchiostro2", righe: 2);
+        a.TextAlignment = b.TextAlignment = TextAlignment.Center;
+        a.HorizontalAlignment = b.HorizontalAlignment = HorizontalAlignment.Center;
+        var stato = Testo("", 12, Peso.Medio, "Inchiostro2", righe: 2);
+        stato.TextAlignment = TextAlignment.Center;
+        stato.HorizontalAlignment = HorizontalAlignment.Center;
+        stato.IsVisible = false;
+        var entra = new Pillola("Join", () => Lavori.Avvia(async () =>
+        {
+            try
+            {
+                await app.Servizi.Jam.Entra(invito.Codice);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (app.ServerInUso is { } s && s.InvitoJam == invito) s.InvitoJam = null;
+                    app.Pannello = Pannello.Jam;
+                });
+            }
+            catch (Exception e)
+            {
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    // la stanza non c'è più: l'invito non serve
+                    if (e is StanzaChiusa && app.ServerInUso is { } s && s.InvitoJam == invito) s.InvitoJam = null;
+                    stato.Text = e is Avviso or StanzaChiusa ? e.Message : TestiJam.Frase(e);
+                    stato.IsVisible = true;
+                });
+            }
+        }));
+        var dopo = Premi(Testo("Not now", 12, Peso.Semi, "Inchiostro2"), () => { if (app.ServerInUso is { } s && s.InvitoJam == invito) s.InvitoJam = null; }, "Dismiss the invite");
+        dopo.HorizontalAlignment = HorizontalAlignment.Center;
+        var pila = Pila(10, faccia, Pila(1, a, b), entra, dopo, stato);
+        return new Border { Padding = new Thickness(12), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Child = pila }
+            .Colore(Border.BorderBrushProperty, "Filo");
+    }
+
     Control Invito()
     {
         var facce = Fila(-7, app.Amici.Take(2).Select(a => (Control?)new Avatar(app.Rete, a.Foto, a.Nome, 28, a.Colore)).ToArray());

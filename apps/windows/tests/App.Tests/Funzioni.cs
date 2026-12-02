@@ -132,6 +132,32 @@ public class Funzioni
     }
 
     [Fact]
+    public void AggiungiAllaCodaVaSubitoDopoQuelloInCorso()
+    {
+        var lettore = new Lettore();
+        var brani = new[] { Brano("a"), Brano("b"), Brano("c") };
+        lettore.Suona(brani[0], brani);
+        // tre di fila: subito dopo quello in corso, nell'ordine in cui li si è aggiunti, davanti al resto della lista
+        lettore.Accoda(Brano("x"));
+        lettore.Accoda(Brano("y"));
+        lettore.Accoda(Brano("z"));
+        Assert.Equal(["x", "y", "z", "b", "c"], lettore.Prossimi.Select(b => b.Key).ToList());
+        // «Play next» passa davanti anche a loro
+        lettore.RiproduciDopo(Brano("p"));
+        Assert.Equal(["p", "x", "y", "z", "b", "c"], lettore.Prossimi.Select(b => b.Key).ToList());
+        // partito il primo dei messi in coda, il prossimo aggiunto va dietro agli altri due rimasti
+        lettore.Avanti();
+        lettore.Avanti();
+        Assert.Equal("x", lettore.Corrente!.Key);
+        lettore.Accoda(Brano("w"));
+        Assert.Equal(["y", "z", "w", "b", "c"], lettore.Prossimi.Select(b => b.Key).ToList());
+        // una lista nuova ricomincia da capo: il prossimo aggiunto va subito dopo quello in corso
+        lettore.Suona(brani[1], brani);
+        lettore.Accoda(Brano("q"));
+        Assert.Equal(["q", "c"], lettore.Prossimi.Select(b => b.Key).ToList());
+    }
+
+    [Fact]
     public void TempoPerFinta()
     {
         var adesso = new DateTimeOffset(2026, 11, 27, 21, 0, 0, TimeSpan.Zero);

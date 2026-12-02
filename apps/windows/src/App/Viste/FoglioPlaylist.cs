@@ -39,10 +39,14 @@ public sealed class FoglioPlaylist : UserControl
 
     string NomePulito => nome.Trim();
 
-    public FoglioPlaylist(AppModel app, string? id, Action? chiudi = null)
+    /// <summary>Per una playlist nuova: il brano da cui è nata (dal selettore «Add to playlist»), che entra appena creata.</summary>
+    readonly PlayerModels.Track? conBrano;
+
+    public FoglioPlaylist(AppModel app, string? id, Action? chiudi = null, PlayerModels.Track? conBrano = null)
     {
         this.app = app;
         this.id = id;
+        this.conBrano = id is null ? conBrano : null;
         this.chiudi = chiudi ?? (() => app.Foglio = null);
         Width = 520;
         this.Fondo("Fondo");
@@ -230,6 +234,7 @@ public sealed class FoglioPlaylist : UserControl
                 await libreria.ImpostaCollaboratori(amici.Where(a => scelti.Contains(a.Id)).ToList(), raccolta.Id);
             if (nuovoFile is not null) await libreria.ImpostaCopertina(raccolta.Id, nuovoFile);
             else if (figuraTolta) await libreria.ImpostaCopertina(raccolta.Id, null);
+            if (conBrano is not null) await libreria.Aggiungi([conBrano], raccolta.Id);
             await app.Scaffale.Cambiata();
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

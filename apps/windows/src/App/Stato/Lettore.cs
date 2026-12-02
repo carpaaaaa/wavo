@@ -327,6 +327,7 @@ public sealed class Lettore : Osservabile
         posizioneIniziale = null;
         coda = nuova is { Count: > 0 } ? nuova.ToList() : [brano];
         ordineOriginale = null;
+        accodati.Clear();
         // una coda nuova: quelli in arrivo per la vecchia non servono più
         AnnullaRifornimento();
         Automatici.Clear();
@@ -543,8 +544,11 @@ public sealed class Lettore : Osservabile
     /// </summary>
     public void Allinea(Track? brano, IReadOnlyList<Track> nuova, double posizione, bool suona)
     {
+        // ogni secondo arriva la coda della stanza: si avvisa solo se è cambiata davvero. Prima il pannello della coda si
+        // rifaceva a ogni giro (sfarfallio, torna in cima, copertine che si ricaricano)
+        var cambiata = nuova.Count != coda.Count || !nuova.Select(b => b.Key).SequenceEqual(coda.Select(b => b.Key));
         coda = nuova.ToList();
-        CodaCambiata();
+        if (cambiata) CodaCambiata();
         if (brano is null)
         {
             if (Suonando) AlternaQui();
@@ -559,6 +563,10 @@ public sealed class Lettore : Osservabile
             return;
         }
         if (InCaricamento) return;
+        // l'audio di qui è più corto di quello che dice il catalogo (capita coi video): finito qui, si aspetta che la
+        // stanza passi al brano dopo. Prima ogni giro saltava o ripartiva, e il brano ricominciava da capo in loop
+        var durataQui = DurataDelMotore;
+        if (durataQui > 0 && posizione >= durataQui - 0.5) return;
         if (suona && Math.Abs(PosizioneOra() - posizione) > 1.5) CercaQui(posizione);
         if (suona != Suonando) AlternaQui();
     }
@@ -596,18 +604,32 @@ public sealed class Lettore : Osservabile
         PreparaSuccessivo();
     }
 
-    /// <summary>Mette un brano in fondo alla coda.</summary>
+    /// <summary>
+    /// Mette un brano in coda: subito dopo quello in corso, ma dietro a quelli già messi in coda così, che quindi escono
+    /// nell'ordine in cui li si è aggiunti (prima andava in fondo, dopo tutta la lista e i brani arrivati da soli).
+    /// </summary>
     public void Accoda(Track brano)
     {
         if (Stanza is { } s) { s.Aggiungi(brano, subitoDopo: false); return; }
         if (Corrente is null) { Suona(brano); return; }
-        coda.Add(brano);
+        if (Qui() is not int qui) { coda.Add(brano); CodaCambiata(); return; }
+        var posto = qui + 1;
+        while (posto < coda.Count && accodati.Contains(coda[posto].Key)) posto++;
+        coda.Insert(posto, brano);
+        accodati.Add(brano.Key);
         CodaCambiata();
+        // è il prossimo: il motore non deve tenersi pronto quello di prima
+        if (posto == qui + 1) PreparaSuccessivo();
     }
+
+    /// <summary>I brani messi in coda a mano e non ancora partiti: i prossimi aggiunti così vanno dietro a loro.</summary>
+    readonly HashSet<string> accodati = [];
 
     /// <summary>Toglie dalla coda un brano che deve ancora suonare (<paramref name="posto"/> conta dai prossimi).</summary>
     public void TogliDaiProssimi(int posto)
     {
+        // in una jam la coda è della stanza: toccare la copia di qui la faceva ricomparire un secondo dopo
+        if (Stanza is { } s) { s.TogliDaiProssimi(posto); return; }
         if (Qui() is not int qui || qui + 1 + posto >= coda.Count || posto < 0) return;
         var tolto = coda[qui + 1 + posto];
         coda.RemoveAt(qui + 1 + posto);
@@ -637,6 +659,7 @@ public sealed class Lettore : Osservabile
     /// <summary>Toglie tutto quello che deve ancora suonare.</summary>
     public void SvuotaProssimi()
     {
+        if (Stanza is { } s) { s.SvuotaProssimi(); return; }
         if (Qui() is not int qui) return;
         foreach (var b in coda.Skip(qui + 1)) scartati.Add(SongIdentity.Key(b));
         coda = coda.Take(qui + 1).ToList();
@@ -647,6 +670,8 @@ public sealed class Lettore : Osservabile
     /// <summary>Salta a un brano che è già in coda.</summary>
     public void Salta(Track brano)
     {
+        // in una jam si salta nella stanza, per tutti: suonarlo solo qui veniva annullato dal giro dopo
+        if (Stanza is { } s) { s.SaltaA(coda.IndexOf(brano)); return; }
         if (!coda.Contains(brano)) return;
         Corrente = brano;
         Avvia(brano);
@@ -680,6 +705,8 @@ public sealed class Lettore : Osservabile
     /// <summary>Un brano è partito: si segna come sentito, lo si dice alla cronologia e si guarda se la coda sta finendo.</summary>
     void Inizia(Track brano)
     {
+        // partito: non è più fra quelli in attesa davanti agli altri
+        accodati.Remove(brano.Key);
         suonati.Add(SongIdentity.Key(brano));
         artistiRecenti.Add(SongIdentity.ArtistKey(brano));
         if (artistiRecenti.Count > 12) artistiRecenti.RemoveRange(0, artistiRecenti.Count - 12);

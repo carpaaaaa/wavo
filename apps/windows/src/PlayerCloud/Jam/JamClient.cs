@@ -166,9 +166,10 @@ public sealed class JamClient
     /// Apre una stanza nuova (<c>POST /v1/jams</c>) e ci entra. Se se ne ospita già una il server risponde
     /// <c>already_hosting</c>: il suo codice è in <see cref="ApiError.HostedJamCode"/>, e ci si rientra con <see cref="JoinAsync"/>.
     /// </summary>
-    public async Task<JamCreated> OpenAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null, CancellationToken cancellationToken = default)
+    public async Task<JamCreated> OpenAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null, JamListing? listing = null,
+                                            CancellationToken cancellationToken = default)
     {
-        var created = await client.CreateJamAsync(guestsCanAdd, guestsCanControl, cancellationToken).ConfigureAwait(false);
+        var created = await client.CreateJamAsync(guestsCanAdd, guestsCanControl, listing, cancellationToken).ConfigureAwait(false);
         await JoinAsync(created.Code, cancellationToken).ConfigureAwait(false);
         return created;
     }
@@ -328,6 +329,17 @@ public sealed class JamClient
         // Con `next` ogni pezzo entra subito dopo il brano in corso: mandati al contrario restano nell'ordine dato.
         if (next) chunks.Reverse();
         foreach (var chunk in chunks) await SendAsync(new JamCommand.QueueAdd(chunk, next)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Aggiunge i consigliati della riproduzione automatica dopo <paramref name="after"/>, l'ultimo elemento della coda che si
+    /// è visto (<see cref="JamState.AutoplayAnchor"/>). Al massimo <see cref="JamCommand.MaxAutoplayTracks"/>: gli altri si lasciano.
+    /// </summary>
+    public async Task AutoplayAsync(IReadOnlyList<Track> tracks, string after)
+    {
+        var snapshots = tracks.Take(JamCommand.MaxAutoplayTracks).Select(Snapshot.Fitting).ToValueList();
+        if (snapshots.Count == 0) return;
+        await SendAsync(new JamCommand.QueueAutoplay(snapshots, after)).ConfigureAwait(false);
     }
 
     public Task RemoveAsync(string id) => SendAsync(new JamCommand.QueueRemove(id));

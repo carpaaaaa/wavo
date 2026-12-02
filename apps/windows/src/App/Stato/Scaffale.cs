@@ -56,8 +56,29 @@ public sealed class Scaffale(AppModel app) : Osservabile
         });
     }
 
-    /// <summary>Le playlist in cui posso mettere brani.</summary>
+    /// <summary>Le playlist mie.</summary>
     public IReadOnlyList<Raccolta> Mie => playlist.Where(p => p.Mia).ToList();
+
+    /// <summary>Le playlist in cui posso mettere brani: le mie e quelle a più mani di cui sono collaboratore.</summary>
+    public IReadOnlyList<Raccolta> Modificabili(string? io) =>
+        playlist.Where(p => p.Mia || (p.Collaborativa && io is not null && p.Collaboratori.Any(c => c.Id == io))).ToList();
+
+    /// <summary>Vero se il brano sta già nella playlist. La stessa chiave con cui la libreria evita i doppioni.</summary>
+    public static bool Contiene(Track brano, Raccolta lista) => lista.Voci.Any(v => v.Brano.Key == brano.Key);
+
+    /// <summary>Rilegge le playlist senza avvisare le pagine aperte: per il selettore, che deve sapere dove il brano c'è già.</summary>
+    public async Task Rileggi()
+    {
+        await Prepara();
+        await Leggi();
+    }
+
+    /// <summary>Mette i brani nella playlist e aspetta com'è andata: un errore arriva a chi l'ha chiesto (la spunta o il perché).</summary>
+    public async Task AggiungiAdesso(IReadOnlyList<Track> brani, string id)
+    {
+        try { await app.Servizi.Libreria.Aggiungi(brani, id); }
+        finally { Lavori.Avvia(Cambiata); }
+    }
 
     /// <summary>La prima lettura: le playlist, e i brani col cuore che il lettore deve conoscere per disegnarlo pieno.</summary>
     public Task Prepara() => prima ??= Lavori.Segui(PrimaLettura());

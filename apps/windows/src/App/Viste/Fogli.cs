@@ -10,7 +10,7 @@ public static class Fogli
     public static Control Per(AppModel app, Foglio foglio) => foglio.Tipo switch
     {
         "modificaProfilo" => new FoglioModificaProfilo(app),
-        "nuovaPlaylist" => new FoglioPlaylist(app, null),
+        "nuovaPlaylist" => new FoglioPlaylist(app, null, conBrano: foglio.Brano),
         "modificaPlaylist" => new FoglioPlaylist(app, foglio.Id),
         "badge" => FoglioBadge.DaFoglio(app, foglio),
         _ => new FoglioImporta(app),

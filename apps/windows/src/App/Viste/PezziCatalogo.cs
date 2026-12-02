@@ -99,8 +99,11 @@ static class TastoSopra
     }
 }
 
-/// <summary>Una scheda: copertina grande, titolo e artista. Si preme per ascoltare.</summary>
-public sealed class SchedaBrano : Button
+/// <summary>
+/// Una scheda: copertina grande, titolo e artista. Si preme per ascoltare; passando sopra, in alto a destra sulla
+/// copertina, i tasti per metterla in coda o in una playlist.
+/// </summary>
+public sealed class SchedaBrano : Panel
 {
     public SchedaBrano(AppModel app, Track brano, Action azione)
     {
@@ -112,13 +115,33 @@ public sealed class SchedaBrano : Button
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0,
         }.Fondo("Inchiostro");
         figura.Children.Add(tasto);
-        Content = Pila(8, new Quadrato(figura), DueRighe(brano.Title, brano.ArtistLine));
-        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var scheda = new Button { Content = Pila(8, new Quadrato(figura), DueRighe(brano.Title, brano.ArtistLine)), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        scheda.Click += (_, _) => azione();
+        Avalonia.Automation.AutomationProperties.SetName(scheda, $"{brano.Title}, {brano.ArtistLine}");
+        Children.Add(scheda);
+        // fuori dal tasto della scheda, sopra: un tasto dentro un altro non si preme. L'angolo in alto a destra della
+        // scheda è quello della copertina
+        var coda = new PulsanteCoda(app, brano, misura: 12, suCopertina: true) { Visibile = false };
+        var playlist = new PulsantePlaylist(app, brano, misura: 12, suCopertina: true) { Visibile = false };
+        var tasti = Fila(6, coda, playlist);
+        tasti.HorizontalAlignment = HorizontalAlignment.Right;
+        tasti.VerticalAlignment = VerticalAlignment.Top;
+        tasti.Margin = new Thickness(8);
+        Children.Add(new Quadrato(new Panel { Children = { tasti } }) { VerticalAlignment = VerticalAlignment.Top });
         VerticalAlignment = VerticalAlignment.Top;
-        Click += (_, _) => azione();
-        PointerEntered += (_, _) => tasto.Opacity = 1;
-        PointerExited += (_, _) => tasto.Opacity = 0;
-        Avalonia.Automation.AutomationProperties.SetName(this, $"{brano.Title}, {brano.ArtistLine}");
+        var sopra = false;
+        void Accendi()
+        {
+            var acceso = sopra || playlist.Aperto;
+            tasto.Opacity = sopra ? 1 : 0;
+            coda.Visibile = acceso;
+            playlist.Visibile = acceso;
+        }
+        PointerEntered += (_, _) => { sopra = true; Accendi(); };
+        PointerExited += (_, _) => { sopra = false; Accendi(); };
+        playlist.ApertoCambiato += _ => Accendi();
+        // le stesse azioni dal tasto destro
+        ContextMenu = MenuBrano.Nuovo(app, brano, azione);
     }
 }
 

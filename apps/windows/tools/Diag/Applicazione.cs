@@ -29,7 +29,21 @@ static class Applicazione
         var cartella = Path.Combine(Path.GetTempPath(), "wavo-diag-app-" + Guid.NewGuid().ToString("N"));
         for (var i = 0; i < args.Length - 1; i++) if (args[i] == "--cartella") cartella = args[i + 1];
         Directory.CreateDirectory(cartella);
-        Environment.SetEnvironmentVariable("DATI_PROVA", "1");
+        // --server <indirizzo> --sessione <token>: il server vero di un'altra macchina (quello di prova in locale), con
+        // una persona già entrata. La sessione resta in memoria (PROVA_CARTELLA): quella di chi usa il PC non si tocca
+        string? server = null, sessione = null;
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--server") server = args[i + 1];
+            if (args[i] == "--sessione") sessione = args[i + 1];
+        }
+        if (server is null) Environment.SetEnvironmentVariable("DATI_PROVA", "1");
+        else
+        {
+            if (server.Contains("charstudio.app", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("mai il server vero nelle prove");
+            Environment.SetEnvironmentVariable("SERVER", server);
+            Environment.SetEnvironmentVariable("PROVA_SESSIONE", sessione);
+        }
         Environment.SetEnvironmentVariable("PROVA_CARTELLA", cartella);
         Program.Say("app data folder: " + cartella);
 
@@ -183,6 +197,11 @@ static class Applicazione
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--fluidita") >= 0)
             {
                 await Fluidita.Prova(modello);
+                return;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--jam") >= 0)
+            {
+                await Jam.Prova(modello, secondi == 60 ? 45 : secondi);
                 return;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--barra") >= 0)

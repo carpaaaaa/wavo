@@ -87,6 +87,8 @@ final class Lettore {
     @ObservationIgnored private var tokenRifornimento = 0
     /// Le canzoni tolte a mano dalla coda: non si riconsigliano.
     @ObservationIgnored private var scartati: Set<String> = []
+    /// I brani messi in coda a mano e non ancora partiti: i prossimi aggiunti così vanno dietro a loro.
+    @ObservationIgnored private var accodati: Set<String> = []
     /// Vero quando il brano è finito e si aspettano i nuovi per andare avanti.
     @ObservationIgnored private var aspettaAltri = false
     @ObservationIgnored private var ascolto: Task<Void, Never>?
@@ -242,6 +244,7 @@ final class Lettore {
         corrente = brano
         coda = nuova.isEmpty ? [brano] : nuova
         ordineOriginale = nil
+        accodati = []
         // una coda nuova: quelli in arrivo per la vecchia non servono più
         annullaRifornimento()
         automatici = []
@@ -392,10 +395,18 @@ final class Lettore {
         preparaSuccessivo()
     }
 
-    /// Mette un brano in fondo alla coda.
+    /// Mette un brano in coda: subito dopo quello in corso, ma dietro a quelli già messi in coda così, che quindi escono
+    /// nell'ordine in cui li si è aggiunti (prima andava in fondo, dopo tutta la lista e i brani arrivati da soli).
     func accoda(_ brano: Track) {
         if let stanza { stanza.aggiungi(brano, subito: false); return }
-        if corrente == nil { suona(brano) } else { coda.append(brano) }
+        guard let corrente else { suona(brano); return }
+        guard let qui = coda.firstIndex(of: corrente) else { coda.append(brano); return }
+        var posto = qui + 1
+        while posto < coda.count, accodati.contains(coda[posto].key) { posto += 1 }
+        coda.insert(brano, at: posto)
+        accodati.insert(brano.key)
+        // è il prossimo: il motore non deve tenersi pronto quello di prima
+        if posto == qui + 1 { preparaSuccessivo() }
     }
 
     /// Toglie dalla coda un brano che deve ancora suonare (`posto` conta dai prossimi).
@@ -457,6 +468,8 @@ final class Lettore {
 
     /// Un brano è partito: si segna come sentito, lo si dice alla cronologia e si guarda se la coda sta finendo.
     private func inizia(_ brano: Track) {
+        // partito: non è più fra quelli in attesa davanti agli altri
+        accodati.remove(brano.key)
         suonati.insert(SongIdentity.key(brano))
         artistiRecenti.append(SongIdentity.artistKey(brano))
         if artistiRecenti.count > 12 { artistiRecenti.removeFirst(artistiRecenti.count - 12) }

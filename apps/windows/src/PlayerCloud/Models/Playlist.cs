@@ -64,7 +64,9 @@ public sealed record PlaylistItem(
     [property: JsonPropertyName("track"), JsonConverter(typeof(TolerantTrackConverter))] Track Track,
     // L'id di chi l'ha aggiunto, o nullo se quell'account non esiste più.
     [property: JsonPropertyName("added_by")] string? AddedBy,
-    [property: JsonPropertyName("added_at")] ServerTime AddedAt);
+    [property: JsonPropertyName("added_at")] ServerTime AddedAt,
+    // Nelle stanze: messo dalla riproduzione automatica di chi ospita, non da una persona.
+    [property: JsonPropertyName("autoplay")] bool Autoplay = false);
 
 /// <summary><c>GET /v1/playlists/:id</c>: la playlist e una pagina dei suoi brani.</summary>
 public sealed record PlaylistPage

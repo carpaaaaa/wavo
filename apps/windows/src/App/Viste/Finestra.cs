@@ -262,6 +262,7 @@ public sealed class Guscio : UserControl
         TipoPagina.Classifica => new VistaClassifica(app),
         TipoPagina.Profilo => new VistaProfilo(app),
         TipoPagina.Persona => new VistaPersona(app, pagina.Id!),
+        TipoPagina.Stanze => new VistaStanze(app),
         _ => new InArrivo("Settings"),
     };
 }

@@ -6,18 +6,48 @@ namespace PlayerCloud;
 
 public sealed partial class ApiClient
 {
-    sealed record CreateJamBody(
-        [property: JsonPropertyName("guests_can_add")] bool? GuestsCanAdd,
-        [property: JsonPropertyName("guests_can_control")] bool? GuestsCanControl);
-
     sealed record InviteBody([property: JsonPropertyName("user_ids")] ValueList<string> UserIds);
 
     /// <summary>
     /// <c>POST /v1/jams</c>: apre una stanza. Se ne ospiti già una il server risponde <c>already_hosting</c> col suo codice:
-    /// lo si legge con <see cref="ApiError.HostedJamCode"/>.
+    /// lo si legge con <see cref="ApiError.HostedJamCode"/>. <paramref name="listing"/> (titolo, riga, pubblica) è di chi
+    /// ha sostenuto il progetto: senza il diritto il server risponde <c>supporters_only</c>.
     /// </summary>
-    public Task<JamCreated> CreateJamAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null, CancellationToken cancellationToken = default) =>
-        JsonAsync<JamCreated>("POST", ["jams"], body: new CreateJamBody(guestsCanAdd, guestsCanControl), cancellationToken: cancellationToken);
+    public Task<JamCreated> CreateJamAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null, JamListing? listing = null,
+                                           CancellationToken cancellationToken = default)
+    {
+        var body = new System.Text.Json.Nodes.JsonObject();
+        if (guestsCanAdd is bool add) body["guests_can_add"] = add;
+        if (guestsCanControl is bool control) body["guests_can_control"] = control;
+        // una stanza senza niente da dire si apre come prima: nessun campo riservato
+        if (listing is { IsEmpty: false } l)
+        {
+            if (l.Title is { } title) body["title"] = title;
+            if (l.Description.Length > 0) body["description"] = l.Description;
+            if (l.Public) body["public"] = true;
+        }
+        return JsonAsync<JamCreated>("POST", ["jams"], body: body, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// <c>PATCH /v1/jams/:code</c> con solo i campi dati (solo chi ospita). Quelli lasciati com'erano non partono e il server
+    /// non li tocca: così chi non ha (più) il diritto può togliere la stanza dai consigliati o togliere il titolo, che rimandato
+    /// uguale verrebbe rifiutato (<c>supporters_only</c>). Un titolo vuoto (dopo gli spazi) vale «togli».
+    /// </summary>
+    public Task<JamInfo> UpdateJamAsync(string code, Field<string> title = default, string? description = null, bool? isPublic = null,
+                                        CancellationToken cancellationToken = default)
+    {
+        var body = new System.Text.Json.Nodes.JsonObject();
+        if (title.IsClear || (title.IsSet && string.IsNullOrWhiteSpace(title.Value))) body["title"] = null;
+        else if (title.IsSet) body["title"] = title.Value!.Trim();
+        if (description is not null) body["description"] = description;
+        if (isPublic is bool pubblica) body["public"] = pubblica;
+        return JsonAsync<JamInfo>("PATCH", ["jams", JamCode(code)], body: body, cancellationToken: cancellationToken);
+    }
+
+    /// <summary><c>GET /v1/jams</c>: le stanze pubbliche aperte da altri (al massimo 20), le più piene prima.</summary>
+    public async Task<ValueList<PublicRoom>> PublicRoomsAsync(CancellationToken cancellationToken = default) =>
+        (await JsonAsync<PublicRoomList>("GET", ["jams"], cancellationToken: cancellationToken).ConfigureAwait(false)).Rooms;
 
     /// <summary><c>GET /v1/jams/:code</c>: chi ospita, chi c'è e cosa suona.</summary>
     public Task<JamInfo> JamAsync(string code, CancellationToken cancellationToken = default) =>

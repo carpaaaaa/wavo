@@ -37,6 +37,38 @@ public sealed class Scoperta : Osservabile
     /// <summary>Le sezioni nell'ordine della pagina.</summary>
     public IReadOnlyList<SezioneHome> Sezioni => parti.Values.OrderBy(s => s.Posto).ThenBy(s => s.Id, StringComparer.Ordinal).ToList();
 
+    // «Rooms for you»: le stanze pubbliche aperte adesso
+    IReadOnlyList<StanzaPubblica> stanze = [];
+    bool stanzeProvate;
+    DateTimeOffset? stanzeLette;
+    readonly HashSet<string> stanzeChiuse = [];
+
+    /// <summary>Le stanze pubbliche degli altri, più persone prima (l'ordine del server). Quelle trovate chiuse si tolgono.</summary>
+    public IReadOnlyList<StanzaPubblica> Stanze { get => stanze; private set => Imposta(ref stanze, value); }
+    /// <summary>Falso finché non si è chiesto almeno una volta: la pagina Rooms non dice «nessuna» prima.</summary>
+    public bool StanzeProvate { get => stanzeProvate; private set => Imposta(ref stanzeProvate, value); }
+
+    /// <summary>Rilegge le stanze pubbliche: al massimo ogni 30 secondi, salvo <paramref name="forza"/> (il server le tiene in cache 30 secondi).</summary>
+    public async Task CaricaStanze(AppModel app, bool forza = false)
+    {
+        if (!forza && stanzeLette is { } l && DateTimeOffset.Now - l < TimeSpan.FromSeconds(30)) return;
+        stanzeLette = DateTimeOffset.Now;
+        try
+        {
+            var lette = await app.Servizi.Jam.StanzePubbliche();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => Stanze = lette.Where(s => !stanzeChiuse.Contains(s.Codice)).ToList());
+        }
+        catch (Exception) { }
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => StanzeProvate = true);
+    }
+
+    /// <summary>Una stanza in cui non si è potuti entrare perché non c'è più: esce dalla fila subito.</summary>
+    public void StanzaChiusa(string codice)
+    {
+        stanzeChiuse.Add(codice);
+        Stanze = Stanze.Where(s => s.Codice != codice).ToList();
+    }
+
     /// <summary>I generi di base, per chi non ha ancora ascoltato abbastanza: i più larghi del catalogo.</summary>
     public static readonly Genre[] GeneriDiBase = [new(132, "Pop"), new(116, "Rap/Hip Hop"), new(152, "Rock"), new(113, "Dance")];
 

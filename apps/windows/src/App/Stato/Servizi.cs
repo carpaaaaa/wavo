@@ -33,7 +33,35 @@ public sealed record RisultatiRicerca
 }
 
 /// <summary>Un brano dentro una raccolta: chi l'ha messo e quando (nelle playlist).</summary>
-public sealed record VoceRaccolta(string Id, Track Brano, Persona? AggiuntoDa = null, DateTimeOffset? AggiuntoIl = null);
+/// <param name="Automatico">Nelle jam: messo dalla riproduzione automatica di chi ospita, non da una persona.</param>
+public sealed record VoceRaccolta(string Id, Track Brano, Persona? AggiuntoDa = null, DateTimeOffset? AggiuntoIl = null, bool Automatico = false);
+
+/// <summary>Il titolo, la riga e se una stanza sta in «Rooms for you». Sceglierli viene con qualsiasi sostegno; toglierli si può sempre.</summary>
+public sealed record AnnuncioStanza(string Titolo = "", string Riga = "", bool Pubblica = false)
+{
+    public const int MassimoTitolo = 40;
+    public const int MassimoRiga = 80;
+    public bool Vuoto => Titolo.Trim().Length == 0 && Riga.Trim().Length == 0 && !Pubblica;
+}
+
+/// <summary>
+/// Entrare in una stanza non riesce perché la stanza non c'è più (o c'è un blocco con chi la ospita: per il server è lo
+/// stesso 404). Una scheda di «Rooms for you» che lo riceve si toglie dalla fila.
+/// </summary>
+public sealed class StanzaChiusa() : Exception("This room isn't open anymore.");
+
+/// <summary>Una stanza pubblica degli altri: chi la ospita, quante persone ci sono e cosa suona.</summary>
+public sealed record StanzaPubblica
+{
+    public required string Codice { get; init; }
+    public required string Titolo { get; init; }
+    public string Riga { get; init; } = "";
+    public required Persona Ospite { get; init; }
+    public int Ascoltano { get; init; }
+    public string? Brano { get; init; }
+    public string? Artista { get; init; }
+    public Uri? Copertina { get; init; }
+}
 
 public enum TipoRaccolta { Playlist, Album }
 public enum Visibilita { Privata, Link, Pubblica }
@@ -194,6 +222,8 @@ public sealed record StatoJam
     public bool SonoIlPadrone { get; init; }
     /// <summary>Gli amici a cui è già partito l'invito.</summary>
     public IReadOnlySet<string> Invitati { get; init; } = new HashSet<string>();
+    /// <summary>Titolo, riga e se è pubblica: non passano dal WebSocket, li tiene il servizio e li rimette in ogni stato.</summary>
+    public AnnuncioStanza Annuncio { get; init; } = new();
 }
 
 /// <summary>Una sorgente da cui può arrivare l'audio, com'è elencata nelle Impostazioni.</summary>
@@ -346,7 +376,18 @@ public interface IServizioAccount
 public interface IServizioJam
 {
     StatoJam? Stato { get; }
+    /// <summary>Un comando rifiutato dalla stanza (un ospite che non può comandare, la coda piena), da mostrare una volta.</summary>
+    string? Rifiuto => null;
+    void RifiutoVisto() { }
     Task Apri();
+    /// <summary>Apre una stanza col suo titolo, la sua riga e, se pubblica, in «Rooms for you» (con qualsiasi sostegno: senza, «supporters_only»).</summary>
+    Task Apri(AnnuncioStanza annuncio) => Apri();
+    /// <summary>Cambia titolo, riga e pubblica della stanza che ospito: parte solo quello che cambia.</summary>
+    Task ImpostaAnnuncio(AnnuncioStanza annuncio) => Task.CompletedTask;
+    /// <summary>Le stanze pubbliche degli altri (al massimo 20, più persone prima).</summary>
+    Task<IReadOnlyList<StanzaPubblica>> StanzePubbliche() => Task.FromResult<IReadOnlyList<StanzaPubblica>>([]);
+    /// <summary>Vero se chi è entrato può dare un titolo alla stanza e metterla in «Rooms for you» (qualsiasi sostegno).</summary>
+    Task<bool> PuoAnnunciare() => Task.FromResult(false);
     Task Entra(string codice);
     Task Esci();
     Task Aggiungi(IReadOnlyList<Track> brani);

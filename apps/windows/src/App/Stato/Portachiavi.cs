@@ -10,6 +10,11 @@ public static class Portachiavi
     /// <summary>Il deposito di questo sistema: la Gestione credenziali su Windows, la memoria altrove.</summary>
     public static ISessionStore Deposito()
     {
+        // le prove con una cartella dati loro (PROVA_CARTELLA) non toccano mai la sessione vera: la credenziale di Windows
+        // è una sola per tutti i server, e un accesso di prova (anche a un server locale) l'avrebbe sovrascritta
+        // (PROVA_SESSIONE: una sessione già aperta da dare a quella prova, per esempio su un server locale)
+        if (Environment.GetEnvironmentVariable("PROVA_CARTELLA") is { Length: > 0 })
+            return new InMemorySessionStore(Environment.GetEnvironmentVariable("PROVA_SESSIONE") is { Length: > 0 } s ? s : null);
 #if WINDOWS
         return new CredenzialiWindows();
 #else

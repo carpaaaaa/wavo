@@ -53,6 +53,8 @@ public sealed class LettoreBarra : UserControl
     readonly Icona altoparlante = new Icona { Misura = 13, Width = 26, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }
         .Colore(Icona.ColoreProperty, "Inchiostro2");
     Regolo? regolo;
+    PulsantePlaylist? tastoPlaylist;
+    string? chiavePlaylist;
 
     void Disegna()
     {
@@ -94,7 +96,15 @@ public sealed class LettoreBarra : UserControl
             var cuore = new PulsanteIcona(piace ? "heart.fill" : "heart", piace ? "Unlike" : "Like",
                                           () => { if (lettore.Corrente is { } c) app.Scaffale.AlternaPreferito(c); }, colore: piace ? "AccentoTesto" : "Inchiostro2");
             cuore.VerticalAlignment = VerticalAlignment.Center;
-            fila.Add(cuore);
+            // accanto al cuore, il brano che suona in una playlist. Resta lo stesso finché il brano è quello: rifare la
+            // barra (play, pausa) non deve chiudere il selettore aperto
+            if (tastoPlaylist is null || chiavePlaylist != b.Key)
+            {
+                tastoPlaylist = new PulsantePlaylist(app, b, misura: 14, sopraIlTasto: true) { VerticalAlignment = VerticalAlignment.Center };
+                chiavePlaylist = b.Key;
+            }
+            (tastoPlaylist.Parent as Panel)?.Children.Remove(tastoPlaylist);
+            fila.Add(Fila(0, cuore, tastoPlaylist).Allinea(v: VerticalAlignment.Center));
         }
         else fila.Add(Testo("Nothing playing", 13, Peso.Medio, "Inchiostro3").Allinea(v: VerticalAlignment.Center));
         return Fila(12, fila.ToArray());

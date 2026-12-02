@@ -324,6 +324,19 @@ public sealed record Me
     [JsonPropertyName("counts")] public required MeCounts Counts { get; init; }
     /// <summary>Quanti cambi di handle restano nella finestra di 14 giorni.</summary>
     [JsonPropertyName("handle_changes_left")] public required int HandleChangesLeft { get; init; }
+    [JsonPropertyName("perks")] public Perks Perks { get; init => field = value ?? new(); } = new();
+}
+
+/// <summary>
+/// I bonus dell'account, in due regole (dal 30 novembre 2026): <c>member</c>, la personalizzazione del profilo (membership o
+/// founder); <c>rooms</c>, le stanze pubbliche (titolo, riga, «Rooms for you»): qualsiasi sostegno, cioè supporter (una
+/// donazione qualsiasi), member, founder o contributor. Un server di prima manda solo <c>member</c>: allora vale quello.
+/// </summary>
+public sealed record Perks
+{
+    [JsonPropertyName("member")] public bool Member { get; init; }
+    [JsonPropertyName("rooms")] public bool? RoomsSent { get; init; }
+    [JsonIgnore] public bool Rooms => RoomsSent ?? Member;
 }
 
 // Account

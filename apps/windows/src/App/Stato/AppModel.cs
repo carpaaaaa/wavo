@@ -5,7 +5,7 @@ using PlayerModels;
 
 namespace App.Stato;
 
-public enum TipoPagina { Home, Cerca, Libreria, Amici, Classifica, Profilo, Suono, Impostazioni, Playlist, Album, Artista, Persona, Genere }
+public enum TipoPagina { Home, Cerca, Libreria, Amici, Classifica, Profilo, Suono, Impostazioni, Playlist, Album, Artista, Persona, Genere, Stanze }
 
 /// <summary>Dove siamo. Le pagine con un argomento: playlist, album, artista e persona per id o handle, il genere.</summary>
 public sealed record Pagina(TipoPagina Tipo, string? Id = null, Genre? Genere = null)
@@ -18,6 +18,8 @@ public sealed record Pagina(TipoPagina Tipo, string? Id = null, Genre? Genere = 
     public static readonly Pagina Profilo = new(TipoPagina.Profilo);
     public static readonly Pagina Suono = new(TipoPagina.Suono);
     public static readonly Pagina Impostazioni = new(TipoPagina.Impostazioni);
+    /// <summary>Rooms: le stanze pubbliche aperte adesso, in una griglia.</summary>
+    public static readonly Pagina Stanze = new(TipoPagina.Stanze);
     public static Pagina Playlist(string id) => new(TipoPagina.Playlist, id);
     public static Pagina Album(string id) => new(TipoPagina.Album, id);
     public static Pagina Artista(string id) => new(TipoPagina.Artista, id);
@@ -32,6 +34,10 @@ public sealed record Foglio(string Tipo, string? Id = null)
     public static readonly Foglio Importa = new("importa");
     public static readonly Foglio NuovaPlaylist = new("nuovaPlaylist");
     public static Foglio ModificaPlaylist(string id) => new("modificaPlaylist", id);
+    /// <summary>Una playlist nuova che nasce con dentro questo brano (dal selettore «Add to playlist»).</summary>
+    public static Foglio NuovaPlaylistCon(PlayerModels.Track brano) => new("nuovaPlaylist") { Brano = brano };
+    /// <summary>Il brano che la playlist nuova deve contenere subito.</summary>
+    public PlayerModels.Track? Brano { get; init; }
 }
 
 /// <summary>Una domanda prima di un gesto che non si può disfare (<c>.alert</c> sul Mac): titolo, spiegazione, il tasto che fa.</summary>

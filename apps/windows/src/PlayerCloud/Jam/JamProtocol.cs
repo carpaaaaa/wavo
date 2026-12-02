@@ -30,6 +30,16 @@ public abstract record JamCommand
 {
     /// <summary>Quanti brani accetta un solo <see cref="QueueAdd"/>.</summary>
     public const int MaxTracksPerAdd = 50;
+    /// <summary>Quanti consigliati accetta un solo <see cref="QueueAutoplay"/>.</summary>
+    public const int MaxAutoplayTracks = 10;
+    /// <summary>La stanza accetta i consigliati solo con meno di tanti brani davanti a quello in corso.</summary>
+    public const int AutoplayLowWater = 2;
+
+    /// <summary>
+    /// I consigliati della riproduzione automatica, dopo <paramref name="After"/> (l'ultimo elemento della coda visto). La
+    /// stanza li prende solo da chi la ospita e solo se la coda finisce ancora lì.
+    /// </summary>
+    public sealed record QueueAutoplay(ValueList<Track> Tracks, string After) : JamCommand;
 
     /// <summary>Il server risponde <c>pong</c> con lo stesso numero e la sua ora: da qui si stima lo scarto dell'orologio.</summary>
     public sealed record Ping(int Counter) : JamCommand;
@@ -71,6 +81,12 @@ public abstract record JamCommand
                     writer.WritePropertyName("tracks");
                     JsonSerializer.Serialize(writer, add.Tracks, Json.Options);
                     if (add.Next) writer.WriteBoolean("next", true);
+                    break;
+                case QueueAutoplay autoplay:
+                    writer.WriteString("t", "queue.autoplay");
+                    writer.WritePropertyName("tracks");
+                    JsonSerializer.Serialize(writer, autoplay.Tracks, Json.Options);
+                    writer.WriteString("after", autoplay.After);
                     break;
                 case QueueRemove remove:
                     writer.WriteString("t", "queue.remove");
@@ -146,6 +162,13 @@ public readonly record struct JamErrorCode(string RawValue) : IOpenValue<JamErro
     public static readonly JamErrorCode Kicked = new("kicked");
     /// <summary>L'account è stato eliminato: subito dopo il socket si chiude (codice 4004).</summary>
     public static readonly JamErrorCode AccountDeleted = new("account_deleted");
+    /// <summary>Un <c>queue.autoplay</c> non entrato perché la coda è cambiata in fondo nel frattempo.</summary>
+    public static readonly JamErrorCode AutoplayStale = new("autoplay_stale");
+    /// <summary>
+    /// Vero per i rifiuti di <c>queue.autoplay</c> (<c>autoplay_not_host</c>, <c>autoplay_stale</c>, <c>autoplay_not_needed</c>,
+    /// <c>autoplay_invalid</c>, <c>autoplay_duplicates</c>): non li ha causati una persona, non si mostrano.
+    /// </summary>
+    public bool IsAutoplay => RawValue.StartsWith("autoplay_", StringComparison.Ordinal);
     public override string ToString() => RawValue;
 }
 

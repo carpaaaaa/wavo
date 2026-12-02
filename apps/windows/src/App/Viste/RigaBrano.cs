@@ -36,6 +36,8 @@ public sealed class RigaBrano : Border
     readonly Panel segnoPosto = new() { Width = 24 };
     readonly Panel tastoCopertina = new();
     PulsanteIcona cuore = null!;
+    PulsanteCoda tastoCoda = null!;
+    PulsantePlaylist tastoPlaylist = null!;
     bool sopra;
 
     bool InCorso => app.Lettore.Corrente?.Key == brano.Key;
@@ -85,12 +87,17 @@ public sealed class RigaBrano : Border
         colonne.Add(nome.Allarga());
         if (album) colonne.Add(Disco().Allarga());
         if (colonnaPersona) colonne.Add(Chi(persona, quando));
+        // in coda e in una playlist: compaiono passando sopra, il posto resta loro (la spunta si vede comunque)
+        tastoCoda = new PulsanteCoda(app, brano) { VerticalAlignment = VerticalAlignment.Center, Visibile = sopra };
+        tastoPlaylist = new PulsantePlaylist(app, brano) { VerticalAlignment = VerticalAlignment.Center, Visibile = sopra };
+        // col selettore aperto la riga resta accesa: il tasto da cui parte non sparisce
+        tastoPlaylist.ApertoCambiato += aperto => { if (!aperto && !sopra) Sopra(false); };
         cuore = new PulsanteIcona(Piace ? "heart.fill" : "heart", Piace ? "Unlike" : "Like", () => app.Scaffale.AlternaPreferito(brano), 13,
                                   colore: Piace ? "AccentoTesto" : "Inchiostro2")
         { VerticalAlignment = VerticalAlignment.Center };
         // si vede passando sopra, o sempre se il cuore c'è già; il posto resta suo, così le colonne non si spostano
         cuore.Opacity = Piace || sopra ? 1 : 0;
-        colonne.Add(cuore);
+        colonne.Add(Fila(0, tastoCoda, tastoPlaylist, cuore).Allinea(v: VerticalAlignment.Center));
         if (aggiungiQui is not null)
             colonne.Add(new PulsanteIcona("plus", "Add to this playlist", aggiungiQui, 14, colore: "Inchiostro", peso: PesoIcona.Semi) { VerticalAlignment = VerticalAlignment.Center });
         var durata = Testo((brano.Duration ?? 0).ComeTempo(), 12, Peso.Regolare, "Inchiostro2").Cifre();
@@ -111,8 +118,11 @@ public sealed class RigaBrano : Border
         sopra = dentro;
         anticipo?.Dispose();
         anticipo = dentro ? Avalonia.Threading.DispatcherTimer.RunOnce(() => { if (sopra) app.Lettore.Anticipa(brano); }, TimeSpan.FromMilliseconds(250)) : null;
-        if (dentro) this.Fondo("Piano"); else Background = Brushes.Transparent;
-        cuore.Opacity = Piace || dentro ? 1 : 0;
+        var acceso = dentro || tastoPlaylist.Aperto;
+        if (acceso) this.Fondo("Piano"); else Background = Brushes.Transparent;
+        cuore.Opacity = Piace || acceso ? 1 : 0;
+        tastoCoda.Visibile = acceso;
+        tastoPlaylist.Visibile = acceso;
         Segno();
     }
 
@@ -171,33 +181,7 @@ public sealed class RigaBrano : Border
         return posto;
     }
 
-    ContextMenu Menu(Action? togli)
-    {
-        MenuItem Voce(string testo, Action azione, bool attiva = true)
-        {
-            var v = new MenuItem { Header = testo, IsEnabled = attiva };
-            v.Click += (_, _) => azione();
-            return v;
-        }
-        var aggiungi = new MenuItem { Header = "Add to playlist", IsEnabled = app.Scaffale.Mie.Count > 0 };
-        foreach (var lista in app.Scaffale.Mie) aggiungi.Items.Add(Voce(lista.Titolo, () => app.Scaffale.Aggiungi([brano], lista.Id)));
-        var menu = new ContextMenu();
-        menu.Items.Add(Voce("Play", Suona));
-        menu.Items.Add(Voce("Play next", () => app.Lettore.RiproduciDopo(brano)));
-        menu.Items.Add(Voce("Add to queue", () => app.Lettore.Accoda(brano)));
-        menu.Items.Add(aggiungi);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Voce(Piace ? "Unlike" : "Like", () => app.Scaffale.AlternaPreferito(brano)));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Voce("Go to album", () => { if (brano.Album?.Id is { } id) app.Vai(Pagina.Album(id)); }, brano.Album?.Id is not null));
-        menu.Items.Add(Voce("Go to artist", () => { if (brano.Artists.FirstOrDefault()?.Id is { } id) app.Vai(Pagina.Artista(id)); }, brano.Artists.FirstOrDefault()?.Id is not null));
-        if (togli is not null)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(Voce("Remove from playlist", togli));
-        }
-        return menu;
-    }
+    ContextMenu Menu(Action? togli) => MenuBrano.Nuovo(app, brano, Suona, togli);
 
     void Suona() => app.Lettore.Suona(brano, coda);
 

@@ -33,10 +33,22 @@ sealed class RigaCoda : Border
             croce = new PulsanteIcona("xmark", "Remove from queue", togli, 10, 26) { Margin = new Thickness(0, 0, -8, 0), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
         }
         if (coda is not null) coda.VerticalAlignment = VerticalAlignment.Center;
-        Child = FilaLarga(10, new Copertina(app.Rete, (figura ?? brano.Artwork)?.Ridotta(250), 6, nota: true, pixel: 120) { Width = 36, Height = 36 }, righe.Allarga(), croce, coda);
+        // in coda il brano c'è già: qui solo «Add to playlist», col suo posto fisso
+        var playlist = new PulsantePlaylist(app, brano, misura: 12, lato: 26) { Visibile = false, VerticalAlignment = VerticalAlignment.Center };
+        Child = FilaLarga(10, new Copertina(app.Rete, (figura ?? brano.Artwork)?.Ridotta(250), 6, nota: true, pixel: 120) { Width = 36, Height = 36 }, righe.Allarga(), playlist, croce, coda);
         var piano = premi is not null;
-        PointerEntered += (_, _) => { if (piano) { this.Fondo("Piano"); Opacity = 1; } if (croce is not null) croce.IsVisible = true; };
-        PointerExited += (_, _) => { Background = Brushes.Transparent; if (croce is not null) croce.IsVisible = false; };
+        var sopra = false;
+        void Accendi()
+        {
+            // col selettore aperto la riga resta com'è sotto il puntatore: il tasto da cui parte non si sposta
+            var acceso = sopra || playlist.Aperto;
+            if (acceso && piano) { this.Fondo("Piano"); Opacity = 1; } else if (!acceso) Background = Brushes.Transparent;
+            if (croce is not null) croce.IsVisible = acceso;
+            playlist.Visibile = acceso;
+        }
+        PointerEntered += (_, _) => { sopra = true; Accendi(); };
+        PointerExited += (_, _) => { sopra = false; Accendi(); };
+        playlist.ApertoCambiato += _ => Accendi();
         if (premi is not null) { Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand); PointerReleased += (_, _) => premi(); }
         Avalonia.Automation.AutomationProperties.SetName(this, $"{brano.Title}, {brano.ArtistLine}");
     }
@@ -77,9 +89,14 @@ public sealed class PannelloCoda : Decorator
         {
             pila.Children.Add(Titolo("Now playing"));
             pila.Children.Add(new RigaCoda(app, corrente, coda: new Barre(lettore.Suonando, "AccentoTesto")));
-            // la riproduzione automatica: finita la coda ne arrivano di nuove, mai una già sentita
-            var autoplay = AzioneScritta(lettore.Continua ? "Autoplay on" : "Autoplay off", () => lettore.Continua = !lettore.Continua);
-            autoplay.Margin = new Thickness(0, 0, lettore.Prossimi.Count == 0 ? 4 : 10, 0);
+            // la riproduzione automatica: finita la coda ne arrivano di nuove, mai una già sentita. In una jam non c'è:
+            // la stanza continua sempre da sola (la guida chi ospita)
+            Control? autoplay = null;
+            if (lettore.Stanza is null)
+            {
+                autoplay = AzioneScritta(lettore.Continua ? "Autoplay on" : "Autoplay off", () => lettore.Continua = !lettore.Continua);
+                autoplay.Margin = new Thickness(0, 0, lettore.Prossimi.Count == 0 ? 4 : 10, 0);
+            }
             Control? svuota = null;
             if (lettore.Prossimi.Count > 0) { svuota = AzioneScritta("Clear", lettore.SvuotaProssimi); svuota.Margin = new Thickness(0, 0, 4, 0); }
             var testa = FilaLarga(8, Titolo("Up next").Allarga(), autoplay, svuota);

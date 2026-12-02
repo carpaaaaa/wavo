@@ -79,8 +79,8 @@ struct TastoConEsito: View {
 
 // MARK: - Coda
 
-/// «Add to queue»: il brano va in fondo alla coda (in una jam, in quella della stanza, come dal menu). «Play next» sta
-/// nel menu del brano.
+/// «Add to queue»: il brano va subito dopo quello in corso, dietro a quelli già messi in coda (in una jam, nella coda
+/// della stanza, come dal menu). «Play next» sta nel menu del brano.
 struct PulsanteCoda: View {
     let brano: Track
     var misura: CGFloat = 13

@@ -17,4 +17,10 @@ public interface IStanza
     /// <summary>Un brano scelto adesso: in cima alla coda della stanza e subito.</summary>
     void SuonaSubito(Track brano);
     void Aggiungi(Track brano, bool subitoDopo);
+    /// <summary>Un brano della coda scelto con un clic (<paramref name="indice"/> nella coda intera): si salta lì, per tutti.</summary>
+    void SaltaA(int indice) { }
+    /// <summary>Toglie un brano che deve ancora suonare (<paramref name="posto"/> conta dai prossimi) dalla coda della stanza.</summary>
+    void TogliDaiProssimi(int posto) { }
+    /// <summary>Svuota quello che viene dopo il brano in corso, nella coda della stanza.</summary>
+    void SvuotaProssimi() { }
 }

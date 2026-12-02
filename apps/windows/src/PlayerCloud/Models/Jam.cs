@@ -11,13 +11,91 @@ public sealed record JamSettings(
     // Gli ospiti possono comandare la riproduzione (di base no).
     [property: JsonPropertyName("guests_can_control")] bool GuestsCanControl = false);
 
+/// <summary>
+/// Il titolo, la riga e se una stanza sta fra le pubbliche («Rooms for you»). Sceglierli è di chi ha sostenuto il progetto;
+/// toglierli si può sempre. Una stanza pubblica ha sempre un titolo.
+/// </summary>
+public sealed record JamListing(string? Title = null, string Description = "", bool Public = false)
+{
+    public const int MaxTitle = 40;
+    public const int MaxDescription = 80;
+
+    /// <summary>Vero se non c'è niente da dire: niente titolo, niente riga, non pubblica.</summary>
+    public bool IsEmpty => Title is null && Description.Length == 0 && !Public;
+
+    /// <summary>
+    /// <paramref name="text"/> tagliato perché il server lo accetti: il server conta i code point (gli scalari Unicode), non i
+    /// caratteri che si vedono. Il taglio cade fra un carattere e l'altro, così niente resta a metà.
+    /// </summary>
+    public static string Clipped(string text, int max)
+    {
+        var scalari = 0;
+        var fine = 0;
+        var elementi = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        while (elementi.MoveNext())
+        {
+            var pezzo = (string)elementi.Current;
+            var quanti = pezzo.EnumerateRunes().Count();
+            if (scalari + quanti > max) break;
+            scalari += quanti;
+            fine = elementi.ElementIndex + pezzo.Length;
+        }
+        return text[..fine];
+    }
+}
+
 /// <summary><c>POST /v1/jams</c>: la stanza appena aperta.</summary>
 public sealed record JamCreated
 {
     /// <summary>6 caratteri senza quelli che si confondono; si accetta anche in minuscolo.</summary>
     [JsonPropertyName("code")] public required string Code { get; init; }
     [JsonPropertyName("host")] public required CompactUser Host { get; init; }
-    [JsonPropertyName("settings")] public required JamSettings Settings { get; init; }
+    [JsonPropertyName("settings")] public JamSettings Settings { get; init => field = value ?? new(); } = new();
+    [JsonPropertyName("title")] public string? Title { get; init; }
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("public")] public bool Public { get; init; }
+
+    /// <summary>Titolo, riga e pubblica (un server di prima non li manda: stanza senza titolo).</summary>
+    [JsonIgnore] public JamListing Listing => new(string.IsNullOrEmpty(Title) ? null : Title, Description ?? "", Public);
+}
+
+/// <summary>Una stanza pubblica nei consigliati (<c>GET /v1/jams</c>): chi la ospita, quante persone ci sono e cosa suona.</summary>
+public sealed record PublicRoom
+{
+    /// <summary>Cosa suona: titolo, primo artista e copertina se c'è.</summary>
+    public sealed record NowPlayingInfo
+    {
+        [JsonPropertyName("title")] public string Title { get; init => field = value ?? ""; } = "";
+        [JsonPropertyName("artist")] public string Artist { get; init => field = value ?? ""; } = "";
+        [JsonPropertyName("artwork")] public string? Artwork { get; init; }
+    }
+
+    /// <summary>Un artista della musica della stanza e quanti dei suoi brani ci sono.</summary>
+    public sealed record MusicArtist
+    {
+        [JsonPropertyName("name")] public string Name { get; init => field = value ?? ""; } = "";
+        [JsonPropertyName("tracks")] public int Tracks { get; init; } = 1;
+    }
+
+    /// <summary>La musica della stanza, in breve: gli artisti del brano in corso e dei successivi, contati, e gli album.</summary>
+    public sealed record MusicInfo
+    {
+        [JsonPropertyName("artists")] public ValueList<MusicArtist> Artists { get; init => field = value ?? []; } = [];
+        [JsonPropertyName("album_ids")] public ValueList<string> AlbumIds { get; init => field = value ?? []; } = [];
+    }
+
+    [JsonPropertyName("code")] public required string Code { get; init; }
+    [JsonPropertyName("title")] public string Title { get; init => field = value ?? ""; } = "";
+    [JsonPropertyName("description")] public string Description { get; init => field = value ?? ""; } = "";
+    [JsonPropertyName("host")] public required CompactUser Host { get; init; }
+    [JsonPropertyName("listeners")] public int Listeners { get; init; }
+    [JsonPropertyName("now_playing")] public NowPlayingInfo? NowPlaying { get; init; }
+    [JsonPropertyName("music")] public MusicInfo Music { get; init => field = value ?? new(); } = new();
+}
+
+sealed record PublicRoomList
+{
+    [JsonPropertyName("rooms")] public ValueList<PublicRoom> Rooms { get; init => field = value ?? []; } = [];
 }
 
 /// <summary>Una persona presente in una stanza.</summary>
@@ -43,6 +121,12 @@ public sealed record JamInfo
     [JsonPropertyName("people")] public ValueList<JamPerson> People { get; init => field = value ?? []; } = [];
     [JsonPropertyName("track"), JsonConverter(typeof(TolerantTrackConverter))] public Track? Track { get; init; }
     [JsonPropertyName("playing")] public bool Playing { get; init; }
+    [JsonPropertyName("title")] public string? Title { get; init; }
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("public")] public bool Public { get; init; }
+
+    /// <summary>Titolo, riga e pubblica (un server di prima non li manda: stanza senza titolo).</summary>
+    [JsonIgnore] public JamListing Listing => new(string.IsNullOrEmpty(Title) ? null : Title, Description ?? "", Public);
 }
 
 /// <summary>Il biglietto monouso che apre il WebSocket di una stanza: vale 30 secondi.</summary>
@@ -88,4 +172,25 @@ public sealed record JamState
 
     /// <summary>Vero se questa persona può aggiungere brani.</summary>
     public bool CanAdd(string userId) => IsHost(userId) || Settings.GuestsCanAdd;
+
+    /// <summary>Quanti elementi vengono dopo quello in corso; nullo se non c'è niente in corso.</summary>
+    [JsonIgnore]
+    public int? UpcomingCount
+    {
+        get
+        {
+            if (Current is not { } current) return null;
+            for (var index = 0; index < Queue.Count; index++)
+                if (Queue[index].Id == current.ItemId) return Queue.Count - index - 1;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Da dove continua la riproduzione automatica, se tocca a <paramref name="userId"/>: l'ultimo elemento della coda, quando
+    /// questa persona ospita la stanza, c'è un brano in corso e davanti ne restano meno di <see cref="JamCommand.AutoplayLowWater"/>.
+    /// È anche l'<c>after</c> da mandare con <c>queue.autoplay</c>. Nullo se non serve, o se non tocca a lei.
+    /// </summary>
+    public PlaylistItem? AutoplayAnchor(string userId) =>
+        IsHost(userId) && UpcomingCount is int upcoming && upcoming < JamCommand.AutoplayLowWater && Queue.Count > 0 ? Queue[^1] : null;
 }
