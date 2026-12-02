@@ -7,7 +7,7 @@ public static class Marchio
     public const string Nome = "Wavo";
     public const string Identificativo = "com.carpa.wavo";
     public const string Schema = "wavo";
-    public const string Versione = "0.1.6";
+    public const string Versione = "0.1.7";
     public const string Sito = "";
     /// <summary>Il server di base; in Impostazioni si può cambiare.</summary>
     public const string Server = "https://wavo.charstudio.app";
