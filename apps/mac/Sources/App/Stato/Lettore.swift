@@ -32,6 +32,12 @@ struct RigaATempo: Identifiable, Hashable {
     /// Un brano scelto adesso: in cima alla coda della stanza e subito.
     func suonaSubito(_ brano: Track)
     func aggiungi(_ brano: Track, subito dopo: Bool)
+    /// La coda della stanza cambiata dal pannello della coda: `posto` conta dai prossimi, come nel lettore.
+    func togliProssimo(_ posto: Int)
+    func spostaProssimo(da: Int, a: Int)
+    func svuotaProssimi()
+    /// Un brano della coda scelto a mano: la stanza passa a quello.
+    func salta(a brano: Track)
 }
 
 /// Quello che l'interfaccia sa del lettore: il brano, la coda, il tempo, il testo.
@@ -399,6 +405,14 @@ final class Lettore {
         if deve != suona { alternaQui() }
     }
 
+    /// Solo la coda della stanza, cambiata da qui (togliere, spostare): niente tocca il brano in corso né il tempo. Serve
+    /// subito, nello stesso giro: chi trascina una riga rilegge `prossimi` appena dopo averla spostata.
+    func cambiaCodaDellaStanza(_ nuova: [Track], automatici nuoviAutomatici: Set<String>) {
+        coda = nuova
+        posto = nil
+        if automatici != nuoviAutomatici { automatici = nuoviAutomatici }
+    }
+
     private func fermaSeSuona() {
         if suona, !inCaricamento { alternaQui() }
     }
@@ -451,6 +465,8 @@ final class Lettore {
 
     /// Toglie dalla coda un brano che deve ancora suonare (`posto` conta dai prossimi).
     func togliDaiProssimi(_ posto: Int) {
+        // in una jam la coda è della stanza: cambiata qui, al secondo dopo la stanza la rimetterebbe com'era
+        if let stanza { stanza.togliProssimo(posto); return }
         guard let corrente, let qui = posizione(di: corrente), coda.indices.contains(qui + 1 + posto) else { return }
         let tolto = coda.remove(at: qui + 1 + posto)
         scartati.insert(SongIdentity.key(tolto))
@@ -464,6 +480,7 @@ final class Lettore {
 
     /// Sposta un brano fra i prossimi.
     func spostaNeiProssimi(da: Int, a: Int) {
+        if let stanza { stanza.spostaProssimo(da: da, a: a); return }
         guard let corrente, let qui = posizione(di: corrente) else { return }
         let inizio = qui + 1
         guard coda.indices.contains(inizio + da), inizio + a <= coda.count else { return }
@@ -474,6 +491,7 @@ final class Lettore {
 
     /// Toglie tutto quello che deve ancora suonare.
     func svuotaProssimi() {
+        if let stanza { stanza.svuotaProssimi(); return }
         guard let corrente, let qui = posizione(di: corrente) else { return }
         scartati.formUnion(coda.dropFirst(qui + 1).map(SongIdentity.key))
         coda = Array(coda.prefix(qui + 1))
@@ -483,6 +501,7 @@ final class Lettore {
 
     /// Salta a un brano che è già in coda.
     func salta(a brano: Track) {
+        if let stanza { stanza.salta(a: brano); return }
         // con la stessa canzone due volte, quella scelta fra i prossimi è la copia dopo il brano in corso
         let qui = corrente.flatMap { posizione(di: $0) }
         guard let dove = qui.flatMap({ q in coda.indices.dropFirst(q + 1).first { coda[$0] == brano } }) ?? coda.firstIndex(of: brano) else { return }

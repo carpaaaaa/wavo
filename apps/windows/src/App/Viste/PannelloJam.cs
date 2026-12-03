@@ -65,8 +65,8 @@ public sealed class PannelloJam : UserControl
     void Rifiutato()
     {
         if (app.Servizi.Jam.Rifiuto is not { } testo) return;
+        // non si consuma: la stessa frase la mostra anche la barra del lettore, e la stanza la toglie da sola dopo poco
         avviso = testo;
-        app.Servizi.Jam.RifiutoVisto();
         Disegna();
         DispatcherTimer.RunOnce(() => { if (avviso == testo) { avviso = null; Disegna(); } }, TimeSpan.FromSeconds(4));
     }

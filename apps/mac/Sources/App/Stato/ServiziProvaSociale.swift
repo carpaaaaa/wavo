@@ -793,6 +793,7 @@ final class MondoProva {
 
 @MainActor @Observable final class ProvaJam: ServizioJam {
     var stato: StatoJam?
+    var rifiuto: String?
 
     /// Sei caratteri senza quelli che si confondono (0 e O, 1 e I).
     static let alfabeto = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
@@ -802,6 +803,8 @@ final class MondoProva {
         if let modo = Prova.valore("PROVA_JAM") {
             Task { await self.riempi(mia: modo != "ospite") }
         }
+        // `PROVA_RIFIUTO_JAM=<frase>`: la frase di un comando che la stanza non prende, come la mostra la barra del lettore
+        rifiuto = Prova.valore("PROVA_RIFIUTO_JAM")
         // `PROVA_INVITA_IN_JAM=giuli`: come se si fosse appena premuto «Invite to jam» sul profilo di quell'amico
         if let handle = Prova.valore("PROVA_INVITA_IN_JAM") {
             Task {

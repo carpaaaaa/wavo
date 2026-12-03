@@ -140,4 +140,5 @@ public sealed class AscoltoInsieme : Osservabile, IStanza
     void IStanza.SaltaA(int indice) => Riprendi(() => { });
     void IStanza.TogliDaiProssimi(int posto) => Riprendi(() => lettore.TogliDaiProssimi(posto));
     void IStanza.SvuotaProssimi() => Riprendi(lettore.SvuotaProssimi);
+    void IStanza.SpostaNeiProssimi(int da, int a) => Riprendi(() => lettore.SpostaNeiProssimi(da, a));
 }

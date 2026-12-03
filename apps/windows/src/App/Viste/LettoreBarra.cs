@@ -119,6 +119,8 @@ public sealed class LettoreBarra : UserControl
                      nameof(Lettore.VersioneAlternativa), nameof(Lettore.Preferiti), nameof(Lettore.Durata));
         this.Osserva(lettore, () => altoparlante.Nome = lettore.Volume == 0 ? "speaker.slash" : "speaker.wave.2", nameof(Lettore.Volume));
         this.Osserva(app, Aggiorna, nameof(AppModel.TestoAperto), nameof(AppModel.TestoInVista), nameof(AppModel.Pannello), nameof(AppModel.PaginaAperta));
+        // in una jam, per qualche secondo, il perché di un comando che la stanza non prende (al posto dell'artista)
+        if (app.Servizi.Jam is System.ComponentModel.INotifyPropertyChanged servizioJam) this.Osserva(servizioJam, Aggiorna, nameof(IServizioJam.Rifiuto));
     }
 
     static string Acceso(bool si) => si ? "AccentoTesto" : "Inchiostro2";
@@ -191,7 +193,8 @@ public sealed class LettoreBarra : UserControl
             (lettore.SoloAnteprima || lettore.AvvisoBrano == Lettore.NonTrovato) &&
             (lettore.AvvisoBrano is null || lettore.AvvisoBrano == "Preview only" || lettore.AvvisoBrano == Lettore.NonTrovato);
         var sceltaCambiabile = !anteprimaONonTrovato && lettore.PuoCercareVersioni && lettore.VersioneAlternativa && lettore.AvvisoBrano is null;
-        var firma = $"{b.Key}|{b.Title}|{b.ArtistLine}|{lettore.AvvisoBrano}|{anteprimaONonTrovato}|{sceltaCambiabile}|{lettore.SoloAnteprima}";
+        var rifiuto = app.Servizi.Jam.Rifiuto;
+        var firma = $"{b.Key}|{b.Title}|{b.ArtistLine}|{lettore.AvvisoBrano}|{anteprimaONonTrovato}|{sceltaCambiabile}|{lettore.SoloAnteprima}|{rifiuto}";
         if (firma != righeFatte)
         {
             righeFatte = firma;
@@ -217,7 +220,7 @@ public sealed class LettoreBarra : UserControl
             else
             {
                 // se il brano non parte, al posto dell'artista c'è il perché
-                nuove = DueRighe(b.Title, lettore.AvvisoBrano ?? b.ArtistLine);
+                nuove = DueRighe(b.Title, rifiuto ?? lettore.AvvisoBrano ?? b.ArtistLine);
             }
             righe.Content = nuove;
         }

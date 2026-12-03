@@ -23,4 +23,6 @@ public interface IStanza
     void TogliDaiProssimi(int posto) { }
     /// <summary>Svuota quello che viene dopo il brano in corso, nella coda della stanza.</summary>
     void SvuotaProssimi() { }
+    /// <summary>Sposta un brano fra i prossimi, nella coda della stanza.</summary>
+    void SpostaNeiProssimi(int da, int a) { }
 }

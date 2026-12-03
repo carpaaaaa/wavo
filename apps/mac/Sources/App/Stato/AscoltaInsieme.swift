@@ -124,4 +124,9 @@ final class AscoltaInsieme: Stanza {
     func aggiungi(_ brano: Track, subito dopo: Bool) {
         perContoMio { dopo ? $0.riproduciDopo(brano) : $0.accoda(brano) }
     }
+    // cambiare la coda è un comando a mano come gli altri: si smette di seguire e la coda diventa mia
+    func togliProssimo(_ posto: Int) { perContoMio { $0.togliDaiProssimi(posto) } }
+    func spostaProssimo(da: Int, a: Int) { perContoMio { $0.spostaNeiProssimi(da: da, a: a) } }
+    func svuotaProssimi() { perContoMio { $0.svuotaProssimi() } }
+    func salta(a brano: Track) { perContoMio { $0.salta(a: brano) } }
 }

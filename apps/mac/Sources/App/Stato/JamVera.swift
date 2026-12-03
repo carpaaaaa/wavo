@@ -29,8 +29,10 @@ final class JamVera: ServizioJam {
     @ObservationIgnored private var invitatiQui: Set<String> = []
     /// Il titolo, la riga e se è pubblica: non passano dal WebSocket, si tengono qui e si rimettono in ogni stato.
     @ObservationIgnored private var annuncio = AnnuncioStanza()
-    /// Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), da mostrare una volta.
+    /// Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), o non mandato perché la stanza
+    /// lo rifiuterebbe. La barra del lettore lo mostra al posto dell'artista per qualche secondo.
     private(set) var rifiuto: String?
+    @ObservationIgnored private var tokenRifiuto = 0
 
     // La riproduzione automatica della stanza.
 
@@ -76,13 +78,22 @@ final class JamVera: ServizioJam {
             let creata = try await nuova.open(listing: voluto.isEmpty ? nil : voluto)
             self.annuncio = Self.annuncio(creata.listing)
         } catch let errore as APIError {
-            // se ne ospito già una, ci rientro. Un titolo senza il diritto alle stanze pubbliche dice il suo perché
-            // (`supporters_only`), non «You can't join this jam.»
+            // Un titolo senza il diritto alle stanze pubbliche dice il suo perché (`supporters_only`), non «You can't
+            // join this jam.»
             guard let codice = errore.hostedJamCode else {
                 throw errore.isSupportersOnly || errore.isMembersOnly ? Testi.avviso(errore) : Avviso(TestiJam.frase(errore))
             }
-            try await nuova.join(code: codice)
-            rientrata = true
+            // Ne ospito già una. Con dentro qualcuno (un mio altro dispositivo, amici rimasti) ci si rientra. Vuota (il
+            // server la tiene a mio nome 5 minuti dopo che l'ultimo è uscito) si chiude e se ne apre una nuova: prima ci
+            // si rientrava, e la jam «nuova» partiva con la coda di quella di prima.
+            if let info = try? await client.jam(code: codice), info.people.isEmpty {
+                try await chiudi(codice: codice)
+                let creata = try await apriDopoLaChiusura(nuova, listing: voluto.isEmpty ? nil : voluto)
+                self.annuncio = Self.annuncio(creata.listing)
+            } else {
+                try await nuova.join(code: codice)
+                rientrata = true
+            }
         }
         await partito(nuova)
         // nella stanza di prima si mette il titolo appena scritto; senza titolo si tiene il suo
@@ -93,6 +104,34 @@ final class JamVera: ServizioJam {
         } else if voluto.title != nil, self.annuncio.titolo.isEmpty {
             // un server di prima apre la stanza e butta il titolo senza dirlo: la stanza c'è, ma senza titolo
             throw Avviso(TestiJam.senzaTitoli)
+        }
+    }
+
+    /// Chiude per tutti una stanza mia in cui non sono: ci si entra, la si chiude, si esce.
+    private func chiudi(codice: String) async throws {
+        let vecchia = JamClient(client: client)
+        do {
+            try await vecchia.join(code: codice)
+            try await vecchia.end()
+        } catch JamError.closed(.notFound), JamError.closed(.ended) {
+            // già finita da sola nel frattempo
+        } catch let errore as APIError {
+            if case .notFound = errore {} else { throw Avviso(TestiJam.frase(errore)) }
+        }
+        await vecchia.leave()
+    }
+
+    /// Apre la stanza nuova subito dopo aver chiuso la vecchia: il server la toglie dal registro appena riceve la
+    /// chiusura, ma la risposta può arrivare un attimo prima. Si riprova qualche volta, poco dopo.
+    private func apriDopoLaChiusura(_ nuova: JamClient, listing: JamListing?) async throws -> JamCreated {
+        var tentativo = 0
+        while true {
+            do { return try await nuova.open(listing: listing) } catch let errore as APIError where errore.hostedJamCode != nil && tentativo < 5 {
+                tentativo += 1
+                try? await Task.sleep(for: .milliseconds(300 * tentativo))
+            } catch let errore as APIError {
+                throw errore.hostedJamCode != nil ? Avviso("Couldn't start a new jam. Try again.") : Avviso(TestiJam.frase(errore))
+            }
         }
     }
 
@@ -168,7 +207,11 @@ final class JamVera: ServizioJam {
 
     func esci() async {
         let vecchia = jam
+        // chi ospita ed è rimasto solo chiude la stanza: se no il server la tiene a suo nome per 5 minuti, e la prossima
+        // «Start a jam» ci rientrava con la coda di prima
+        let chiudere = stato.map { $0.sonoIlPadrone && $0.persone.count <= 1 } ?? false
         smetti()
+        if chiudere { try? await vecchia?.end() }
         await vecchia?.leave()
     }
 
@@ -331,11 +374,24 @@ final class JamVera: ServizioJam {
             return
         }
         // un ospite che non è amico di chi ospita, con «Only friends add songs»: si dice quello, non «solo chi ospita»
+        // la coda cambiata subito qui (`togliProssimo`, `spostaProssimo`) torna com'è nella stanza
+        Task { [weak self] in if let vero = await self?.jam?.state { self?.applica(vero) } }
         if codice == .forbidden, let stato, !stato.sonoIlPadrone, stato.ospitiAggiungono, stato.soloAmiciAggiungono, !stato.amicoDelPadrone {
-            rifiuto = "In this jam, only the host's friends add songs."
+            dici("Only the host's friends add songs.")
             return
         }
-        rifiuto = TestiJam.frase(codice)
+        dici(TestiJam.frase(codice))
+    }
+
+    private func dici(_ testo: String) {
+        rifiuto = testo
+        tokenRifiuto += 1
+        let mio = tokenRifiuto
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, self.tokenRifiuto == mio else { return }
+            self.rifiuto = nil
+        }
     }
 
     /// Ogni stato nuovo: un rifornimento partito da una fine della coda che non c'è più (o quando ospitavo io) si
@@ -419,7 +475,7 @@ final class JamVera: ServizioJam {
     private func comando(_ lavoro: @escaping @Sendable (JamClient) async throws -> Void) {
         guard let jam else { return }
         Task { [weak self] in
-            do { try await lavoro(jam) } catch { self?.rifiuto = TestiJam.frase(error) }
+            do { try await lavoro(jam) } catch { self?.dici(TestiJam.frase(error)) }
         }
     }
 }
@@ -443,7 +499,84 @@ extension JamVera: Stanza {
     }
     func indietro() { comando { try await $0.skip(.previous) } }
 
+    /// Se posso comandare la musica: chi ospita sempre, gli altri se chi ospita lo permette.
+    private var comandoIo: Bool {
+        guard let ultimo, let mioID else { return false }
+        return ultimo.isHost(mioID) || ultimo.settings.guestsCanControl
+    }
+
+    /// Dove cominciano i prossimi nella coda della stanza: dopo il brano in corso, o dall'inizio se non suona niente.
+    /// Lo stesso conto del lettore (`Lettore.prossimi`), che ha la stessa coda.
+    private static func inizioProssimi(_ s: JamState) -> Int {
+        s.current.flatMap { c in s.queue.firstIndex { $0.id == c.itemID } }.map { $0 + 1 } ?? 0
+    }
+
+    /// La coda cambiata subito anche qui, prima che la stanza risponda: se no il lettore, allineato ogni secondo, la
+    /// rimetterebbe com'era per un attimo. Il prossimo stato della stanza la sostituisce comunque.
+    private func cambiaSubito(_ nuovo: JamState) {
+        ultimo = nuovo
+        lettore?.cambiaCodaDellaStanza(nuovo.queue.map(\.track), automatici: Set(nuovo.queue.filter(\.autoplay).map(\.track.key)))
+        Task { [weak self] in await self?.allinea() }
+    }
+
+    func togliProssimo(_ posto: Int) {
+        guard var nuovo = ultimo else { return }
+        let dove = Self.inizioProssimi(nuovo) + posto
+        guard nuovo.queue.indices.contains(dove) else { return }
+        let voce = nuovo.queue[dove]
+        // chi non comanda toglie solo i brani messi da lui (le stesse regole della stanza)
+        guard comandoIo || (voce.addedBy != nil && voce.addedBy == mioID) else {
+            dici("Only the host changes the queue.")
+            return
+        }
+        nuovo.queue.remove(at: dove)
+        cambiaSubito(nuovo)
+        comando { try await $0.remove(id: voce.id) }
+    }
+
+    func spostaProssimo(da: Int, a: Int) {
+        guard comandoIo else { dici("Only the host changes the queue."); return }
+        guard var nuovo = ultimo else { return }
+        let inizio = Self.inizioProssimi(nuovo)
+        var voci = Array(nuovo.queue.dropFirst(inizio))
+        guard voci.indices.contains(da), da != a else { return }
+        let voce = voci.remove(at: da)
+        let posto = min(voci.count, max(0, a))
+        voci.insert(voce, at: posto)
+        // la stanza vuole l'elemento dopo cui metterlo: quello prima nei prossimi, o il brano in corso, o niente (in cima)
+        let dopo = posto > 0 ? voci[posto - 1].id : (inizio > 0 ? nuovo.queue[inizio - 1].id : nil)
+        nuovo.queue = Array(nuovo.queue.prefix(inizio)) + voci
+        cambiaSubito(nuovo)
+        comando { try await $0.move(id: voce.id, after: dopo) }
+    }
+
+    func svuotaProssimi() {
+        guard var nuovo = ultimo else { return }
+        let inizio = Self.inizioProssimi(nuovo)
+        let via = nuovo.queue.dropFirst(inizio).filter { comandoIo || ($0.addedBy != nil && $0.addedBy == mioID) }
+        guard !via.isEmpty else { dici("Only the host changes the queue."); return }
+        let ids = Set(via.map(\.id))
+        nuovo.queue.removeAll { ids.contains($0.id) }
+        cambiaSubito(nuovo)
+        comando { jam in for voce in via { try await jam.remove(id: voce.id) } }
+    }
+
+    func salta(a brano: Track) {
+        guard comandoIo else { dici("Only the host picks what plays."); return }
+        guard let ultimo else { return }
+        let inizio = Self.inizioProssimi(ultimo)
+        let voci = ultimo.queue
+        guard let voce = voci.dropFirst(inizio).first(where: { $0.track.key == brano.key }) ?? voci.first(where: { $0.track.key == brano.key }) else { return }
+        comando { try await $0.skip(.item(voce.id)) }
+    }
+
     func suonaSubito(_ brano: Track) {
+        // chi non comanda la musica non la cambia: prima il brano toccato finiva in coda in silenzio e il salto veniva
+        // rifiutato. Per proporlo c'è «Add to queue»
+        guard comandoIo else {
+            dici("The host picks. Use Add to queue.")
+            return
+        }
         let qualcosaSuona = ultimo?.current != nil
         comando { jam in
             try await jam.add(tracks: [brano], next: true)
@@ -452,6 +585,10 @@ extension JamVera: Stanza {
     }
 
     func aggiungi(_ brano: Track, subito dopo: Bool) {
+        if let stato, !stato.possoAggiungere {
+            dici(stato.ospitiAggiungono ? "Only the host's friends add songs." : "Only the host adds songs.")
+            return
+        }
         comando { try await $0.add(tracks: [brano], next: dopo) }
     }
 }

@@ -96,8 +96,13 @@ struct PulsanteCoda: View {
         TastoConEsito(nome: "text.line.last.and.arrowtriangle.forward", etichetta: "Add to queue",
                       misura: misura, lato: lato, esito: conferma.esito, suCopertina: suCopertina) {
             app.lettore.accoda(brano)
-            // in una jam la spunta dice che la richiesta è partita: se accettarla lo decide la stanza
-            conferma.mostra(.fatto, annuncio: "Added to queue")
+            // in una jam la spunta dice che la richiesta è partita; se non posso aggiungere non parte niente e la barra
+            // del lettore dice perché
+            if let jam = app.servizi.jam.stato {
+                if jam.possoAggiungere { conferma.mostra(.fatto, annuncio: "Added to the jam queue") }
+            } else {
+                conferma.mostra(.fatto, annuncio: "Added to queue")
+            }
         }
         .opacity(visibile || conferma.esito != nil ? 1 : 0)
     }

@@ -505,6 +505,9 @@ enum PassoSalvataggio: Hashable { case profilo, foto, banner, sfondo }
 
 @MainActor protocol ServizioJam {
     var stato: StatoJam? { get }
+    /// Un comando che la stanza non accetta (o che non è partito perché non l'accetterebbe), detto in parole semplici.
+    /// La barra del lettore lo mostra per qualche secondo.
+    var rifiuto: String? { get }
     func apri() async throws
     /// Apre una stanza col suo titolo, la sua riga e, se pubblica, nei consigliati (con qualsiasi sostegno: senza,
     /// «supporters_only»).

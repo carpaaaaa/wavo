@@ -697,6 +697,7 @@ public sealed class Lettore : Osservabile
     /// <summary>Sposta un brano fra i prossimi.</summary>
     public void SpostaNeiProssimi(int da, int a)
     {
+        if (Stanza is { } s) { s.SpostaNeiProssimi(da, a); return; }
         if (Qui() is not int qui) return;
         var inizio = qui + 1;
         if (da < 0 || a < 0 || inizio + da >= coda.Count || inizio + a > coda.Count) return;

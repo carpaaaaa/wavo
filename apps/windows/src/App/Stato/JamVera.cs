@@ -53,6 +53,25 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
     /// <summary>Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), da mostrare una volta.</summary>
     public string? Rifiuto { get => rifiuto; private set => Imposta(ref rifiuto, value); }
     public void RifiutoVisto() => Rifiuto = null;
+    int tokenRifiuto;
+
+    /// <summary>
+    /// Un comando che la stanza non prende (o che non parte perché non lo prenderebbe): lo dicono il pannello della jam e la
+    /// barra del lettore, per qualche secondo. Rimesso a null prima, così la stessa frase due volte si vede due volte.
+    /// </summary>
+    void Dici(string testo)
+    {
+        Rifiuto = null;
+        Rifiuto = testo;
+        var mio = ++tokenRifiuto;
+        _ = Pulisci();
+
+        async Task Pulisci()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            if (tokenRifiuto == mio) Rifiuto = null;
+        }
+    }
 
     // MARK: IServizioJam
 
@@ -70,11 +89,25 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
         }
         catch (ApiError errore)
         {
-            // se ne ospito già una, ci rientro. Un titolo senza il diritto alle stanze pubbliche dice il suo perché
+            // Un titolo senza il diritto alle stanze pubbliche dice il suo perché
             if (errore.HostedJamCode is not { } ospitata) throw new Avviso(TestiJam.Frase(errore));
-            try { await nuova.JoinAsync(ospitata); }
-            catch (Exception e) { throw new Avviso(TestiJam.Frase(e)); }
-            rientrata = true;
+            // Ne ospito già una. Con dentro qualcuno (un mio altro dispositivo, amici rimasti) ci si rientra. Vuota (il
+            // server la tiene a mio nome 5 minuti dopo che l'ultimo è uscito) si chiude e se ne apre una nuova: prima ci si
+            // rientrava, e la jam «nuova» partiva con la coda di quella di prima.
+            JamInfo? info = null;
+            try { info = await client.JamAsync(ospitata); } catch (Exception) { }
+            if (info is { People.Count: 0 })
+            {
+                await Chiudi(ospitata);
+                var creata = await ApriDopoLaChiusura(nuova, listing.IsEmpty ? null : listing);
+                annuncio = Annuncio(creata.Listing);
+            }
+            else
+            {
+                try { await nuova.JoinAsync(ospitata); }
+                catch (Exception e) { throw new Avviso(TestiJam.Frase(e)); }
+                rientrata = true;
+            }
         }
         catch (JamError e) { throw new Avviso(TestiJam.Frase(e)); }
         Partito(nuova);
@@ -86,6 +119,40 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
             if (!listing.IsEmpty) await ImpostaAnnuncio(voluto);
         }
         else if (listing.Title is not null && annuncio.Titolo.Length == 0) throw new Avviso(TestiJam.SenzaTitoli);
+    }
+
+    /// <summary>Chiude per tutti una stanza mia in cui non sono: ci si entra, la si chiude, si esce.</summary>
+    async Task Chiudi(string codiceVecchio)
+    {
+        var vecchia = new JamClient(client);
+        try
+        {
+            await vecchia.JoinAsync(codiceVecchio);
+            await vecchia.EndAsync();
+        }
+        catch (Exception) { /* già finita da sola: la nuova si apre lo stesso, o ApriDopoLaChiusura lo dice */ }
+        await vecchia.LeaveAsync();
+    }
+
+    /// <summary>
+    /// Apre la stanza nuova subito dopo aver chiuso la vecchia: il server la toglie dal registro appena riceve la chiusura,
+    /// ma la risposta può arrivare un attimo prima. Si riprova qualche volta, poco dopo.
+    /// </summary>
+    static async Task<JamCreated> ApriDopoLaChiusura(JamClient nuova, JamListing? listing)
+    {
+        for (var tentativo = 1; ; tentativo++)
+        {
+            try { return await nuova.OpenAsync(listing: listing); }
+            catch (ApiError errore) when (errore.HostedJamCode is not null && tentativo <= 5)
+            {
+                await Task.Delay(300 * tentativo);
+            }
+            catch (ApiError errore)
+            {
+                throw new Avviso(errore.HostedJamCode is not null ? "Couldn't start a new jam. Try again." : TestiJam.Frase(errore));
+            }
+            catch (JamError errore) { throw new Avviso(TestiJam.Frase(errore)); }
+        }
     }
 
     /// <summary>
@@ -191,8 +258,13 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
     public async Task Esci()
     {
         var vecchia = jam;
+        // chi ospita ed è rimasto solo chiude la stanza: se no il server la tiene a suo nome per 5 minuti, e la prossima
+        // «Start a jam» ci rientrava con la coda di prima
+        var chiudere = Stato is { SonoIlPadrone: true } s && s.Persone.Count <= 1;
         Smetti();
-        if (vecchia is not null) await vecchia.LeaveAsync();
+        if (vecchia is null) return;
+        if (chiudere) { try { await vecchia.EndAsync(); } catch (Exception) { } }
+        await vecchia.LeaveAsync();
     }
 
     public async Task Aggiungi(IReadOnlyList<Track> brani)
@@ -351,7 +423,9 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
             senzaAutoplay = true;
             return;
         }
-        Rifiuto = TestiJam.Frase(codice);
+        // la coda cambiata subito qui (CambiaSubito) torna com'è nella stanza
+        if (jam?.State is { } vero) Applica(vero);
+        Dici(TestiJam.Frase(codice));
     }
 
     /// <summary>
@@ -441,7 +515,7 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
         async Task Fai()
         {
             try { await lavoro(stanza); }
-            catch (Exception errore) { Rifiuto = TestiJam.Frase(errore); }
+            catch (Exception errore) { Dici(TestiJam.Frase(errore)); }
         }
     }
 
@@ -467,8 +541,25 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
 
     public void Indietro() => Comando(j => j.SkipAsync(new JamSkipTarget.Previous()));
 
+    /// <summary>Se posso comandare la musica: chi ospita sempre, gli altri se chi ospita lo permette.</summary>
+    bool ComandoIo => ultimo is { } stato && mioId is { } io && stato.CanControl(io);
+
+    /// <summary>
+    /// La coda cambiata subito anche qui, prima che la stanza risponda: se no il lettore, allineato ogni secondo, la
+    /// rimetterebbe com'era per un attimo. Il prossimo stato della stanza la sostituisce comunque.
+    /// </summary>
+    void CambiaSubito(List<PlaylistItem> coda)
+    {
+        if (ultimo is not { } stato) return;
+        ultimo = stato with { Queue = new ValueList<PlaylistItem>(coda) };
+        Allinea();
+    }
+
     public void SuonaSubito(Track brano)
     {
+        // chi non comanda la musica non la cambia: prima il brano toccato finiva in coda in silenzio e il salto veniva
+        // rifiutato. Per proporlo c'è «Add to queue»
+        if (!ComandoIo) { Dici("The host picks. Use Add to queue."); return; }
         var qualcosaSuona = ultimo?.Current is not null;
         Comando(async j =>
         {
@@ -478,11 +569,20 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
         });
     }
 
-    public void Aggiungi(Track brano, bool subitoDopo) => Comando(j => j.AddAsync([brano], subitoDopo));
+    public void Aggiungi(Track brano, bool subitoDopo)
+    {
+        if (Stato is { PossoAggiungere: false } s)
+        {
+            Dici(s.OspitiAggiungono ? "Only the host's friends add songs." : "Only the host adds songs.");
+            return;
+        }
+        Comando(j => j.AddAsync([brano], subitoDopo));
+    }
 
     /// <summary>Un brano della coda scelto con un clic: nella stanza si salta a quell'elemento, per tutti.</summary>
     public void SaltaA(int indice)
     {
+        if (!ComandoIo) { Dici("Only the host picks what plays."); return; }
         if (ultimo is { } stato && indice >= 0 && indice < stato.Queue.Count)
         {
             var id = stato.Queue[indice].Id;
@@ -495,16 +595,37 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
     {
         if (ProssimiNellaStanza() is { } prossimi && posto >= 0 && posto < prossimi.Count)
         {
-            var id = prossimi[posto].Id;
-            Comando(j => j.RemoveAsync(id));
+            var voce = prossimi[posto];
+            // chi non comanda toglie solo i brani messi da lui (le stesse regole della stanza)
+            if (!ComandoIo && (voce.AddedBy is null || voce.AddedBy != mioId)) { Dici("Only the host changes the queue."); return; }
+            CambiaSubito(ultimo!.Queue.Where(q => q.Id != voce.Id).ToList());
+            Comando(j => j.RemoveAsync(voce.Id));
         }
+    }
+
+    /// <summary>Sposta un brano fra i prossimi, nella coda della stanza.</summary>
+    public void SpostaNeiProssimi(int da, int a)
+    {
+        if (!ComandoIo) { Dici("Only the host changes the queue."); return; }
+        if (ultimo is not { } stato || ProssimiNellaStanza() is not { } voci || da < 0 || da >= voci.Count || da == a) return;
+        var inizio = stato.Queue.Count - voci.Count;
+        var voce = voci[da];
+        voci.RemoveAt(da);
+        var posto = Math.Clamp(a, 0, voci.Count);
+        voci.Insert(posto, voce);
+        // la stanza vuole l'elemento dopo cui metterlo: quello prima nei prossimi, o il brano in corso, o niente (in cima)
+        var dopo = posto > 0 ? voci[posto - 1].Id : inizio > 0 ? stato.Queue[inizio - 1].Id : null;
+        CambiaSubito(stato.Queue.Take(inizio).Concat(voci).ToList());
+        Comando(j => j.MoveAsync(voce.Id, dopo));
     }
 
     /// <summary>Svuota quello che viene dopo il brano in corso, nella coda della stanza.</summary>
     public void SvuotaProssimi()
     {
         if (ProssimiNellaStanza() is not { Count: > 0 } prossimi) return;
-        var ids = prossimi.Select(p => p.Id).ToList();
+        var ids = prossimi.Where(p => ComandoIo || (p.AddedBy is not null && p.AddedBy == mioId)).Select(p => p.Id).ToList();
+        if (ids.Count == 0) { Dici("Only the host changes the queue."); return; }
+        CambiaSubito(ultimo!.Queue.Where(q => !ids.Contains(q.Id)).ToList());
         Comando(async j => { foreach (var id in ids) await j.RemoveAsync(id); });
     }
 

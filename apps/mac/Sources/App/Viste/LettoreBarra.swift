@@ -28,6 +28,20 @@ struct LettoreBarra: View {
         .frame(maxWidth: .infinity)
         .background(Tema.fondo)
         .overlay(alignment: .top) { Rectangle().fill(Tema.filo).frame(height: 1) }
+        // in una jam, per qualche secondo, il perché di un comando che la stanza non prende: una pillola sopra la barra,
+        // al centro, leggibile a ogni larghezza (accanto al titolo a 1080 non ci stava) e anche senza un brano
+        .overlay(alignment: .top) {
+            if let rifiuto = app.servizi.jam.rifiuto {
+                Text(rifiuto).carattere(12.5, .semi).foregroundStyle(Tema.inchiostro)
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .background(Tema.fondo, in: .capsule)
+                    .overlay { Capsule().strokeBorder(Tema.filo, lineWidth: 1) }
+                    .offset(y: -42)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+        .animation(Tema.breve, value: app.servizi.jam.rifiuto)
     }
 
     private func brano(_ lettore: Lettore) -> some View {

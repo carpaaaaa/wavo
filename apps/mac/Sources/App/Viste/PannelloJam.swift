@@ -294,6 +294,9 @@ struct PannelloJam: View {
         .padding(.top, decorate ? 6 : 0)
     }
 
+    /// Se posso comandare la musica della stanza: chi ospita sempre, gli altri se chi ospita lo permette.
+    private func comando(_ jam: StatoJam) -> Bool { jam.sonoIlPadrone || jam.ospitiControllano }
+
     /// La coda condivisa: righe semplici, con la foto piccola di chi ha messo il brano.
     private func coda(_ jam: StatoJam) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -329,6 +332,17 @@ struct PannelloJam: View {
                                         .help("Added by \(chi.nome)")
                                         .accessibilityElement(children: .ignore)
                                         .accessibilityLabel("Added by \(chi.nome)")
+                                }
+                            }
+                            .contentShape(.rect)
+                            // un clic fa suonare quel brano per tutti, a chi può comandare; col destro anche togliere
+                            // (non quello che suona già: lo farebbe ripartire da capo per tutti)
+                            .onTapGesture { if comando(jam), voce.brano != jam.corrente { app.lettore.salta(a: voce.brano) } }
+                            .contextMenu {
+                                if comando(jam), voce.brano != jam.corrente { Button("Play now") { app.lettore.salta(a: voce.brano) } }
+                                // le regole della stanza: chi non comanda toglie solo i suoi, e non quello che suona
+                                if comando(jam) || (voce.aggiuntoDa?.amicizia == .io && voce.brano != jam.corrente) {
+                                    Button("Remove from queue") { fai { try await app.servizi.jam.togli(voce: voce.id) } }
                                 }
                             }
                         }

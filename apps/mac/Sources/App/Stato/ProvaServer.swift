@@ -567,11 +567,48 @@ enum ProvaServer {
                 try await ospite.pause()
                 let fermo = await aspetta(6) { !app.lettore.suona }
                 jamFatti["host_pauses_with_room"] = fermo
+                // la coda della stanza si cambia dal pannello della coda: spostare, togliere, scegliere un brano. Prima
+                // cambiava solo la coda del Mac e la stanza la rimetteva com'era al secondo dopo
+                let chiavi = { (await ospite.state)?.queue.map(\.track.key) ?? [] }
+                try await ospite.add(tracks: [brani[3]])
+                _ = await aspetta(6) { app.lettore.prossimi.count == 2 }
+                app.lettore.spostaNeiProssimi(da: 1, a: 0)
+                // subito anche nel lettore, nello stesso giro: il trascinamento rilegge i prossimi appena dopo
+                let subitoQui = app.lettore.prossimi.map(\.key) == [brani[3].key, brani[2].key]
+                let spostato = await aspetta(6) { await chiavi() == [brani[1].key, brani[3].key, brani[2].key] }
+                try? await Task.sleep(for: .seconds(2.5))
+                let restaSpostato = app.lettore.prossimi.map(\.key) == [brani[3].key, brani[2].key]
+                app.lettore.spostaNeiProssimi(da: 0, a: 1)
+                let giu = await aspetta(6) { await chiavi() == [brani[1].key, brani[2].key, brani[3].key] }
+                jamFatti["queue_move_reaches_room"] = subitoQui && spostato && restaSpostato && giu
+                    ? "ok" : "FAILED subito \(subitoQui) su \(spostato) resta \(restaSpostato) giu \(giu)"
+                app.lettore.togliDaiProssimi(0)
+                let tolto = await aspetta(6) { await chiavi() == [brani[1].key, brani[3].key] }
+                jamFatti["queue_remove_reaches_room"] = tolto
+                app.lettore.salta(a: brani[3])
+                let saltato = await aspetta(6) {
+                    let s = await ospite.state
+                    return s?.current.flatMap { c in s?.queue.first { $0.id == c.itemID } }?.track.key == brani[3].key
+                }
+                jamFatti["queue_pick_reaches_room"] = saltato
                 await ospite.leave()
                 await jam.esci()
                 let uscito = app.lettore.stanza == nil && jam.stato == nil
                 jamFatti["left"] = uscito
+                // una jam nuova parte vuota: prima «Start a jam» rientrava nella stanza appena lasciata (vuota, il server la
+                // tiene 5 minuti a nome di chi la ospitava), con la sua coda
+                try await jam.apri()
+                let sola = jam.stato?.codice ?? ""
+                try await jam.aggiungi([brani[4]])
+                _ = await aspetta(6) { jam.stato?.coda.count == 1 }
+                await jam.esci()
+                try await jam.apri()
+                let nuova = jam.stato?.codice ?? ""
+                let pulita = !nuova.isEmpty && nuova != sola && jam.stato?.coda.isEmpty == true
+                jamFatti["new_jam_starts_empty"] = pulita ? "ok" : "FAILED \(nuova) \(jam.stato?.coda.count ?? -1)"
+                await jam.esci()
                 tuttoBene = invitato && codaArrivata && suona && ospiteA30 && hostA90 && fermo && uscito
+                    && subitoQui && spostato && restaSpostato && giu && tolto && saltato && pulita
             } catch {
                 jamFatti["error"] = error.localizedDescription
             }
@@ -657,6 +694,18 @@ enum ProvaServer {
                 app.servizi.jam = jamEntra
                 try await jamEntra.entra(codice: codiceB)
                 controlla("join_their_jam", jamEntra.stato?.codice == codiceB && jamEntra.stato?.sonoIlPadrone == false, jamEntra.stato?.codice ?? "nil")
+                // da ospite che non comanda: un brano toccato non entra in coda (prima ci finiva in silenzio) e la barra
+                // dice perché; «Add to queue» lo mette
+                let chiaviB = { (await stanzaB.state)?.queue.map(\.track.key) ?? [] }
+                // la stanza di B può essere quella rimasta dal passo della jam, dove gli ospiti comandavano: qui non devono
+                try await stanzaB.settings(guestsCanAdd: true, guestsCanControl: false)
+                _ = await aspetta(4) { jamEntra.stato?.ospitiControllano == false && jamEntra.stato?.ospitiAggiungono == true }
+                app.lettore.suona(brani[5])
+                try? await Task.sleep(for: .seconds(1.5))
+                controlla("guest_tap_does_not_add", await !chiaviB().contains(brani[5].key) && jamEntra.rifiuto != nil, jamEntra.rifiuto ?? "nil")
+                app.lettore.accoda(brani[5])
+                let accodato = await aspetta(6) { await chiaviB().contains(brani[5].key) }
+                controlla("guest_add_to_queue_adds", accodato)
                 // «Invite to jam» da ospite di una stanza non sua: l'invito è per quella stanza, e la musica non cambia
                 let codaPrima = jamEntra.stato?.coda.count ?? -1
                 try await jamEntra.invitaInJam(Converti.persona(CompactUser(id: idB, handle: handleB, displayName: "Ben"), .amico, server.client))
