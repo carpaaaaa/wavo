@@ -18,12 +18,21 @@ public struct PreviewSource: PlaybackSource {
     }
 
     public func resolve(_ track: Track) async throws -> Playable? {
-        if let url = track.preview, !Self.isExpired(url, at: now()) { return playable(url) }
+        // il brano può arrivare da un amico o dal server: un'anteprima che non è https (un file del disco, per esempio)
+        // non si apre. La stessa regola su Windows è `RemoteAddress`.
+        if let url = track.preview, usable(url) { return playable(url) }
         guard let catalog else { return nil }
-        if let fresh = try? await catalog.refresh(track), let url = fresh.preview, !Self.isExpired(url, at: now()) { return playable(url) }
-        let hits = try await catalog.searchTracks(SourceMatch.query(for: track), limit: 8).filter { $0.preview != nil }
+        if let fresh = try? await catalog.refresh(track), let url = fresh.preview, usable(url) { return playable(url) }
+        let hits = try await catalog.searchTracks(SourceMatch.query(for: track), limit: 8).filter { $0.preview.map(Self.isRemote) ?? false }
         guard let match = SourceMatch.pick(for: track, among: hits, as: { TrackMatcher.Candidate($0) }), let url = match.preview else { return nil }
         return playable(url)
+    }
+
+    private func usable(_ url: URL) -> Bool { Self.isRemote(url) && !Self.isExpired(url, at: now()) }
+
+    /// Vero per un indirizzo https con un nome di macchina.
+    static func isRemote(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && !(url.host ?? "").isEmpty
     }
 
     private func playable(_ url: URL) -> Playable {

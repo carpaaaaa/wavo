@@ -51,6 +51,14 @@ private struct PreviewCatalog: CatalogProvider {
         #expect(try await source.search("luce", limit: 5).isEmpty)
     }
 
+    /// Un brano arrivato da un amico o dal server con un'anteprima che non è https: non si suona.
+    @Test func aPreviewThatIsNotHttpsIsNotPlayed() async throws {
+        let source = PreviewSource(now: { now })
+        for indirizzo in ["file:///dev/zero", "file:///Users/someone/Music/a.m4a", "http://audio.example.org/a.m4a", "https:///a.m4a"] {
+            #expect(try await source.resolve(Invented.track(preview: URL(string: indirizzo)!)) == nil, "\(indirizzo)")
+        }
+    }
+
     @Test func expiryIsReadFromTheAddress() {
         #expect(PreviewSource.isExpired(expiring(-10), at: now))
         // scade fra mezzo minuto: troppo poco per cominciare a suonarla

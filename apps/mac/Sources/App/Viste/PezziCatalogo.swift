@@ -72,6 +72,7 @@ private struct ImmagineLetta: View {
     }
 
     private nonisolated static func leggi(_ url: URL) async -> Data? {
+        guard Indirizzi.siApre(url) else { return nil }
         if url.isFileURL { return try? Data(contentsOf: url) }
         return try? await URLSession.shared.data(from: url).0
     }

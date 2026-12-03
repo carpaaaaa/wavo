@@ -249,6 +249,7 @@ final class Lettore {
         if let stanza { stanza.suonaSubito(brano); return }
         corrente = brano
         coda = nuova.isEmpty ? [brano] : nuova
+        posto = nil
         ordineOriginale = nil
         accodati = []
         // una coda nuova: quelli in arrivo per la vecchia non servono più
@@ -310,7 +311,7 @@ final class Lettore {
 
     func avanti() {
         if let stanza { stanza.avanti(); return }
-        guard let prossimo = successivo(daSolo: false) else {
+        guard let prossimo = vaiAlSuccessivo(daSolo: false) else {
             // in fondo alla coda con la riproduzione automatica: non si ricomincia da capo, se ne cercano di nuovi
             if riproduzioneAutomatica { aspettaAltri = true; rifornisciSubito() }
             return
@@ -325,10 +326,12 @@ final class Lettore {
             return
         }
         if posizioneOra() > 3 { cerca(a: 0); return }
-        guard let corrente, let qui = coda.firstIndex(of: corrente), !coda.isEmpty else { return }
+        guard let corrente, let qui = posizione(di: corrente), !coda.isEmpty else { return }
         // al primo brano con la riproduzione automatica non si salta in fondo: si ricomincia questo
         if qui == 0, riproduzioneAutomatica { cerca(a: 0); return }
-        let prima = coda[(qui - 1 + coda.count) % coda.count]
+        let dove = (qui - 1 + coda.count) % coda.count
+        posto = dove
+        let prima = coda[dove]
         self.corrente = prima
         avvia(prima)
     }
@@ -378,6 +381,7 @@ final class Lettore {
     /// `automatici`: i brani della coda messi dalla riproduzione automatica della stanza (il pannello li titola a parte).
     func allinea(brano: Track?, coda nuova: [Track], automatici nuoviAutomatici: Set<String> = [], posizione attesa: Double, suona deve: Bool) {
         coda = nuova
+        posto = nil
         if automatici != nuoviAutomatici { automatici = nuoviAutomatici }
         guard let brano else {
             if suona { alternaQui() }
@@ -408,16 +412,25 @@ final class Lettore {
 
     // MARK: Coda
 
+    /// Dove sta nella coda il brano in corso. La stessa canzone può esserci due volte (capita nelle playlist importate):
+    /// cercandola, si trovava sempre la prima, e arrivati alla seconda il lettore ripeteva il pezzo di mezzo all'infinito.
+    @ObservationIgnored private var posto: Int?
+
+    private func posizione(di brano: Track) -> Int? {
+        if let posto, coda.indices.contains(posto), coda[posto] == brano { return posto }
+        return coda.firstIndex(of: brano)
+    }
+
     /// I brani che vengono dopo quello in corso.
     var prossimi: [Track] {
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return coda }
+        guard let corrente, let qui = posizione(di: corrente) else { return coda }
         return Array(coda.dropFirst(qui + 1))
     }
 
     /// Mette un brano subito dopo quello in corso.
     func riproduciDopo(_ brano: Track) {
         if let stanza { stanza.aggiungi(brano, subito: true); return }
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { suona(brano); return }
+        guard let corrente, let qui = posizione(di: corrente) else { suona(brano); return }
         coda.insert(brano, at: qui + 1)
         preparaSuccessivo()
     }
@@ -427,7 +440,7 @@ final class Lettore {
     func accoda(_ brano: Track) {
         if let stanza { stanza.aggiungi(brano, subito: false); return }
         guard let corrente else { suona(brano); return }
-        guard let qui = coda.firstIndex(of: corrente) else { coda.append(brano); return }
+        guard let qui = posizione(di: corrente) else { coda.append(brano); return }
         var posto = qui + 1
         while posto < coda.count, accodati.contains(coda[posto].key) { posto += 1 }
         coda.insert(brano, at: posto)
@@ -438,7 +451,7 @@ final class Lettore {
 
     /// Toglie dalla coda un brano che deve ancora suonare (`posto` conta dai prossimi).
     func togliDaiProssimi(_ posto: Int) {
-        guard let corrente, let qui = coda.firstIndex(of: corrente), coda.indices.contains(qui + 1 + posto) else { return }
+        guard let corrente, let qui = posizione(di: corrente), coda.indices.contains(qui + 1 + posto) else { return }
         let tolto = coda.remove(at: qui + 1 + posto)
         scartati.insert(SongIdentity.key(tolto))
         if posto == 0 {
@@ -451,7 +464,7 @@ final class Lettore {
 
     /// Sposta un brano fra i prossimi.
     func spostaNeiProssimi(da: Int, a: Int) {
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return }
+        guard let corrente, let qui = posizione(di: corrente) else { return }
         let inizio = qui + 1
         guard coda.indices.contains(inizio + da), inizio + a <= coda.count else { return }
         let brano = coda.remove(at: inizio + da)
@@ -461,7 +474,7 @@ final class Lettore {
 
     /// Toglie tutto quello che deve ancora suonare.
     func svuotaProssimi() {
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return }
+        guard let corrente, let qui = posizione(di: corrente) else { return }
         scartati.formUnion(coda.dropFirst(qui + 1).map(SongIdentity.key))
         coda = Array(coda.prefix(qui + 1))
         motore?.prepareNext(nil)
@@ -470,7 +483,10 @@ final class Lettore {
 
     /// Salta a un brano che è già in coda.
     func salta(a brano: Track) {
-        guard coda.contains(brano) else { return }
+        // con la stessa canzone due volte, quella scelta fra i prossimi è la copia dopo il brano in corso
+        let qui = corrente.flatMap { posizione(di: $0) }
+        guard let dove = qui.flatMap({ q in coda.indices.dropFirst(q + 1).first { coda[$0] == brano } }) ?? coda.firstIndex(of: brano) else { return }
+        posto = dove
         corrente = brano
         avvia(brano)
     }
@@ -479,14 +495,26 @@ final class Lettore {
 
     /// Il brano che viene dopo, secondo ripetizione e coda. `daSolo` è vero quando il brano è finito per conto suo.
     private func successivo(daSolo: Bool) -> Track? {
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return nil }
-        if daSolo, ripeti == .uno { return corrente }
-        if qui + 1 < coda.count { return coda[qui + 1] }
-        if ripeti == .tutto { return coda.first }
+        postoSuccessivo(daSolo: daSolo).map { coda[$0] }
+    }
+
+    /// Dove sta nella coda il brano che viene dopo (vedi `successivo`).
+    private func postoSuccessivo(daSolo: Bool) -> Int? {
+        guard let corrente, let qui = posizione(di: corrente) else { return nil }
+        if daSolo, ripeti == .uno { return qui }
+        if qui + 1 < coda.count { return qui + 1 }
+        if ripeti == .tutto { return coda.isEmpty ? nil : 0 }
         // in fondo con la riproduzione automatica non si ricomincia mai: si cercano brani nuovi (`rifornisciSeServe`)
         if riproduzioneAutomatica { return nil }
         // senza: da capo solo se l'ha chiesto la persona premendo avanti
-        return !daSolo ? coda.first : nil
+        return !daSolo && !coda.isEmpty ? 0 : nil
+    }
+
+    /// Passa al brano dopo nella coda, segnando dove sta: torna il brano, o nil se non ce n'è.
+    private func vaiAlSuccessivo(daSolo: Bool) -> Track? {
+        guard let dopo = postoSuccessivo(daSolo: daSolo) else { return nil }
+        posto = dopo
+        return coda[dopo]
     }
 
     /// Vero se in fondo alla coda si va avanti con brani nuovi: acceso, non in una jam (la stanza decide), senza
@@ -517,7 +545,7 @@ final class Lettore {
 
     /// Quanti brani restano dopo quello in corso.
     private var restanti: Int {
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return 0 }
+        guard let corrente, let qui = posizione(di: corrente) else { return 0 }
         return coda.count - qui - 1
     }
 
@@ -579,7 +607,7 @@ final class Lettore {
         ordineOriginale?.append(contentsOf: veri)
         automatici.formUnion(veri.map(\.key))
         preparaSuccessivo()
-        if aspettava, let prossimo = successivo(daSolo: true) {
+        if aspettava, let prossimo = vaiAlSuccessivo(daSolo: true) {
             corrente = prossimo
             avvia(prossimo)
         }
@@ -604,7 +632,7 @@ final class Lettore {
 
     /// Mescola quello che deve ancora suonare; tornando indietro rimette l'ordine di prima.
     private func mescola(_ acceso: Bool) {
-        guard let corrente, let qui = coda.firstIndex(of: corrente) else { return }
+        guard let corrente, let qui = posizione(di: corrente) else { return }
         if acceso {
             ordineOriginale = coda
             coda = Array(coda.prefix(qui + 1)) + coda.dropFirst(qui + 1).shuffled()
@@ -732,6 +760,7 @@ final class Lettore {
         nuovo.onRemoteCommand = { [weak self] comando in self?.comandoDiSistema(comando, dallaPagina: true) }
         nuovo.onTransition = { [weak self] _, nuova in self?.segui(nuova.id) }
         nuovo.onItemEnded = { [weak self] finito in self?.finito(finito.id) }
+        nuovo.onStateChange = { [weak self] stato in self?.statoWebCambiato(stato) }
         nuovo.onPrepareFailed = { [weak self] rifiutato, _ in
             // il brano dopo non si può suonare: lo si toglie e si prepara quello dopo ancora
             guard let self else { return }
@@ -911,6 +940,7 @@ final class Lettore {
         nuovo.onNeedsNext = { [weak self] _ in self?.preparaSuccessivo() }
         nuovo.onTransition = { [weak self] _, nuova in self?.segui(nuova.id) }
         nuovo.onItemEnded = { [weak self] finito in self?.finito(finito.id) }
+        nuovo.onStateChange = { [weak self] _ in self?.motoreCambiato(.file) }
         // un brano che non parte o si rompe a metà: si dice perché, la sorgente lo riprova la prossima volta, e la
         // musica va avanti col brano dopo
         nuovo.onFailed = { [weak self] voce, _ in
@@ -929,7 +959,13 @@ final class Lettore {
 
     /// Un motore è passato da solo al brano preparato: l'interfaccia lo segue.
     private func segui(_ chiave: String) {
-        guard let brano = coda.first(where: { $0.key == chiave }), brano != corrente else { return }
+        // il motore è passato al brano preparato, cioè a quello dopo: con la stessa canzone due volte in coda è quella
+        // giusta, non la prima che si trova
+        let dopo = postoSuccessivo(daSolo: true).flatMap { coda[$0].key == chiave ? $0 : nil }
+            ?? coda.firstIndex(where: { $0.key == chiave })
+        guard let dopo, coda[dopo] != corrente else { return }
+        let brano = coda[dopo]
+        posto = dopo
         corrente = brano
         avviso = nil
         aspettaAltri = false
@@ -947,7 +983,7 @@ final class Lettore {
     private func finito(_ chiave: String) {
         // in una jam il brano dopo lo decide la stanza: arriva con `allinea`
         guard corrente?.key == chiave, stanza == nil else { return }
-        if let prossimo = successivo(daSolo: true) {
+        if let prossimo = vaiAlSuccessivo(daSolo: true) {
             corrente = prossimo
             avvia(prossimo)
         } else if riproduzioneAutomatica {
@@ -986,7 +1022,43 @@ final class Lettore {
     }
 
     private func raccontaOra() {
-        racconta?(corrente, posizioneOra(), durata, suona && !inCaricamento)
+        let ora = suona && !inCaricamento
+        ultimoRaccontato = ora
+        racconta?(corrente, posizioneOra(), durata, ora)
+    }
+
+    /// L'ultimo «suona» detto a chi ascolta (sistema, Charland, Discord, amici, equalizzatore del lettore web).
+    @ObservationIgnored private var ultimoRaccontato = false
+
+    /// Un motore che parte, si ferma o finisce da solo: lo sa anche il sistema, ma solo se è cambiato davvero (come
+    /// `MotoreCambiato` su Windows). Prima, dopo «riprendi» col lettore web, il Mac e Charland restavano a «in pausa»,
+    /// Discord e gli amici pure, e l'equalizzatore del lettore web dopo una pausa lunga non si riaccendeva.
+    private func motoreCambiato(_ quale: Quale) {
+        guard !perFinta, attivo == quale, !inCaricamento else { return }
+        if (suona && !inCaricamento) != ultimoRaccontato { raccontaOra() }
+    }
+
+    private func statoWebCambiato(_ stato: WebDeckState) {
+        motoreCambiato(.web)
+        // il lettore web che si rompe a metà brano (la pagina va in errore, chiede l'accesso o il controllo anti-robot):
+        // prima la musica si fermava senza un avviso e senza andare avanti. Il caricamento lo controlla `avvia` da sé
+        guard !perFinta, attivo == .web, !inCaricamento, stanza == nil, let brano = corrente else { return }
+        switch stato {
+        case .failed:
+            // come il motore dei file: si dice perché, la sorgente lo riprova la prossima volta, e si va avanti
+            avviso = "Can't play this song"
+            if let risolutore { Task { await risolutore.forget(brano) } }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self, self.corrente?.key == brano.key, self.stanza == nil, case .failed = self.motore?.state else { return }
+                self.finito(brano.key)
+            }
+        case .blocked(let motivo) where motivo.kind != .idleCheck:
+            // un muro che vale per tutti i brani (accesso, anti-robot): andare avanti li salterebbe tutti
+            avviso = motivo.needsSignIn ? "This song needs a YouTube sign-in" : "This song can't be played here"
+        default:
+            break
+        }
     }
 
     /// Il testo arriva dopo: intanto la vista è vuota, e se nel frattempo il brano è cambiato la risposta si butta.

@@ -86,7 +86,7 @@ final class RiproduzioneDiSistema {
     /// La copertina arriva dopo: la prima volta il sistema mostra il brano senza, poi con.
     private func scaricaCopertina(_ brano: Track) {
         scarico?.cancel()
-        guard let indirizzo = brano.artwork else { return }
+        guard let indirizzo = Indirizzi.permesso(brano.artwork) else { return }
         scarico = Task { [weak self] in
             guard let (grande, _) = try? await URLSession.shared.data(from: indirizzo), !Task.isCancelled else { return }
             // il sistema la passa intera a chi legge cosa suona (il notch di Charland) a ogni pausa e ripartenza: a piena

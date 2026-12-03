@@ -103,6 +103,25 @@ final class ProvaRete: ServizioRete {
         if let reazione { date[amico.id] = (brano.key, reazione) } else { date[amico.id] = nil }
     }
 
+    // MARK: Ascoltare insieme
+
+    /// Gli amici che suonano (i primi quattro del mondo di prova) si possono seguire; gli altri no, come un 404.
+    func sessione(di persona: Persona) async throws -> SessioneInsieme? {
+        let brani = await mondo.materiale().brani
+        guard let ascolto = mondo.ascoltoDi(persona.handle, brani: brani), ascolto.suona else { return nil }
+        return SessioneInsieme(persona: persona, brano: ascolto.brano, suona: true, posizione: ascolto.posizioneOra(),
+                               letta: Date(), ascoltatori: 2)
+    }
+
+    func lasciaSessione(di persona: Persona) async {}
+
+    /// `PROVA_ASCOLTATORI=<n>`: n persone stanno ascoltando me (di serie nessuna).
+    var ascoltatori: Ascoltatori {
+        guard let quanti = Int(Prova.valore("PROVA_ASCOLTATORI") ?? ""), quanti > 0 else { return .nessuno }
+        let persone = mondo.persone.prefix(min(quanti, 12)).map { $0 }
+        return Ascoltatori(quanti: quanti, persone: Array(persone))
+    }
+
     // MARK: Novità
 
     func segnaLette() async {

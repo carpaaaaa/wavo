@@ -85,6 +85,19 @@ final class GustiCondivisi {
         }
     }
 
+    /// All'uscita dall'account: niente di quello che si sapeva resta per chi entra dopo.
+    func dimentica() {
+        mio = nil
+        amici = [:]
+        conosciute = []
+        acceso = false
+        chi = nil
+        mioIl = nil
+        mioVersione = -1
+        amiciIl = nil
+        ultimoInvio = nil
+    }
+
     // MARK: Pubblicare (solo se acceso)
 
     /// All'accesso: la condivisione com'è sul server, e quando è stata pubblicata l'ultima volta (dal server stesso,

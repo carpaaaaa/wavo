@@ -30,6 +30,9 @@ struct FoglioPlaylist: View {
     @State private var sopraFigura = false
     @State private var fileSopra = false
     @State private var salvando = false
+    /// La playlist nuova già creata da un Save andato male a metà: riprovando si usa questa, non se ne fa un'altra.
+    @State private var creata: Raccolta?
+    @State private var braniMessi = false
     @State private var errore: String?
     @FocusState private var scrivo: Bool
 
@@ -269,6 +272,7 @@ struct FoglioPlaylist: View {
     }
 
     private func metti(_ file: URL) {
+        Indirizzi.scelto(file)
         withAnimation(Tema.breve) {
             figura = file
             nuovoFile = file
@@ -292,8 +296,14 @@ struct FoglioPlaylist: View {
         let libreria = app.servizi.libreria
         do {
             var raccolta: Raccolta
-            if let originale { raccolta = originale } else { raccolta = try await libreria.crea(nome: nomePulito) }
-            if originale == nil, !brani.isEmpty { try await libreria.aggiungi(brani, a: raccolta.id) }
+            if let originale { raccolta = originale } else if let creata { raccolta = creata } else {
+                raccolta = try await libreria.crea(nome: nomePulito)
+                creata = raccolta
+            }
+            if originale == nil, !brani.isEmpty, !braniMessi {
+                try await libreria.aggiungi(brani, a: raccolta.id)
+                braniMessi = true
+            }
             raccolta.titolo = nomePulito
             raccolta.descrizione = descrizione.trimmingCharacters(in: .whitespacesAndNewlines)
             raccolta.visibilita = visibilita

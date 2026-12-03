@@ -475,6 +475,8 @@ final class MondoProva {
             }
             profilo.vivo = vivoDi(handle)
             profilo.vivo.ascolto = ascoltoDi(handle, brani: brani)
+            // come il server: un amico che sta suonando si può seguire (la sessione finta la dà ProvaRete)
+            profilo.vivo.puoiAscoltare = profilo.suona && profilo.vivo.ascolto != nil
         }
         // il resto di chi si è sbizzarrito: l'immagine dietro la scheda, le canzoni, le visite, i link
         switch posto {
@@ -800,12 +802,11 @@ final class MondoProva {
         if let modo = Prova.valore("PROVA_JAM") {
             Task { await self.riempi(mia: modo != "ospite") }
         }
-        // `PROVA_ASCOLTA_CON=giuli`: come se si fosse appena premuto «Listen with me» sul profilo di quell'amico
-        if let handle = Prova.valore("PROVA_ASCOLTA_CON") {
+        // `PROVA_INVITA_IN_JAM=giuli`: come se si fosse appena premuto «Invite to jam» sul profilo di quell'amico
+        if let handle = Prova.valore("PROVA_INVITA_IN_JAM") {
             Task {
-                let brani = await MondoProva.comune.materiale().brani
-                guard let persona = MondoProva.comune.persona(handle), let ascolto = MondoProva.comune.ascoltoDi(handle, brani: brani) else { return }
-                try? await self.ascolta(con: persona, brano: ascolto.brano, posizione: ascolto.posizioneOra())
+                guard let persona = MondoProva.comune.persona(handle) else { return }
+                try? await self.invitaInJam(persona)
             }
         }
     }
@@ -904,7 +905,9 @@ final class MondoProva {
 
     func aggiungi(_ brani: [Track]) async throws {
         guard var jam = stato else { return }
-        guard jam.sonoIlPadrone || jam.ospitiAggiungono else { throw Avviso("In this jam, only the host picks the songs.") }
+        guard jam.possoAggiungere else {
+            throw Avviso(jam.ospitiAggiungono ? "In this jam, only the host's friends add songs." : "In this jam, only the host picks the songs.")
+        }
         jam.coda += brani.map { VoceRaccolta(id: UUID().uuidString, brano: $0, aggiuntoDa: mondo.io, aggiuntoIl: Date()) }
         if jam.corrente == nil { jam.corrente = jam.coda.first?.brano }
         stato = jam
@@ -916,6 +919,11 @@ final class MondoProva {
         guard stato?.sonoIlPadrone == true else { return }
         stato?.ospitiAggiungono = ospitiAggiungono
         stato?.ospitiControllano = ospitiControllano
+    }
+
+    func imposta(soloAmiciAggiungono: Bool) async throws {
+        guard stato?.sonoIlPadrone == true else { return }
+        stato?.soloAmiciAggiungono = soloAmiciAggiungono
     }
 
     func invita(_ persone: [String]) async throws {
@@ -931,16 +939,8 @@ final class MondoProva {
         }
     }
 
-    func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws {
-        if let attuale = stato, !attuale.sonoIlPadrone, !attuale.ospitiControllano {
-            throw Avviso("You're in someone else's jam. Leave it first to listen with \(persona.nome).")
-        }
+    func invitaInJam(_ persona: Persona) async throws {
         if stato == nil { try await apri() }
-        guard var jam = stato else { return }
-        // il brano passa in testa alla coda e parte; lei è solo invitata, e arriva dopo un attimo
-        jam.coda.insert(VoceRaccolta(id: UUID().uuidString, brano: brano, aggiuntoDa: mondo.io, aggiuntoIl: Date()), at: 0)
-        jam.corrente = brano
-        stato = jam
         try await invita([persona.id])
     }
 

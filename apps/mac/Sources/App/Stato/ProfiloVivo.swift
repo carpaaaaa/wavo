@@ -78,6 +78,8 @@ struct Vivo: Hashable {
     /// Solo sul mio profilo: vero se condivido quello che ascolto (condivisione accesa e niente sessione privata).
     /// Se no la scheda dell'ascolto non compare nemmeno per me: quello che non vedono gli altri non lo mostro come «live».
     var condivide = true
+    /// Vero se adesso posso seguire la sua sessione («Listen along»): lo dice il server, secondo le sue scelte.
+    var puoiAscoltare = false
 
     /// Lo stato di adesso: nullo se non c'è o è scaduto.
     func statoAttivo(_ ora: Date = Date()) -> StatoScritto? { stato.flatMap { $0.attivo(ora) ? $0 : nil } }

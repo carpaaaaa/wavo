@@ -319,14 +319,20 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
     public var showFollowCounts: Bool
     /// Chi può reagire a quello che ascolto: amici, anche chi mi segue, o nessuno.
     public var songReactions: ReactionPolicy
+    /// Chi può seguire la mia sessione (manca da un server di prima: solo amici).
+    public var listenAlong: ListenAlongPolicy
+    /// A chi si mostrano i gusti, se li condivido (manca da un server di prima: agli amici).
+    public var tasteAudience: TasteAudience
 
     public init(shareListening: ShareListening = .friends, privateUntil: ServerTime? = nil, friendRequests: FriendRequestPolicy = .everyone,
                 discoverable: Bool = true, showPlaylists: Bool = true, leaderboard: Bool = true, showViews: Bool = true, showDiscord: Bool = false,
-                shareTaste: Bool = false, followPolicy: FollowPolicy = .everyone, showFollowCounts: Bool = true, songReactions: ReactionPolicy = .friends) {
+                shareTaste: Bool = false, followPolicy: FollowPolicy = .everyone, showFollowCounts: Bool = true, songReactions: ReactionPolicy = .friends,
+                listenAlong: ListenAlongPolicy = .friends, tasteAudience: TasteAudience = .friends) {
         self.shareListening = shareListening; self.privateUntil = privateUntil; self.friendRequests = friendRequests
         self.discoverable = discoverable; self.showPlaylists = showPlaylists; self.leaderboard = leaderboard
         self.showViews = showViews; self.showDiscord = showDiscord; self.shareTaste = shareTaste
         self.followPolicy = followPolicy; self.showFollowCounts = showFollowCounts; self.songReactions = songReactions
+        self.listenAlong = listenAlong; self.tasteAudience = tasteAudience
     }
 
     enum CodingKeys: String, CodingKey {
@@ -341,6 +347,8 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
         case followPolicy = "follow_policy"
         case showFollowCounts = "show_follow_counts"
         case songReactions = "song_reactions"
+        case listenAlong = "listen_along"
+        case tasteAudience = "taste_audience"
     }
 
     public init(from decoder: Decoder) throws {
@@ -358,6 +366,8 @@ public struct PrivacySettings: Codable, Hashable, Sendable {
         followPolicy = try c.decodeIfPresent(FollowPolicy.self, forKey: .followPolicy) ?? .everyone
         showFollowCounts = try c.decodeIfPresent(Bool.self, forKey: .showFollowCounts) ?? true
         songReactions = try c.decodeIfPresent(ReactionPolicy.self, forKey: .songReactions) ?? .friends
+        listenAlong = try c.decodeIfPresent(ListenAlongPolicy.self, forKey: .listenAlong) ?? .friends
+        tasteAudience = try c.decodeIfPresent(TasteAudience.self, forKey: .tasteAudience) ?? .friends
     }
 }
 
@@ -531,6 +541,8 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
     public var following: Int?
     /// Cosa siamo l'uno per l'altro nel seguire; nullo per i server di prima, che non sanno cosa sia seguire.
     public var follow: FollowState?
+    /// Vero se adesso posso seguire la sua sessione («Listen along»); falso anche per i server di prima.
+    public var canListenAlong: Bool
 
     public var id: String { profile.id }
 
@@ -540,6 +552,7 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         case views, discord, relation, jam, followers, following, follow
         case requestID = "request_id"
         case nowPlaying = "now_playing"
+        case canListenAlong = "can_listen_along"
     }
 
     public init(from decoder: Decoder) throws {
@@ -554,6 +567,7 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         followers = try c.decodeIfPresent(Int.self, forKey: .followers)
         following = try c.decodeIfPresent(Int.self, forKey: .following)
         follow = try c.decodeIfPresent(FollowState.self, forKey: .follow)
+        canListenAlong = try c.decodeIfPresent(Bool.self, forKey: .canListenAlong) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -568,6 +582,7 @@ public struct PublicUser: Codable, Hashable, Sendable, Identifiable {
         try c.encode(followers, forKey: .followers)
         try c.encode(following, forKey: .following)
         try c.encodeIfPresent(follow, forKey: .follow)
+        try c.encode(canListenAlong, forKey: .canListenAlong)
     }
 }
 

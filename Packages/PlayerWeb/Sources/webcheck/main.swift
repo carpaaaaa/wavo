@@ -14,6 +14,8 @@
 //     --then <id>                 poi un secondo brano dentro la pagina, pausa, salto e fine del brano
 //     --block-ads                 con gli script della pubblicità
 //   webcheck --deck               una piastra della libreria: carica, pausa, salto, prepara, fine, fermo
+//   webcheck --engine             il motore intero: i comandi delle pagine attorno ai passaggi (EngineCheck.swift)
+//   webcheck --engine-fail        il motore intero: un brano preparato che si rompe dopo la fine di quello prima
 //     --cold                      solo il tempo di un caricamento a freddo
 //     --ads                       senza trattamento della pubblicità, qualche brano di fila
 
@@ -643,7 +645,7 @@ let started = Date()
 }
 
 // il tempo massimo: qualunque cosa succeda il processo esce
-DispatchQueue.main.asyncAfter(deadline: .now() + 150) {
+DispatchQueue.main.asyncAfter(deadline: .now() + (arguments.contains("--engine") || arguments.contains("--engine-fail") ? 240 : 150)) {
     MainActor.assumeIsolated {
         probe.facts["timedOut"] = true
         finish(2)
@@ -651,6 +653,15 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 150) {
 }
 
 Task { @MainActor in
+    if arguments.contains("--engine-fail") {
+        probe.facts = await EngineCheck.runFailure(videos: [option("--video") ?? "BSTsnWoslP4", "xQQxllqJXLc"])
+        finish(0)
+    }
+    if arguments.contains("--engine") {
+        // il motore intero: i comandi che le pagine girano all'app attorno ai passaggi da un brano all'altro
+        probe.facts = await EngineCheck.run(videos: [option("--video") ?? "BSTsnWoslP4", "xQQxllqJXLc", "BaxnrepwXck", "Kr4EQDVETuA", "fJ9rUzIMcZQ"])
+        finish(0)
+    }
     if arguments.contains("--deck") {
         // la piastra della libreria al posto della pagina nuda
         probe.facts = await DeckCheck.run(first: option("--video") ?? "BSTsnWoslP4", second: option("--then") ?? "xQQxllqJXLc",

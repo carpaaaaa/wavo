@@ -615,6 +615,7 @@ public final class WebDeck: NSObject {
     /// riproduzione» in pausa a 0:00, e il sistema (Centro di Controllo, Charland) segue quella invece di quella che
     /// suona. Sospesa non conta più. Si riprende da sola al prossimo caricamento (`load`).
     func suspendMedia() {
+        Self.registro.notice("piastra \(self.name, privacy: .public) spenta e sospesa")
         stop()
         mediaSuspended = true
         Task { await webView.setAllMediaPlaybackSuspended(true) }
@@ -754,7 +755,10 @@ public final class WebDeck: NSObject {
             if state == .loading, !w.playing { return }
             state = .paused
             // il sito ha fermato da sé: forse sta chiedendo se c'è ancora qualcuno
-            if w.playing { Task { await self.checkIdlePrompt() } }
+            if w.playing {
+                Self.registro.notice("la pagina della piastra \(self.name, privacy: .public) si è fermata da sola mentre doveva suonare")
+                Task { await self.checkIdlePrompt() }
+            }
         case "buffering":
             if w.playing, state != .adPlaying { state = .buffering }
         case "ended":

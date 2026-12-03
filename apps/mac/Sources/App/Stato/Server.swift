@@ -254,7 +254,13 @@ final class Server {
         giroRitorno = nil
         fineAttesaMembro()
         if let _reporter { Task { await _reporter.reset() } }
+        // l'invito, la jam e i gusti erano dell'account di prima: restavano lì per chi entrava dopo
+        invitoJam = nil
         if let app {
+            if app.servizi.jam.stato != nil { Task { await app.servizi.jam.esci() } }
+            // e la sessione che stavo seguendo: si smette, la musica resta
+            app.insieme.smetti()
+            app.gusti.dimentica()
             app.profilo = nil
             app.amici = []
             app.playlist = []
@@ -268,6 +274,13 @@ final class Server {
     func esci() async {
         // prima si ferma l'orologio dell'ascolto e si toglie il brano agli amici, poi si chiude la sessione
         if let _reporter { await _reporter.clear() }
+        // dalla jam si esce finché la sessione vale ancora, così la stanza lo sa
+        if let app, app.servizi.jam.stato != nil { await app.servizi.jam.esci() }
+        // anche dalla sessione che seguo, così chi ascoltavo non mi vede più fra i suoi
+        if let app, let persona = app.insieme.con {
+            await rete.lasciaSessione(di: persona)
+            app.insieme.smetti()
+        }
         await client.logout()
         staccato(scaduta: false)
     }

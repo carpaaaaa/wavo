@@ -46,7 +46,9 @@ public final class WebEngine {
 
     // MARK: Stato che l'interfaccia guarda
 
-    public private(set) var state: WebDeckState = .idle
+    public private(set) var state: WebDeckState = .idle {
+        didSet { if state != oldValue { onStateChange?(state) } }
+    }
     public private(set) var current: WebItem?
     public private(set) var prepared: WebItem?
     public private(set) var duration: TimeInterval = 0
@@ -86,6 +88,9 @@ public final class WebEngine {
 
     /// Un brano è finito (da solo, o sfumato dentro al successivo).
     @ObservationIgnored public var onItemEnded: ((WebItem) -> Void)?
+    /// Lo stato è cambiato (parte, si ferma, si blocca): chi racconta cosa suona lo ridice. Senza, dopo «riprendi» il
+    /// sistema restava a «in pausa», perché `play()` chiede alla pagina e lo stato cambia solo quando lei risponde.
+    @ObservationIgnored public var onStateChange: ((WebDeckState) -> Void)?
     /// Il brano che si sente è cambiato: da quale a quale.
     @ObservationIgnored public var onTransition: ((WebItem?, WebItem) -> Void)?
     /// Il motore non ha un brano pronto per dopo: è il momento di chiamare `prepareNext`.
@@ -291,8 +296,13 @@ public final class WebEngine {
     // MARK: Eventi delle piastre
 
     private func handle(_ event: WebDeckEvent, from deck: WebDeck) {
-        // da qualunque piastra, anche quella ferma o che sta sfumando: il sistema parla con la pagina che vede
+        // da qualunque piastra, anche quella ferma o che sta sfumando: il sistema parla con la pagina che vede. Tranne
+        // «suona» e «pausa» da una piastra che abbiamo appena spento noi (vedi `acceptsRemote`)
         if case .remote(let command) = event {
+            guard Self.acceptsRemote(command, isActive: deck === active, state: deck.state) else {
+                WebDeck.registro.notice("comando \(String(describing: command), privacy: .public) scartato: la piastra \(deck.name, privacy: .public) non ha un brano che suona (\(String(describing: deck.state), privacy: .public))")
+                return
+            }
             onRemoteCommand?(command)
             return
         }
@@ -320,6 +330,26 @@ public final class WebEngine {
             }
         } else if case .state(let s) = event {
             standbyChanged(s)
+        }
+    }
+
+    /// Se un comando arrivato a una pagina va all'app. Quando si spegne la piastra del brano di prima (fine della
+    /// dissolvenza, salto, brano finito) WebKit ferma e sospende il suo media, e la pagina riceve un «pausa» che nessuno
+    /// ha premuto: preso per buono, la musica si fermava da sola a ogni cambio brano (provato con `webcheck --engine`).
+    /// Lo stesso fa `stop()` di tutto il motore, e una piastra che riprende il media per caricare manda un «suona».
+    /// Quindi «suona» e «pausa» valgono solo da una pagina che ha davvero un brano dentro (che suona, sfuma, è pronta
+    /// in pausa); da una piastra spenta mai, da una che carica solo la pausa sulla piastra che suona, da una finita solo
+    /// se è quella che suona. Avanti, indietro e i salti valgono da qualunque piastra.
+    nonisolated static func acceptsRemote(_ command: WebRemoteCommand, isActive: Bool, state: WebDeckState) -> Bool {
+        switch command {
+        case .play, .pause: break
+        case .next, .previous, .seek, .skip: return true
+        }
+        switch state {
+        case .idle: return false
+        case .loading: return command == .pause && isActive
+        case .ended: return isActive
+        default: return true
         }
     }
 
@@ -351,11 +381,18 @@ public final class WebEngine {
             preparation = .ready
             if startWhenReady { startPrepared() } else { check() }
         case .blocked, .failed:
+            let waitedToStart = startWhenReady
             preparation = .failed
             prepared = nil
             startWhenReady = false
             onPrepareFailed?(next, s)
-            if state == .ended { askedForNext = false; askForNext() }
+            if waitedToStart, state == .loading {
+                // il brano di prima era già finito e aspettava questo per partire: si dice «finito» come quando non
+                // c'è niente di pronto, e chi usa il motore passa al brano dopo. Prima si restava «in caricamento» per
+                // sempre: il brano preparato al suo posto si caricava in pausa e nessuno lo faceva partire
+                state = .ended
+                notifyEnded(current)
+            } else if state == .ended { askedForNext = false; askForNext() }
         default:
             break
         }

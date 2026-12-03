@@ -27,7 +27,7 @@ struct VistaAmici: View {
                     condivisione
                     aggiungi
                     if !richieste.isEmpty { daSbrigare }
-                    TesseraRete()
+                    TesseraRete(condivido: riservatezza.condividiAscolto)
                 }
                 .frame(width: 300)
             }
@@ -51,13 +51,22 @@ struct VistaAmici: View {
             TitoloSezione("Listening now")
             VStack(spacing: 2) {
                 ForEach(inAscolto) { amico in
-                    RigaAmicoInAscolto(amico: amico, apri: { app.vai(.persona(amico.handle)) }) {
-                        if let brano = amico.brano { app.lettore.suona(brano) }
-                    }
+                    RigaAmicoInAscolto(amico: amico, apri: { app.vai(.persona(amico.handle)) }) { ascoltaCon(amico) }
                 }
             }
             // le righe rientrano di 8: così la foto resta allineata al titolo anche con il fondo che compare al passaggio
             .padding(.horizontal, -8)
+        }
+    }
+
+    /// Il tasto play di un amico che suona: si segue la sua sessione («Listen along»), dal punto in cui è arrivato. Se
+    /// non si può (in pausa, o non lo permette) suona il suo brano dall'inizio, come prima.
+    private func ascoltaCon(_ amico: AmicoInAscolto) {
+        guard let brano = amico.brano else { return }
+        guard amico.suona else { app.lettore.suona(brano); return }
+        let persona = Persona(id: amico.id, handle: amico.handle, nome: amico.nome, foto: amico.foto, colore: amico.colore, amicizia: .amico)
+        Task {
+            do { try await app.insieme.inizia(con: persona) } catch { app.lettore.suona(brano) }
         }
     }
 

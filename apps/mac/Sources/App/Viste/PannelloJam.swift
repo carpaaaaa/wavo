@@ -179,6 +179,13 @@ struct PannelloJam: View {
                     RigaInterruttore(titolo: "Guests can add songs", valore: Binding(get: { jam.ospitiAggiungono }, set: { nuovo in
                         Task { try? await app.servizi.jam.imposta(ospitiAggiungono: nuovo, ospitiControllano: jam.ospitiControllano) }
                     }))
+                    // tutti entrano e ascoltano; i brani li mettono solo gli amici di chi ospita
+                    RigaInterruttore(titolo: "Only friends add songs", sotto: "Anyone with the code can still join and listen",
+                                     valore: Binding(get: { jam.soloAmiciAggiungono }, set: { nuovo in
+                        Task { try? await app.servizi.jam.imposta(soloAmiciAggiungono: nuovo) }
+                    }))
+                    .disabled(!jam.ospitiAggiungono)
+                    .opacity(jam.ospitiAggiungono ? 1 : 0.45)
                     RigaInterruttore(titolo: "Guests can control the music", valore: Binding(get: { jam.ospitiControllano }, set: { nuovo in
                         Task { try? await app.servizi.jam.imposta(ospitiAggiungono: jam.ospitiAggiungono, ospitiControllano: nuovo) }
                     }))
@@ -293,7 +300,7 @@ struct PannelloJam: View {
             HStack {
                 Text("In the queue").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
                 Spacer()
-                if let brano = app.lettore.corrente, jam.sonoIlPadrone || jam.ospitiAggiungono {
+                if let brano = app.lettore.corrente, jam.possoAggiungere {
                     PulsanteIcona(nome: "plus", etichetta: "Add the song you're listening to", misura: 12, lato: 24) {
                         fai { try await app.servizi.jam.aggiungi([brano]) }
                     }

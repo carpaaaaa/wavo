@@ -20,14 +20,15 @@ final class Suono {
         }
     }
 
-    var equalizzatore = true
-    var guadagni: [Double] = Array(repeating: 0, count: 10)
-    var curva: String? = "flat"
+    // si ricordano fra un avvio e l'altro: prima a ogni avvio tornavano quelle di serie
+    var equalizzatore = true { didSet { salva() } }
+    var guadagni: [Double] = Array(repeating: 0, count: 10) { didSet { salva() } }
+    var curva: String? = "flat" { didSet { salva() } }
     /// Secondi di dissolvenza fra un brano e l'altro; zero è spenta davvero.
-    var dissolvenza: Double = 6
-    var volume: Volume = .normale
-    var albumSenzaPause = true
-    var ricordaPerUscita = true
+    var dissolvenza: Double = 6 { didSet { salva() } }
+    var volume: Volume = .normale { didSet { salva() } }
+    var albumSenzaPause = true { didSet { salva() } }
+    var ricordaPerUscita = true { didSet { salva() } }
     /// L'equalizzatore anche sull'audio del lettore web: chiede il permesso di registrare l'audio del Mac. Spento di serie.
     var equalizzatoreWeb = UserDefaults.standard.bool(forKey: "eqWeb") {
         didSet { UserDefaults.standard.set(equalizzatoreWeb, forKey: "eqWeb") }
@@ -43,6 +44,43 @@ final class Suono {
            let dati = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(File.self, from: dati) {
             curve = file.preset
         }
+        carica()
+    }
+
+    /// Le regolazioni come stanno in UserDefaults (chiave `suono`).
+    private struct Salvate: Codable {
+        var equalizzatore: Bool
+        var guadagni: [Double]
+        var curva: String?
+        var dissolvenza: Double
+        var volume: String
+        var albumSenzaPause: Bool
+        var ricordaPerUscita: Bool
+    }
+
+    private static let chiave = "suono"
+    /// Falso mentre si leggono quelle salvate: lì non si riscrive niente.
+    @ObservationIgnored private var pronto = false
+
+    private func carica() {
+        defer { pronto = true }
+        // gli scatti disegnano sempre con le regolazioni di serie
+        guard !Server.fuoriSchermo, let dati = UserDefaults.standard.data(forKey: Self.chiave),
+              let s = try? JSONDecoder().decode(Salvate.self, from: dati) else { return }
+        equalizzatore = s.equalizzatore
+        if s.guadagni.count == 10 { guadagni = s.guadagni.map { max(-Self.limite, min(Self.limite, $0)) } }
+        curva = s.curva
+        dissolvenza = max(0, min(12, s.dissolvenza))
+        volume = Volume(rawValue: s.volume) ?? .normale
+        albumSenzaPause = s.albumSenzaPause
+        ricordaPerUscita = s.ricordaPerUscita
+    }
+
+    private func salva() {
+        guard pronto, !Server.fuoriSchermo else { return }
+        let s = Salvate(equalizzatore: equalizzatore, guadagni: guadagni, curva: curva, dissolvenza: dissolvenza,
+                        volume: volume.rawValue, albumSenzaPause: albumSenzaPause, ricordaPerUscita: ricordaPerUscita)
+        if let dati = try? JSONEncoder().encode(s) { UserDefaults.standard.set(dati, forKey: Self.chiave) }
     }
 
     func applica(_ pronta: CurvaPronta) {

@@ -319,101 +319,136 @@ private struct SoloStanza: View {
     }
 }
 
-/// Il tasto sotto la scheda: «Listen with me» se suona, «Join their jam» se ospita una stanza. Dopo, dice com'è andata:
-/// «Invited» finché l'altra persona non entra, mai che c'è già.
+/// I tasti sotto la scheda. Sono due cose diverse:
+/// - «Listen along»: seguo la sua sessione, sento quello che sente lui da dove è arrivato, senza aggiungere niente
+///   (`AscoltaInsieme`). Mentre lo seguo il tasto dice «Stop listening». C'è se lui lo permette a me e sta suonando.
+/// - «Invite to jam»: lo invito nella jam in cui sono, o in una mia che si apre adesso; cosa suona e chi aggiunge brani
+///   lo decido io da lì. Solo per gli amici (gli inviti arrivano solo a loro). Dopo dice «Invited», mai che c'è già.
+/// Se ospita una stanza al posto di tutto questo c'è «Join their jam».
 struct TastoAscolto: View {
     let profilo: Profilo
     let ascolto: AscoltoVivo?
     let suona: Bool
 
     @Environment(AppModel.self) private var app
-    @State private var attesa = false
+    @State private var attesa: Voce?
     @State private var avviso: String?
 
-    private enum Voce { case ascolta, entra(String), dentro, invitato, insieme }
+    private enum Voce: Hashable { case ascolta, smetti, entra(String), dentro, invita, invitato, insieme }
 
-    private var voce: Voce? {
+    /// Il tasto grande: entrare nella sua stanza, o seguire la sua sessione.
+    private var principale: Voce? {
         let jam = app.servizi.jam.stato
         if let stanza = profilo.vivo.stanza {
             return jam?.codice == stanza ? .dentro : .entra(stanza)
         }
-        guard ascolto != nil, suona else { return nil }
-        if jam?.persone.contains(where: { $0.id == profilo.id }) == true { return .insieme }
-        if jam?.invitati.contains(profilo.id) == true { return .invitato }
+        if app.insieme.con?.id == profilo.id { return .smetti }
+        guard ascolto != nil, suona, profilo.vivo.puoiAscoltare else { return nil }
         return .ascolta
     }
 
+    /// Il tasto accanto: l'invito nella jam, solo per gli amici e solo se non ospita già una stanza sua.
+    private var invito: Voce? {
+        guard profilo.amicizia == .amico, profilo.vivo.stanza == nil else { return nil }
+        let jam = app.servizi.jam.stato
+        if jam?.persone.contains(where: { $0.id == profilo.id }) == true { return .insieme }
+        if jam?.invitati.contains(profilo.id) == true { return .invitato }
+        return .invita
+    }
+
     var body: some View {
-        if let voce {
+        let voci = [principale, invito].compactMap { $0 }
+        if !voci.isEmpty {
             VStack(spacing: 6) {
-                Button(action: { azione(voce) }) {
-                    HStack(spacing: 7) {
-                        if let icona = icona(voce) { Icona(icona, misura: 12, peso: .semibold) }
-                        Text(titolo(voce)).carattere(13, .grassetto)
-                    }
-                    .foregroundStyle(attivo(voce) ? Tema.fondo : Tema.inchiostro2)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(attivo(voce) ? Tema.inchiostro : Tema.inchiostro.opacity(0.08), in: .capsule)
-                    .contentShape(.capsule)
-                    .opacity(attesa ? 0.7 : 1)
+                HStack(spacing: 8) {
+                    ForEach(voci, id: \.self) { voce in tasto(voce, pieno: voce == voci.first && voce != .invita) }
                 }
-                .buttonStyle(Premuto())
-                .disabled(!attivo(voce) || attesa)
-                .accessibilityLabel(titolo(voce))
                 if let avviso { RigaAvviso(avviso, centrato: true) }
             }
         }
     }
 
+    private func tasto(_ voce: Voce, pieno: Bool) -> some View {
+        let acceso = attivo(voce)
+        let colmo = acceso && pieno
+        return Button(action: { azione(voce) }) {
+            HStack(spacing: 7) {
+                if let icona = icona(voce) { Icona(icona, misura: 12, peso: .semibold) }
+                Text(titolo(voce)).carattere(13, .grassetto).lineLimit(1)
+            }
+            .foregroundStyle(colmo ? Tema.fondo : acceso ? Tema.inchiostro : Tema.inchiostro2)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(colmo ? Tema.inchiostro : Tema.inchiostro.opacity(0.08), in: .capsule)
+            .contentShape(.capsule)
+            .opacity(attesa == voce ? 0.7 : 1)
+        }
+        .buttonStyle(Premuto())
+        .disabled(!acceso || attesa != nil)
+        .accessibilityLabel(titolo(voce))
+    }
+
     private func attivo(_ voce: Voce) -> Bool {
         switch voce {
-        case .ascolta, .entra: true
+        case .ascolta, .smetti, .entra, .invita: true
         default: false
         }
     }
 
     private func titolo(_ voce: Voce) -> String {
-        if attesa { return "One moment" }
+        if attesa == voce { return "One moment" }
         switch voce {
-        case .ascolta: return "Listen with me"
+        case .ascolta: return "Listen along"
+        case .smetti: return "Stop listening"
         case .entra: return "Join their jam"
         case .dentro: return "You're in their jam"
+        case .invita: return "Invite to jam"
         case .invitato: return "Invited"
-        case .insieme: return "Listening together"
+        case .insieme: return "In your jam"
         }
     }
 
     private func icona(_ voce: Voce) -> String? {
         switch voce {
         case .ascolta: "headphones"
-        case .entra: "person.2"
+        case .smetti: "stop.fill"
+        case .entra, .invita: "person.2"
         case .dentro, .insieme: "checkmark"
         case .invitato: nil
         }
     }
 
     private func azione(_ voce: Voce) {
-        guard !attesa else { return }
-        attesa = true
+        guard attesa == nil else { return }
+        if voce == .smetti {
+            app.insieme.smetti()
+            return
+        }
+        attesa = voce
         avviso = nil
         let persona = Persona(id: profilo.id, handle: profilo.handle, nome: profilo.nome, foto: profilo.foto,
                               colore: profilo.accento ?? profilo.tinta, amicizia: profilo.amicizia)
         Task {
             do {
                 switch voce {
-                case .entra(let codice): try await app.servizi.jam.entra(codice: codice)
+                case .entra(let codice):
+                    try await app.servizi.jam.entra(codice: codice)
+                    // la jam si apre accanto: lì si vede chi c'è
+                    withAnimation(Tema.molla) { app.pannello = .jam }
                 case .ascolta:
-                    guard let ascolto else { break }
-                    try await app.servizi.jam.ascolta(con: persona, brano: ascolto.brano, posizione: ascolto.posizioneOra())
+                    try await app.insieme.inizia(con: persona)
+                case .invita:
+                    // si esce dalla sessione che seguo: nella jam la musica la decide chi ospita
+                    app.insieme.smetti()
+                    try await app.servizi.jam.invitaInJam(persona)
+                    // la jam si apre accanto: lì si vede a chi è partito l'invito e si sceglie chi aggiunge brani
+                    withAnimation(Tema.molla) { app.pannello = .jam }
                 default: break
                 }
-                // la jam si apre accanto: lì si vede chi c'è e a chi è partito l'invito
-                withAnimation(Tema.molla) { app.pannello = .jam }
             } catch {
                 withAnimation(Tema.breve) { avviso = error.localizedDescription }
             }
-            attesa = false
+            attesa = nil
         }
     }
 }

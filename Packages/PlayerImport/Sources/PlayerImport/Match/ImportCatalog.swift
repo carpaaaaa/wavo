@@ -18,6 +18,8 @@ public actor InMemoryImportCatalog: ImportCatalog {
     private let enrichments: [String: ImportedTrack]
     private let delay: TimeInterval
     private let failing: Bool
+    /// Quante ricerche ancora falliscono prima che il catalogo torni a rispondere (vedi `failingFirst`).
+    private var failuresLeft: Int
 
     /// Quante volte è stato chiamato, e quante ricerche ha avuto in corso insieme.
     public private(set) var isrcLookups = 0
@@ -30,8 +32,11 @@ public actor InMemoryImportCatalog: ImportCatalog {
     ///   - enrichments: con chiave `servizio:identificativo`.
     ///   - delay: quanto dura ogni chiamata, per provare progresso e interruzione.
     ///   - failing: se vero ogni ricerca fallisce, come un catalogo irraggiungibile.
-    public init(tracks: [Track], enrichments: [String: ImportedTrack] = [:], delay: TimeInterval = 0, failing: Bool = false) {
+    ///   - failingFirst: le prime ricerche che falliscono, come un catalogo che per un po' dice «troppe richieste».
+    public init(tracks: [Track], enrichments: [String: ImportedTrack] = [:], delay: TimeInterval = 0, failing: Bool = false,
+                failingFirst: Int = 0) {
         self.tracks = tracks; self.enrichments = enrichments; self.delay = delay; self.failing = failing
+        self.failuresLeft = failingFirst
     }
 
     public func track(isrc: String) async throws -> Track? {
@@ -45,6 +50,7 @@ public actor InMemoryImportCatalog: ImportCatalog {
         searches += 1
         try await work()
         if failing { throw ImportError.transport("catalogue unreachable") }
+        if failuresLeft > 0 { failuresLeft -= 1; throw ImportError.rateLimited(retryAfter: nil) }
         let wantedTitle = Set(Normalize.tokens(title)), wantedArtist = Set(Normalize.tokens(artist))
         let ranked = tracks.compactMap { track -> (Track, Double)? in
             let titleWords = Set(Normalize.tokens(track.title))

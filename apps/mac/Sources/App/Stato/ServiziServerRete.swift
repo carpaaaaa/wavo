@@ -24,6 +24,7 @@ final class ServerRete: ServizioRete {
     private var date: [String: (brano: String, segno: Reazione)] = [:]
     private var chiuse: Set<String> = []
     private(set) var ricevute: ReazioniRicevute?
+    private(set) var ascoltatori = Ascoltatori.nessuno
     private(set) var novita: [Novita] = []
     var novitaDaLeggere: Int { novita.filter { !$0.letta }.count }
     @ObservationIgnored private var impostazioniLette: ImpostazioniRete?
@@ -36,6 +37,7 @@ final class ServerRete: ServizioRete {
         date = [:]
         chiuse = []
         ricevute = nil
+        ascoltatori = .nessuno
         novita = []
         impostazioniLette = nil
         disponibile = false
@@ -78,6 +80,29 @@ final class ServerRete: ServizioRete {
             return ricevute.totale > 0 ? ricevute : nil
         }
         novita = pulse.notifications.items.compactMap(novita(da:))
+        let gente = Ascoltatori(quanti: pulse.listeners.count,
+                                persone: pulse.listeners.people.map { Converti.persona($0.user, .nessuno, client) })
+        if gente != ascoltatori { ascoltatori = gente }
+    }
+
+    // MARK: Ascoltare insieme
+
+    func sessione(di persona: Persona) async throws -> SessioneInsieme? {
+        let client = self.client
+        do {
+            let s = try await client.listeningSession(handle: persona.handle)
+            var chi = persona
+            chi.nome = s.host.displayName
+            return SessioneInsieme(persona: chi, brano: s.track, suona: s.playing, posizione: Double(s.positionMs) / 1000,
+                                   letta: Date(), ascoltatori: s.listeners)
+        } catch let api as APIError {
+            if case .notFound = api { return nil }
+            throw Avviso(Self.testo(api, handle: persona.handle))
+        }
+    }
+
+    func lasciaSessione(di persona: Persona) async {
+        try? await client.leaveListeningSession(handle: persona.handle)
     }
 
     private func novita(da notifica: AppNotification) -> Novita? {
@@ -187,8 +212,15 @@ final class ServerRete: ServizioRete {
     // MARK: Impostazioni
 
     static func impostazioni(_ p: PrivacySettings) -> ImpostazioniRete {
-        ImpostazioniRete(chiMiSegue: p.followPolicy == .nobody ? .nessuno : .tutti, mostraNumeri: p.showFollowCounts,
-                         chiReagisce: p.songReactions == .off ? .nessuno : p.songReactions == .followers ? .amiciESeguaci : .amici)
+        let chiAscolta: ImpostazioniRete.ChiAscolta = switch p.listenAlong {
+        case .everyone: .tutti
+        case .friendsAndFollowers: .amiciESeguaci
+        case .off: .nessuno
+        default: .amici
+        }
+        return ImpostazioniRete(chiMiSegue: p.followPolicy == .nobody ? .nessuno : .tutti, mostraNumeri: p.showFollowCounts,
+                                chiReagisce: p.songReactions == .off ? .nessuno : p.songReactions == .followers ? .amiciESeguaci : .amici,
+                                chiAscolta: chiAscolta)
     }
 
     func impostazioni() async throws -> ImpostazioniRete {
@@ -209,6 +241,14 @@ final class ServerRete: ServizioRete {
         if prima.mostraNumeri != nuove.mostraNumeri { patch.showFollowCounts = nuove.mostraNumeri }
         if prima.chiReagisce != nuove.chiReagisce {
             patch.songReactions = switch nuove.chiReagisce { case .amici: .friends; case .amiciESeguaci: .followers; case .nessuno: .off }
+        }
+        if prima.chiAscolta != nuove.chiAscolta {
+            patch.listenAlong = switch nuove.chiAscolta {
+            case .tutti: .everyone
+            case .amiciESeguaci: .friendsAndFollowers
+            case .amici: .friends
+            case .nessuno: .off
+            }
         }
         let salvato = try await alServer { try await client.updateProfile(ProfilePatch(privacy: patch)) }
         ricorda(me: salvato)

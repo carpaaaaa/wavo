@@ -37,6 +37,11 @@ public actor ImportMatcher {
         public var enrich = true
         public var accept = TrackMatcher.accept
         public var ask = TrackMatcher.ask
+        /// Le attese prima di rifare una chiamata al catalogo andata male (troppe richieste, rete): una per ogni nuovo
+        /// tentativo. Un catalogo che per un attimo dice di no non deve far finire un brano fra i mancanti.
+        public var retryDelays: [TimeInterval] = [2, 6, 15]
+        /// Come si aspetta: le prove lo cambiano per non aspettare davvero.
+        public var pause: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
 
         public init() {}
     }
@@ -195,6 +200,9 @@ public actor ImportMatcher {
             let shortlist = scored.prefix(3).enumerated().filter { $0.offset == 0 || $0.element.score >= floor }.map(\.element)
             return (track, .uncertain(shortlist))
         }
+        // la ricerca giusta (titolo e artista) non ha risposto: un candidato scarso del solo titolo non dice che il
+        // brano manca, dice che non si è potuto controllare
+        if let failure { return (track, .missing(reason: .lookupFailed(failure))) }
         return (track, .missing(reason: .lowScore(best: best.score)))
     }
 
@@ -211,7 +219,7 @@ public actor ImportMatcher {
     private func lookup(isrc code: String) async throws -> Track? {
         if let running = isrcLookups[code] { return try await value(of: running) }
         let catalog = catalog
-        let task = Task { try await catalog.track(isrc: code) }
+        let task = Task { try await Self.retrying(options) { try await catalog.track(isrc: code) } }
         isrcLookups[code] = task
         do { return try await value(of: task) } catch { isrcLookups[code] = nil; throw error }
     }
@@ -219,8 +227,8 @@ public actor ImportMatcher {
     private func search(title: String, artist: String) async throws -> [Track] {
         let key = Normalize.fold(title) + "|" + Normalize.fold(artist) + "|" + title.lowercased()
         if let running = searches[key] { return try await value(of: running) }
-        let catalog = catalog, limit = options.searchLimit
-        let task = Task { try await catalog.search(title: title, artist: artist, limit: limit) }
+        let catalog = catalog, limit = options.searchLimit, options = options
+        let task = Task { try await Self.retrying(options) { try await catalog.search(title: title, artist: artist, limit: limit) } }
         searches[key] = task
         do { return try await value(of: task) } catch { searches[key] = nil; throw error }
     }
@@ -228,10 +236,26 @@ public actor ImportMatcher {
     private func enrichment(service: String, id: String) async throws -> ImportedTrack? {
         let key = service + ":" + id
         if let running = enrichments[key] { return try await value(of: running) }
-        let catalog = catalog
-        let task = Task { try await catalog.enrich(sourceService: service, sourceID: id) }
+        let catalog = catalog, options = options
+        let task = Task { try await Self.retrying(options) { try await catalog.enrich(sourceService: service, sourceID: id) } }
         enrichments[key] = task
         do { return try await value(of: task) } catch { enrichments[key] = nil; throw error }
+    }
+
+    /// Una chiamata al catalogo, rifatta dopo le attese di `retryDelays` finché riesce. Fermarsi resta fermarsi.
+    private static func retrying<T: Sendable>(_ options: Options, _ call: @Sendable () async throws -> T) async throws -> T {
+        var attempt = 0
+        while true {
+            do { return try await call() } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                guard attempt < options.retryDelays.count else { throw error }
+                // il catalogo può dire quanto aspettare: non meno di quello
+                var wait = options.retryDelays[attempt]
+                if case ImportError.rateLimited(let after?) = error { wait = max(wait, min(after, 60)) }
+                attempt += 1
+                try await options.pause(wait)
+            }
+        }
     }
 
     /// Aspetta una chiamata condivisa; se chi aspetta viene fermato, si ferma anche lei.

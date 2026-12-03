@@ -169,8 +169,11 @@ import PlayerModels
 
     @Test func catalogoIrraggiungibileNonPerdeNiente() async throws {
         let items = [ImportedTrack(title: "Teardrop", artist: "Massive Attack", durationMs: 330_000), ImportedTrack(title: "Glory Box", artist: "Portishead")]
-        let down = ImportMatcher(catalog: InMemoryImportCatalog(tracks: Self.all, failing: true))
+        let catalogo = InMemoryImportCatalog(tracks: Self.all, failing: true)
+        let down = ImportMatcher(catalog: catalogo, options: Self.senzaAttese)
         var result = try await down.match(collection(items))
+        // prima di arrendersi ha riprovato: tre volte oltre la prima, per ognuna delle due ricerche di ogni brano
+        #expect(await catalogo.searches == 2 * 2 * 4)
         #expect(result.report == ImportReport(matched: 0, uncertain: 0, missing: 2))
         guard case .missing(reason: .lookupFailed) = result.items[0].outcome else { Issue.record("expected a failed lookup"); return }
         #expect(result.tracks.map(\.title) == ["Teardrop", "Glory Box"])
@@ -181,6 +184,43 @@ import PlayerModels
         #expect(later.items[0].track == Self.teardrop && later.items[0].isMatched)
         #expect(later.items[1].outcome == .missing(reason: .declined))
         #expect(later.report == ImportReport(matched: 1, uncertain: 0, missing: 1))
+    }
+
+    /// Il caso dell'import di carpa: Deezer dice «troppe richieste» per un po', e i brani finivano fra i mancanti.
+    @Test func troppeRichiestePerUnPoNonFannoMancanti() async throws {
+        let items = [ImportedTrack(title: "Teardrop", artist: "Massive Attack", durationMs: 330_000)]
+        var attese: [TimeInterval] = []
+        let registro = Registro()
+        var opzioni = Self.senzaAttese
+        opzioni.pause = { await registro.segna($0) }
+        let catalogo = InMemoryImportCatalog(tracks: Self.all, failingFirst: 2)
+        let result = try await ImportMatcher(catalog: catalogo, options: opzioni).match(collection(items))
+        #expect(result.items[0].isMatched && result.items[0].track == Self.teardrop)
+        attese = await registro.attese
+        #expect(attese == [2, 6])
+    }
+
+    /// Se la ricerca con l'artista non risponde, un candidato scarso del solo titolo non vuol dire «non c'è».
+    @Test func unaRicercaFallitaNonDiventaPunteggioBasso() async throws {
+        let items = [ImportedTrack(title: "Teardrop Remix Something", artist: "Nobody Known", durationMs: 100_000)]
+        var opzioni = Self.senzaAttese
+        opzioni.retryDelays = []
+        let catalogo = InMemoryImportCatalog(tracks: Self.all, failingFirst: 1)
+        let result = try await ImportMatcher(catalog: catalogo, options: opzioni).match(collection(items))
+        guard case .missing(reason: .lookupFailed) = result.items[0].outcome else {
+            Issue.record("expected a failed lookup, got \(result.items[0].outcome)"); return
+        }
+    }
+
+    static var senzaAttese: ImportMatcher.Options {
+        var opzioni = ImportMatcher.Options()
+        opzioni.pause = { _ in }
+        return opzioni
+    }
+
+    actor Registro {
+        var attese: [TimeInterval] = []
+        func segna(_ attesa: TimeInterval) { attese.append(attesa) }
     }
 
     @Test func albumEArtistiPassanoCosìComeSono() async throws {

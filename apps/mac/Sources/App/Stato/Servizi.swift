@@ -116,6 +116,8 @@ struct Riservatezza: Hashable {
     /// «Share my taste»: gli amici vedono quanto i gusti combaciano. Accesa di base per gli account nuovi (dal 30
     /// novembre 2026); quella vera la dice il server, questa vale per il mondo di prova.
     var condividiGusti = true
+    /// I gusti li vedono tutti, non solo gli amici (vale con `condividiGusti` acceso). Di serie solo gli amici.
+    var gustiATutti = false
     var sessionePrivata = false
     var inClassifica = true
     /// Il numero di visite sul mio profilo lo vedono anche gli altri.
@@ -123,6 +125,23 @@ struct Riservatezza: Hashable {
     var trovabile = true
     var richieste: Richieste = .tutti
     enum Richieste: String, CaseIterable, Hashable { case tutti, amiciDiAmici, nessuno }
+
+    /// Le scelte vere del server con sopra solo quelle che la persona ha toccato (diverse dai valori di serie). Serve
+    /// quando il foglio non è riuscito a leggerle: prima si salvavano i valori di serie interi, e chi aveva tolto la
+    /// classifica, la ricerca o la condivisione se le ritrovava accese (anche «Share my taste»), senza saperlo.
+    static func unite(vere: Riservatezza, toccate: Riservatezza) -> Riservatezza {
+        let serie = Riservatezza()
+        var r = vere
+        if toccate.condividiAscolto != serie.condividiAscolto { r.condividiAscolto = toccate.condividiAscolto }
+        if toccate.condividiGusti != serie.condividiGusti { r.condividiGusti = toccate.condividiGusti }
+        if toccate.gustiATutti != serie.gustiATutti { r.gustiATutti = toccate.gustiATutti }
+        if toccate.sessionePrivata != serie.sessionePrivata { r.sessionePrivata = toccate.sessionePrivata }
+        if toccate.inClassifica != serie.inClassifica { r.inClassifica = toccate.inClassifica }
+        if toccate.mostraVisite != serie.mostraVisite { r.mostraVisite = toccate.mostraVisite }
+        if toccate.trovabile != serie.trovabile { r.trovabile = toccate.trovabile }
+        if toccate.richieste != serie.richieste { r.richieste = toccate.richieste }
+        return r
+    }
 }
 
 /// Quello che si può cambiare del proprio profilo. Le immagini sono file scelti dal disco (anche GIF animate):
@@ -216,11 +235,18 @@ struct StatoJam: Hashable {
     var corrente: Track?
     var ospitiAggiungono = true
     var ospitiControllano = false
+    /// Con `ospitiAggiungono`, aggiungono solo gli amici di chi ospita: gli altri entrano e ascoltano.
+    var soloAmiciAggiungono = false
+    /// Vero se sono amico di chi ospita (conta solo con `soloAmiciAggiungono`).
+    var amicoDelPadrone = false
     var sonoIlPadrone = false
     /// Gli amici a cui è già partito l'invito.
     var invitati: Set<String> = []
     /// Il titolo, la riga e se sta fra le stanze pubbliche (bonus dei membri).
     var annuncio = AnnuncioStanza()
+
+    /// Vero se posso mettere brani nella coda: chi ospita sempre, gli altri come vuole chi ospita.
+    var possoAggiungere: Bool { sonoIlPadrone || (ospitiAggiungono && (!soloAmiciAggiungono || amicoDelPadrone)) }
 }
 
 /// Il titolo di una stanza (da 1 a 40 caratteri), una riga (fino a 80) e se compare in «Rooms for you» nella Home degli
@@ -493,10 +519,12 @@ enum PassoSalvataggio: Hashable { case profilo, foto, banner, sfondo }
     func aggiungi(_ brani: [Track]) async throws
     func togli(voce: String) async throws
     func imposta(ospitiAggiungono: Bool, ospitiControllano: Bool) async throws
+    /// Solo gli amici di chi ospita aggiungono brani (solo chi ospita lo cambia).
+    func imposta(soloAmiciAggiungono: Bool) async throws
     func invita(_ persone: [String]) async throws
-    /// «Listen with me»: in una jam mia (la apre, o usa quella in cui sono se posso comandarla) parte il brano che
-    /// ascolta quella persona, dov'è arrivata lei, e lei riceve l'invito. Non entra nessuno finché lei non accetta.
-    func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws
+    /// «Invite to jam»: la jam in cui sono (o una mia, che si apre adesso) e l'invito a quella persona. Non si aggiunge
+    /// niente e non cambia la musica: cosa suonare e chi aggiunge brani lo decide chi ospita. Lei entra solo se accetta.
+    func invitaInJam(_ persona: Persona) async throws
 }
 
 @MainActor protocol ServizioImpostazioni {

@@ -24,7 +24,9 @@ import PlayerDSP
 public final class AudioEngine {
     // MARK: Stato da osservare
 
-    public private(set) var state: EngineState = .idle
+    public private(set) var state: EngineState = .idle {
+        didSet { if state != oldValue { onStateChange?(state) } }
+    }
     /// La posizione nel brano, aggiornata dieci volte al secondo. Per un valore preciso all'istante usa `livePosition`.
     public private(set) var position: TimeInterval = 0
     public private(set) var duration: TimeInterval = 0
@@ -106,6 +108,8 @@ public final class AudioEngine {
     // MARK: Eventi
 
     @ObservationIgnored public var onItemEnded: (@MainActor (EngineItem) -> Void)?
+    /// Lo stato è cambiato: chi racconta cosa suona lo ridice (come `WebEngine.onStateChange`).
+    @ObservationIgnored public var onStateChange: (@MainActor (EngineState) -> Void)?
     @ObservationIgnored public var onTransition: (@MainActor (_ from: EngineItem?, _ to: EngineItem) -> Void)?
     /// Chiede il brano successivo: 30 secondi prima della fine, o dissolvenza più 10 secondi se è di più.
     /// Arriva di nuovo se il seguito dato non si apre.

@@ -87,6 +87,15 @@ final class AccessoSpotify: NSObject {
     /// pagina del lettore che la fa (`insegna`) e la si aspetta.
     func richiesta(_ operazione: String, cambi: String, insegna: String?) async throws -> Data {
         var rifatta = false
+        // «troppe richieste», un errore del server o una pagina che per un attimo non risponde: si aspetta e si rifà.
+        // Prima la playlist si perdeva al primo intoppo, e con una libreria grande qualche intoppo c'è sempre.
+        let attese: [UInt64] = [3, 8, 20]
+        var tentativo = 0
+        func riprova(_ errore: Error) async throws {
+            guard tentativo < attese.count else { throw errore }
+            try await Task.sleep(nanoseconds: attese[tentativo] * 1_000_000_000)
+            tentativo += 1
+        }
         while true {
             if modelli[operazione] == nil {
                 guard let insegna else { throw ImportError.shapeChanged("the Spotify page never asked for \(operazione)") }
@@ -110,7 +119,8 @@ final class AccessoSpotify: NSObject {
             ], in: nil, contentWorld: .page)
             guard let testo = risposta as? String, let dati = testo.data(using: .utf8),
                   let oggetto = try? JSONSerialization.jsonObject(with: dati) as? [String: Any] else {
-                throw ImportError.shapeChanged("the Spotify page didn't answer")
+                try await riprova(ImportError.shapeChanged("the Spotify page didn't answer"))
+                continue
             }
             let stato = oggetto["status"] as? Int ?? 0
             switch stato {
@@ -124,7 +134,9 @@ final class AccessoSpotify: NSObject {
                 rifatta = true
                 modelli = [:]
             case 429:
-                throw ImportError.rateLimited(retryAfter: nil)
+                try await riprova(ImportError.rateLimited(retryAfter: nil))
+            case 500..<600, 0:
+                try await riprova(ImportError.http(status: stato, url: modello.indirizzo))
             default:
                 throw ImportError.http(status: stato, url: modello.indirizzo)
             }

@@ -111,8 +111,8 @@ public actor JamClient {
     /// Apre una stanza nuova (`POST /v1/jams`) e ci entra. Se se ne ospita già una il server risponde
     /// `already_hosting`: il suo codice è in `APIError.hostedJamCode`, e ci si rientra con `join(code:)`.
     @discardableResult
-    public func open(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil, listing: JamListing? = nil) async throws -> JamCreated {
-        let created = try await client.createJam(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl, listing: listing)
+    public func open(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil, onlyFriendsAdd: Bool? = nil, listing: JamListing? = nil) async throws -> JamCreated {
+        let created = try await client.createJam(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl, onlyFriendsAdd: onlyFriendsAdd, listing: listing)
         try await join(code: created.code)
         return created
     }
@@ -272,8 +272,8 @@ public actor JamClient {
     }
 
     /// Cambia cosa possono fare gli ospiti (solo chi ospita). Quello che manca resta com'è.
-    public func settings(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil) async throws {
-        try await send(.settings(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl))
+    public func settings(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil, onlyFriendsAdd: Bool? = nil) async throws {
+        try await send(.settings(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl, onlyFriendsAdd: onlyFriendsAdd))
     }
 
     public func kick(userID: String) async throws {

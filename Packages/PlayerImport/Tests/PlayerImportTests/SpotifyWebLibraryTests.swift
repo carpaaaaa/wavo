@@ -91,6 +91,24 @@ enum LibreriaFinta {
         #expect(player.asked.allSatisfy { $0.teach == "/collection/tracks" })
     }
 
+    /// Una pagina vuota a metà (un intoppo del lettore) non deve chiudere la lettura: la playlist arrivava monca.
+    @Test func unaPaginaVuotaAMetaNonTroncaLaPlaylist() async throws {
+        let player = FakePathfinder()
+        func track(_ name: String) -> String {
+            #"{"__typename":"UserLibraryTrackResponse","track":{"__typename":"TrackResponseWrapper","data":{"__typename":"Track","name":"\#(name)","uri":"spotify:track:\#(name)","artists":{"items":[{"profile":{"name":"A"}}]},"albumOfTrack":{"name":"Al"},"trackDuration":{"totalMilliseconds":200000}}}}"#
+        }
+        func page(_ names: [String]) -> String {
+            #"{"data":{"me":{"library":{"tracks":{"items":[\#(names.map(track).joined(separator: ","))],"totalCount":120}}}}}"#
+        }
+        player.on("fetchLibraryTracks@0", page((0..<50).map { "a\($0)" }))
+        player.on("fetchLibraryTracks@50", page([]))
+        player.on("fetchLibraryTracks@100", page((0..<20).map { "c\($0)" }))
+        let bundle = try await SpotifyWebLibrary(transport: player).likedSongs()
+        // la pagina di mezzo resta vuota anche la seconda volta: si perdono solo quei cinquanta, non gli ultimi venti
+        #expect(bundle.collections.first?.items.count == 70)
+        #expect(player.asked.filter { $0.patch["offset"] as? Int == 50 }.count == 2)
+    }
+
     @Test func albumEArtistiDallaLibreria() async throws {
         let player = FakePathfinder()
         player.on("libraryV3", LibreriaFinta.page([LibreriaFinta.album, LibreriaFinta.artist], total: 2))

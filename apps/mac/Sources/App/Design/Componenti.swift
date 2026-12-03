@@ -9,7 +9,7 @@ struct Copertina: View {
         // Color.clear + overlay: l'immagine non impone la sua misura al contenitore.
         Color.clear
             .overlay {
-                AsyncImage(url: url, transaction: Transaction(animation: Tema.breve)) { fase in
+                AsyncImage(url: Indirizzi.permesso(url), transaction: Transaction(animation: Tema.breve)) { fase in
                     if let immagine = fase.image {
                         immagine.resizable().scaledToFill()
                     } else {

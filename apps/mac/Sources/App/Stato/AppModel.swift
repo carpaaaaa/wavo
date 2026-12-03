@@ -83,6 +83,8 @@ final class AppModel {
     let diario = DiarioAscolti(cartella: Server.fuoriSchermo ? nil : Nucleo.cartella())
     /// I gusti per la compatibilità, e la sintesi condivisa se la si vuole.
     let gusti = GustiCondivisi()
+    /// «Listen along»: la sessione di un'altra persona che sto seguendo, se ne seguo una.
+    let insieme = AscoltaInsieme()
     /// Le sezioni della Home.
     let scoperta = Scoperta()
     var playlist: [PlaylistBreve] = []
@@ -108,6 +110,12 @@ final class AppModel {
     @ObservationIgnored var raccontaAlServer: (@MainActor (Track?, Double, Double, Bool) -> Void)?
 
     init() {
+        insieme.lettore = lettore
+        insieme.rete = { [weak self] in self?.servizi.rete ?? ProvaRete() }
+        insieme.lasciaLaJam = { [weak self] in
+            guard let self, self.servizi.jam.stato != nil else { return }
+            await self.servizi.jam.esci()
+        }
         lettore.caricaTesto = { [nucleo] brano, durata in await nucleo.righe(per: brano, durata: durata) }
         // Il tempo del testo: la correzione fatta a mano per ogni brano e il ritardo dell'uscita audio.
         lettore.leggiScarto = { [nucleo] brano in await nucleo.scarti.userOffsetMs(for: brano.key) }

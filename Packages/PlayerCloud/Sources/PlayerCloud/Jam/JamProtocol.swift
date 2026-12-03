@@ -39,7 +39,7 @@ public enum JamCommand: Sendable, Equatable, Encodable {
     case seek(positionMs: Int)
     /// Il brano scelto parte da zero, in riproduzione.
     case skip(JamSkipTarget)
-    case settings(guestsCanAdd: Bool?, guestsCanControl: Bool?)
+    case settings(guestsCanAdd: Bool?, guestsCanControl: Bool?, onlyFriendsAdd: Bool? = nil)
     /// Toglie una persona: non può più rientrare in questa stanza.
     case kick(userID: String)
     /// Passa la stanza a un'altra persona presente.
@@ -60,6 +60,7 @@ public enum JamCommand: Sendable, Equatable, Encodable {
         case positionMs = "position_ms"
         case guestsCanAdd = "guests_can_add"
         case guestsCanControl = "guests_can_control"
+        case onlyFriendsAdd = "only_friends_add"
         case userID = "user_id"
     }
 
@@ -95,10 +96,11 @@ public enum JamCommand: Sendable, Equatable, Encodable {
         case .skip(let target):
             try c.encode("skip", forKey: .t)
             try c.encode(target.wire, forKey: .to)
-        case .settings(let guestsCanAdd, let guestsCanControl):
+        case .settings(let guestsCanAdd, let guestsCanControl, let onlyFriendsAdd):
             try c.encode("settings", forKey: .t)
             try c.encodeIfPresent(guestsCanAdd, forKey: .guestsCanAdd)
             try c.encodeIfPresent(guestsCanControl, forKey: .guestsCanControl)
+            try c.encodeIfPresent(onlyFriendsAdd, forKey: .onlyFriendsAdd)
         case .kick(let userID):
             try c.encode("kick", forKey: .t)
             try c.encode(userID, forKey: .userID)

@@ -24,6 +24,9 @@ final class JamVera: ServizioJam {
     @ObservationIgnored private var ultimo: JamState?
     @ObservationIgnored private var mioID: String?
     @ObservationIgnored private var codice = ""
+    /// Chi ho invitato in questa stanza: tenuto qui perché subito dopo averla aperta lo stato non è ancora arrivato,
+    /// e il segno «Invited» scritto solo su `stato` si perdeva.
+    @ObservationIgnored private var invitatiQui: Set<String> = []
     /// Il titolo, la riga e se è pubblica: non passano dal WebSocket, si tengono qui e si rimettono in ogni stato.
     @ObservationIgnored private var annuncio = AnnuncioStanza()
     /// Un comando rifiutato dalla stanza (per esempio un ospite che non può comandare), da mostrare una volta.
@@ -181,42 +184,26 @@ final class JamVera: ServizioJam {
         try await jam?.settings(guestsCanAdd: ospitiAggiungono, guestsCanControl: ospitiControllano)
     }
 
+    func imposta(soloAmiciAggiungono: Bool) async throws {
+        try await jam?.settings(onlyFriendsAdd: soloAmiciAggiungono)
+    }
+
     func invita(_ persone: [String]) async throws {
-        guard let codice = stato?.codice else { return }
+        guard !codice.isEmpty else { return }
         _ = try await client.inviteToJam(code: codice, userIDs: persone)
+        invitatiQui.formUnion(persone)
         stato?.invitati.formUnion(persone)
     }
 
-    /// «Listen with me»: una sequenza sola e aspettata, perché ogni passo vuole che il precedente sia arrivato alla stanza.
-    /// La stanza è la mia (la apro, o uso quella che ospito già), oppure una in cui posso comandare. Se sono ospite e non
-    /// posso comandare non si cambia la musica di un altro: lo dice.
-    /// Il brano entra subito dopo quello in corso, parte da zero e si porta dov'è arrivata l'altra persona; poi parte
-    /// l'invito. Lei entra solo quando lo accetta: qui non si dice mai che c'è già.
-    func ascolta(con persona: Persona, brano: Track, posizione: Double) async throws {
-        let partenza = Date()
-        if let attuale = stato, !attuale.sonoIlPadrone, !attuale.ospitiControllano {
-            throw Avviso("You're in someone else's jam. Leave it first to listen with \(persona.nome).")
-        }
+    /// «Invite to jam»: la jam in cui sono, o una mia che si apre adesso, e l'invito. Niente brani aggiunti, niente salti:
+    /// la musica e chi aggiunge li decide chi ospita. Lei entra solo quando accetta: qui non si dice mai che c'è già.
+    func invitaInJam(_ persona: Persona) async throws {
         if stato == nil { try await apri() }
-        guard let jam, !codice.isEmpty else { throw Avviso("Couldn't open a jam. Try again.") }
+        guard !codice.isEmpty else { throw Avviso("Couldn't open a jam. Try again.") }
         do {
-            let prima = Set(await jam.state?.queue.map(\.id) ?? [])
-            try await jam.add(tracks: [brano], next: true)
-            // il brano nuovo si riconosce dall'id: aspettato dal primo stato che lo contiene
-            var nuovo: PlaylistItem?
-            for _ in 0..<60 where nuovo == nil {
-                nuovo = await jam.state?.queue.first { !prima.contains($0.id) && $0.track.key == brano.key }
-                if nuovo == nil { try? await Task.sleep(for: .milliseconds(50)) }
-            }
-            guard let nuovo else { throw Avviso("The jam didn't take the song. Try again.") }
-            try await jam.skip(.item(nuovo.id))
-            // il tempo passato fra il tocco e adesso: lei è andata avanti
-            let dove = posizione + Date().timeIntervalSince(partenza)
-            try await jam.seek(to: brano.duration.map { min(dove, $0) } ?? dove)
             _ = try await client.inviteToJam(code: codice, userIDs: [persona.id])
+            invitatiQui.insert(persona.id)
             stato?.invitati.insert(persona.id)
-        } catch let avviso as Avviso {
-            throw avviso
         } catch {
             throw Avviso(TestiJam.frase(error))
         }
@@ -272,8 +259,31 @@ final class JamVera: ServizioJam {
         ultimo = nil
         stato = nil
         codice = ""
+        invitatiQui = []
         annuncio = AnnuncioStanza()
         if lettore?.stanza === self { lettore?.stanza = nil }
+    }
+
+    /// Se sono amico di chi ospita, per «Only friends add songs». Si chiede una volta per ospite (l'elenco degli amici) e
+    /// si ricorda; finché non si sa vale falso: il tasto per aggiungere resta spento, mai acceso per poi essere rifiutato.
+    @ObservationIgnored private var amiciziaPadrone: [String: Bool] = [:]
+    @ObservationIgnored private var chiedendoAmicizia: String?
+
+    private func amicoDelPadrone(_ nuovo: JamState) -> Bool {
+        let ospite = nuovo.hostID
+        if let saputo = amiciziaPadrone[ospite] { return saputo }
+        guard nuovo.settings.onlyFriendsAdd, ospite != mioID, chiedendoAmicizia != ospite else { return false }
+        chiedendoAmicizia = ospite
+        Task { [weak self, client] in
+            let amici = try? await client.friends().friends.map(\.user.id)
+            guard let self else { return }
+            self.chiedendoAmicizia = nil
+            // senza risposta non si ricorda niente: al prossimo stato si richiede
+            guard let amici else { return }
+            self.amiciziaPadrone[ospite] = amici.contains(ospite)
+            if self.ultimo?.hostID == ospite { self.stato?.amicoDelPadrone = amici.contains(ospite) }
+        }
+        return false
     }
 
     /// Lo stato della stanza nella forma delle pagine, e subito il lettore allineato.
@@ -293,7 +303,8 @@ final class JamVera: ServizioJam {
         stato = StatoJam(codice: codice, padrone: padrone, persone: nuovo.people.compactMap { persone[$0.userID] },
                          coda: coda, corrente: corrente,
                          ospitiAggiungono: nuovo.settings.guestsCanAdd, ospitiControllano: nuovo.settings.guestsCanControl,
-                         sonoIlPadrone: nuovo.hostID == mioID, invitati: stato?.invitati ?? [], annuncio: annuncio)
+                         soloAmiciAggiungono: nuovo.settings.onlyFriendsAdd, amicoDelPadrone: amicoDelPadrone(nuovo),
+                         sonoIlPadrone: nuovo.hostID == mioID, invitati: (stato?.invitati ?? []).union(invitatiQui), annuncio: annuncio)
         seguiAutoplay(nuovo)
         Task { [weak self] in await self?.allinea() }
     }
@@ -317,6 +328,11 @@ final class JamVera: ServizioJam {
         // un server di prima non conosce `queue.autoplay`: la coda finirà com'era, senza un avviso a ogni tentativo
         if codice == .unknownType, let inviato = inviatoAutoplay, Date().timeIntervalSince(inviato) < 10 {
             senzaAutoplay = true
+            return
+        }
+        // un ospite che non è amico di chi ospita, con «Only friends add songs»: si dice quello, non «solo chi ospita»
+        if codice == .forbidden, let stato, !stato.sonoIlPadrone, stato.ospitiAggiungono, stato.soloAmiciAggiungono, !stato.amicoDelPadrone {
+            rifiuto = "In this jam, only the host's friends add songs."
             return
         }
         rifiuto = TestiJam.frase(codice)

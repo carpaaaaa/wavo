@@ -579,8 +579,9 @@ enum ProvaServer {
         }
 
         // 13e. il profilo vivo: stato scritto e nota veloce (miei e dell'amico) nei profili e negli elenchi; cosa ascolta
-        // l'amico e la stanza che ospita sul suo profilo; «Join their jam»; «Listen with me» (stanza mia, brano suo alla sua
-        // posizione, invito); la privacy che toglie ascolto e stanza
+        // l'amico e la stanza che ospita sul suo profilo; «Join their jam»; «Invite to jam» (stanza mia, nessun brano, invito);
+        // «Listen along» (la sua sessione, lui mi vede fra chi lo ascolta, un comando a mano mi stacca); la privacy che toglie
+        // ascolto e stanza
         if !idB.isEmpty {
             var vivi: [String: Any] = [:]
             var bene = true
@@ -656,14 +657,11 @@ enum ProvaServer {
                 app.servizi.jam = jamEntra
                 try await jamEntra.entra(codice: codiceB)
                 controlla("join_their_jam", jamEntra.stato?.codice == codiceB && jamEntra.stato?.sonoIlPadrone == false, jamEntra.stato?.codice ?? "nil")
-                // chi è ospite di una stanza non sua non può cambiare cosa suona: «Listen with me» lo dice invece di fallire in silenzio
-                do {
-                    try await jamEntra.ascolta(con: Converti.persona(CompactUser(id: idB, handle: handleB, displayName: "Ben"), .amico, server.client),
-                                               brano: brani[6], posizione: 46)
-                    controlla("listen_with_me_blocked_for_guest", false, "no error")
-                } catch {
-                    controlla("listen_with_me_blocked_for_guest", error.localizedDescription.hasPrefix("You're in someone else's jam"), error.localizedDescription)
-                }
+                // «Invite to jam» da ospite di una stanza non sua: l'invito è per quella stanza, e la musica non cambia
+                let codaPrima = jamEntra.stato?.coda.count ?? -1
+                try await jamEntra.invitaInJam(Converti.persona(CompactUser(id: idB, handle: handleB, displayName: "Ben"), .amico, server.client))
+                controlla("invite_to_jam_as_guest_keeps_music", jamEntra.stato?.codice == codiceB && jamEntra.stato?.coda.count == codaPrima,
+                          [jamEntra.stato?.codice ?? "nil", "\(jamEntra.stato?.coda.count ?? -1)"])
                 await jamEntra.esci()
                 try await stanzaB.end()
                 await stanzaB.leave()
@@ -671,39 +669,56 @@ enum ProvaServer {
                 let chiusa = try await sociale.profilo(handle: handleB)
                 controlla("closed_room_code_gone", chiusa.vivo.stanza == nil, chiusa.vivo.stanza ?? "nil")
 
-                // «Listen with me»: B suona brani[6] dalla posizione detta; A apre la sua stanza, ci mette il brano alla
-                // posizione di B e invita B; B entra da un client suo e si ritrova dov'è A
-                _ = try? await clientB.putPresence(track: brani[6], positionMs: 60_000, playing: true)
-                let vistoDaA = try await sociale.profilo(handle: handleB)
+                // «Invite to jam»: A apre la sua stanza e invita B, senza mettere brani e senza cambiare la musica
                 let persona = Converti.persona(CompactUser(id: idB, handle: handleB, displayName: "Ben"), .amico, server.client)
-                let jamAscolta = JamVera(client: server.client, lettore: app.lettore)
-                app.servizi.jam = jamAscolta
-                if let ascolto = vistoDaA.vivo.ascolto {
-                    try await jamAscolta.ascolta(con: persona, brano: ascolto.brano, posizione: ascolto.posizioneOra())
-                }
-                let codiceA = jamAscolta.stato?.codice ?? ""
-                controlla("listen_with_me_room_opened", !codiceA.isEmpty && jamAscolta.stato?.sonoIlPadrone == true && jamAscolta.stato?.invitati.contains(idB) == true, codiceA)
-                let coda = await aspetta(6) { jamAscolta.stato?.corrente?.key == brani[6].key }
-                controlla("listen_with_me_track_current", coda, jamAscolta.stato?.corrente?.title ?? "nil")
+                let jamInvita = JamVera(client: server.client, lettore: app.lettore)
+                app.servizi.jam = jamInvita
+                try await jamInvita.invitaInJam(persona)
+                let codiceA = jamInvita.stato?.codice ?? ""
+                controlla("invite_to_jam_opens_my_room", !codiceA.isEmpty && jamInvita.stato?.sonoIlPadrone == true
+                          && jamInvita.stato?.invitati.contains(idB) == true && jamInvita.stato?.coda.isEmpty == true, codiceA)
                 let notificheB = try await clientB.notifications(limit: 10)
                 let invitoArrivato = notificheB.items.contains { notifica in
                     if case .jamInvite(let c) = notifica.payload { return c == codiceA } else { return false }
                 }
-                controlla("listen_with_me_invite_reached_friend", invitoArrivato)
-                let ospiteB = JamClient(client: clientB)
-                try await ospiteB.join(code: codiceA)
-                // la posizione della stanza: partita da quella di B (60 s) più il tempo passato
-                var posizioneStanza = -1.0
-                _ = await aspetta(6) {
-                    guard let punto = await ospiteB.expectedPosition() else { return false }
-                    posizioneStanza = Double(punto.positionMs) / 1000
-                    return punto.playing && posizioneStanza >= 59 && posizioneStanza < 90
-                }
-                vivi["room_position_seconds"] = posizioneStanza
-                controlla("listen_with_me_position_near_friend", posizioneStanza >= 59 && posizioneStanza < 90, posizioneStanza)
-                // chi entra non fa ricominciare la sequenza: una seconda volta aggiunge un altro brano e basta
-                await ospiteB.leave()
-                await jamAscolta.esci()
+                controlla("invite_to_jam_reached_friend", invitoArrivato)
+                // «Only friends add songs»: l'impostazione va e torna dalla stanza
+                try await jamInvita.imposta(soloAmiciAggiungono: true)
+                let soloAmici = await aspetta(4) { jamInvita.stato?.soloAmiciAggiungono == true }
+                controlla("jam_only_friends_add_setting", soloAmici)
+                await jamInvita.esci()
+
+                // «Listen along»: B suona brani[6] da 60 s; A segue la sua sessione, B lo vede fra chi lo ascolta, A smette
+                _ = try? await clientB.putPresence(track: brani[6], positionMs: 60_000, playing: true)
+                let vistoDaA = try await sociale.profilo(handle: handleB)
+                controlla("listen_along_offered_to_friend", vistoDaA.vivo.puoiAscoltare, vistoDaA.vivo.puoiAscoltare)
+                app.insieme.rete = { server.rete }
+                app.insieme.lasciaLaJam = nil
+                try await app.insieme.inizia(con: persona)
+                controlla("listen_along_following", app.insieme.con?.id == idB && app.lettore.corrente?.key == brani[6].key,
+                          app.lettore.corrente?.title ?? "nil")
+                let ascoltatoriB = try await clientB.myListeners()
+                controlla("listen_along_host_sees_listener", ascoltatoriB.count == 1 && ascoltatoriB.people.first?.user.handle == server.account.account?.handle,
+                          ascoltatoriB.people.map(\.user.handle))
+                let pulseConGente = try await clientB.pulse()
+                controlla("listen_along_in_pulse", pulseConGente.listeners.count == 1, pulseConGente.listeners.count)
+                // B passa a un altro brano e lo ferma: A lo segue al giro dopo (ogni 12 s) e continua a seguirlo
+                _ = try? await clientB.putPresence(track: brani[7], positionMs: 5_000, playing: false)
+                let cambiato = await aspetta(18) { app.lettore.corrente?.key == brani[7].key }
+                controlla("listen_along_follows_track_change", cambiato && app.insieme.con?.id == idB,
+                          app.lettore.corrente?.title ?? "nil")
+                let fermo = await aspetta(5) { !app.lettore.suona }
+                controlla("listen_along_follows_pause", fermo && app.insieme.con?.id == idB, app.lettore.suona)
+                // un comando a mano vuol dire «ascolto per conto mio»: si smette di seguire, e B non mi vede più
+                app.lettore.avanti()
+                let uscito = await aspetta(4) { ((try? await clientB.myListeners())?.count ?? -1) == 0 }
+                controlla("listen_along_manual_skip_stops", app.insieme.con == nil && uscito)
+                // B chiude a tutti: niente tasto e niente sessione
+                _ = try await clientB.updateProfile(ProfilePatch(privacy: PrivacyPatch(listenAlong: .off)))
+                let chiuso = try await sociale.profilo(handle: handleB)
+                let negato = (try? await server.rete.sessione(di: persona)) ?? nil
+                controlla("listen_along_off_hides_it", !chiuso.vivo.puoiAscoltare && negato == nil)
+                _ = try await clientB.updateProfile(ProfilePatch(privacy: PrivacyPatch(listenAlong: .friends)))
 
                 // la privacy: B spegne la condivisione, e sul suo profilo non c'è né ascolto né stanza
                 let stanzaB2 = JamClient(client: clientB)
@@ -892,7 +907,7 @@ enum ProvaServer {
         if let indirizzo, let (dati, risposta) = try? await URLSession.shared.data(from: indirizzo),
            (risposta as? HTTPURLResponse)?.statusCode == 200, !dati.isEmpty {
             let file = cartella.appendingPathComponent(nome + ".jpg")
-            if (try? dati.write(to: file)) != nil { return file }
+            if (try? dati.write(to: file)) != nil { return Indirizzi.scelto(file) }
         }
         guard let tela = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4,
                                           hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
@@ -903,7 +918,7 @@ enum ProvaServer {
         NSGraphicsContext.restoreGraphicsState()
         let file = cartella.appendingPathComponent(nome + ".png")
         guard let dati = tela.representation(using: .png, properties: [:]), (try? dati.write(to: file)) != nil else { return nil }
-        return file
+        return Indirizzi.scelto(file)
     }
 
     private static func riassunto(_ p: Profilo) -> [String: Any] {

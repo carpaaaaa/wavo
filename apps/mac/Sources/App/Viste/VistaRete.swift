@@ -282,6 +282,8 @@ struct TesseraRete: View {
     @State private var elenco: ElencoRete?
     @State private var scelte = ImpostazioniRete()
     @State private var lette = false
+    /// Se condivido quello che ascolto (l'interruttore accanto, nella pagina Amici): senza, non c'è una sessione da seguire.
+    var condivido = true
 
     var body: some View {
         let rete = app.servizi.rete
@@ -291,7 +293,9 @@ struct TesseraRete: View {
                     seguaci(rete)
                     riservatezza
                 }
-                .task { if let nuove = try? await rete.impostazioni() { scelte = nuove } }
+                .task {
+                    if let nuove = try? await rete.impostazioni() { scelte = nuove }
+                }
                 .onDisappear { Task { await rete.segnaLette() } }
             }
         }
@@ -348,6 +352,14 @@ struct TesseraRete: View {
                              valore: Binding(get: { scelte.mostraNumeri }, set: { scelte.mostraNumeri = $0; salva() }))
             RigaScelta(titolo: "React to my songs", valore: Binding(get: { scelte.chiReagisce }, set: { scelte.chiReagisce = $0; salva() }),
                        voci: [(.amici, "Friends"), (.amiciESeguaci, "Friends and followers"), (.nessuno, "Nobody")])
+            // seguire la mia sessione: chi lo fa compare fra chi mi sta ascoltando, accanto al brano in corso
+            RigaScelta(titolo: "Listen along with me", valore: Binding(get: { scelte.chiAscolta }, set: { scelte.chiAscolta = $0; salva() }),
+                       voci: [(.tutti, "Everyone"), (.amiciESeguaci, "Friends and followers"), (.amici, "Friends"), (.nessuno, "Nobody")])
+                .disabled(!condivido)
+                .opacity(condivido ? 1 : 0.5)
+            if !condivido {
+                Text("Turn on Share what I listen to first").carattere(12).foregroundStyle(Tema.inchiostro2)
+            }
         }
     }
 

@@ -7,12 +7,14 @@ extension APIClient {
     struct CreateJamBody: Encodable, Sendable {
         var guestsCanAdd: Bool?
         var guestsCanControl: Bool?
+        var onlyFriendsAdd: Bool? = nil
         var listing: JamListing?
 
         enum CodingKeys: String, CodingKey {
             case title, description
             case guestsCanAdd = "guests_can_add"
             case guestsCanControl = "guests_can_control"
+            case onlyFriendsAdd = "only_friends_add"
             case isPublic = "public"
         }
 
@@ -20,6 +22,7 @@ extension APIClient {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encodeIfPresent(guestsCanAdd, forKey: .guestsCanAdd)
             try c.encodeIfPresent(guestsCanControl, forKey: .guestsCanControl)
+            try c.encodeIfPresent(onlyFriendsAdd, forKey: .onlyFriendsAdd)
             // una stanza senza niente da dire si apre come prima: nessun campo dei membri
             guard let listing, !listing.isEmpty else { return }
             try c.encodeIfPresent(listing.title, forKey: .title)
@@ -54,8 +57,8 @@ extension APIClient {
     /// `POST /v1/jams`: apre una stanza. Se ne ospiti già una il server risponde `already_hosting` col suo codice:
     /// lo si legge con `APIError.hostedJamCode`. `listing` (titolo, riga, pubblica) è dei membri: senza il diritto il
     /// server risponde 403 `members_only` (`APIError.isMembersOnly`); una stanza pubblica vuole un titolo.
-    public func createJam(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil, listing: JamListing? = nil) async throws -> JamCreated {
-        try await json("POST", ["jams"], body: CreateJamBody(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl, listing: listing))
+    public func createJam(guestsCanAdd: Bool? = nil, guestsCanControl: Bool? = nil, onlyFriendsAdd: Bool? = nil, listing: JamListing? = nil) async throws -> JamCreated {
+        try await json("POST", ["jams"], body: CreateJamBody(guestsCanAdd: guestsCanAdd, guestsCanControl: guestsCanControl, onlyFriendsAdd: onlyFriendsAdd, listing: listing))
     }
 
     /// `PATCH /v1/jams/:code`: cambia titolo, riga e pubblica (solo chi ospita: 403 `not_host` agli altri). Risponde come

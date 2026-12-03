@@ -22,6 +22,8 @@ enum Avvio {
         if let file = ProcessInfo.processInfo.environment["PROVA_IMPORTA_FILE"] { Importazione.provaSenzaFinestre(file: file) }
         // prova del ritaglio senza finestre: ritaglia e ruota un'immagine asimmetrica e rilegge i byte salvati
         if let resoconto = ProcessInfo.processInfo.environment["PROVA_RITAGLIO_TEST"] { ProvaRitaglio.esegui(resoconto) }
+        // prova della coda senza finestre: la stessa canzone due volte non fa girare in tondo
+        if let resoconto = ProcessInfo.processInfo.environment["PROVA_CODA"] { ProvaCoda.esegui(resoconto) }
         #endif
         if let percorso = ProcessInfo.processInfo.environment["SCATTO"] {
             Scatto.esegui(percorso: percorso)
@@ -204,6 +206,13 @@ enum Scatto {
             } else if modello.perTe.indices.contains(posto) {
                 modello.lettore.suona(modello.perTe[posto], coda: modello.perTe)
             }
+            #if DEBUG
+            // `PROVA_INSIEME=giuli`: come se si stesse seguendo la sessione di quell'amico. Dopo il brano di prova, che
+            // altrimenti varrebbe come «ascolto per conto mio» e farebbe smettere subito
+            if let handle = ambiente["PROVA_INSIEME"], let persona = MondoProva.comune.persona(handle) {
+                try? await modello.insieme.inizia(con: persona)
+            }
+            #endif
             if vero {
                 // quanto ci vuole perché il brano si senta: il primo istante in cui la posizione supera due decimi
                 let attesa = Double(ambiente["SCATTO_ATTESA"] ?? "") ?? 14
@@ -294,7 +303,8 @@ enum Scatto {
                                             "automaticiInCoda": modello.lettore.automatici.count]
                 try? JSONSerialization.data(withJSONObject: fatti, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: percorso + ".json"))
             }
-            if !vero { modello.lettore.cerca(a: 4.6) }
+            // seguendo qualcuno il punto è il suo: un salto qui varrebbe «ascolto per conto mio» (`PROVA_INSIEME`)
+            if !vero, modello.insieme.con == nil { modello.lettore.cerca(a: 4.6) }
             #if DEBUG
             // `PROVA_GIA_IN=<id>`: il brano che suona sta già in quella playlist (il selettore lo segna con la spunta)
             if let id = ambiente["PROVA_GIA_IN"], let brano = modello.lettore.corrente {

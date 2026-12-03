@@ -138,6 +138,12 @@ struct LettoreBarra: View {
     private func extra(_ lettore: Lettore) -> some View {
         @Bindable var lettore = lettore
         return HStack(spacing: 4) {
+            // «Listen along»: chi seguo e chi segue me (Design/Insieme.swift), il nome di chi seguo prima. Stanno qui perché a sinistra il titolo
+            // e le reazioni riempiono già la barra; con poco posto si stringono
+            InsiemeChip()
+                .layoutPriority(1)
+            AscoltatoriChip()
+                .padding(.trailing, 4)
             PulsanteIcona(nome: "quote.bubble", etichetta: "Lyrics",
                           colore: app.testoAperto ? aspetto.accentoTesto(schema) : Tema.inchiostro2) {
                 guard lettore.haBrano else { return }
@@ -158,7 +164,7 @@ struct LettoreBarra: View {
                 .frame(width: 26)
                 .padding(.leading, 4)
             Regolo(valore: $lettore.volume, etichetta: "Volume")
-                .frame(width: 84)
+                .frame(minWidth: 36, maxWidth: 84)
         }
     }
 }

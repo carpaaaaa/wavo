@@ -151,17 +151,25 @@ public actor SpotifyWebLibrary: SpotifyLibraryReading {
         var items: [ImportedTrack] = []
         var skipped = 0
         var offset = 0
+        var askedAgain = false
         for _ in 0..<Self.maxPages {
             var patch = base
             patch["offset"] = offset
             patch["limit"] = Self.pageSize
             let page = JSON.parse(try await transport.query(operation: operation, patch: Self.patch(patch), teach: teach))
             let read = Self.tracks(in: page)
+            let total = Self.totalCount(in: page) ?? 0
+            // una pagina vuota prima del totale è un intoppo del lettore, non la fine: la si chiede di nuovo una volta,
+            // poi si va avanti. Prima la lettura si fermava lì e la playlist arrivava monca, senza dirlo.
+            if read.items.isEmpty && read.skipped == 0 && offset < total && !askedAgain {
+                askedAgain = true
+                continue
+            }
+            askedAgain = false
             items += read.items
             skipped += read.skipped
-            let total = Self.totalCount(in: page) ?? 0
             offset += Self.pageSize
-            if read.items.isEmpty && read.skipped == 0 || offset >= total { break }
+            if offset >= total { break }
         }
         return (items, skipped)
     }

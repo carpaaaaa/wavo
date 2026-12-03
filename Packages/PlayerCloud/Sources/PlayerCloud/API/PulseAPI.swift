@@ -9,13 +9,15 @@ public struct Pulse: Decodable, Sendable {
     public var reactions: ReceivedReactions?
     /// Vero se il server manda il campo delle reazioni (anche vuoto): sa di follower e reazioni. Falso per i server di prima.
     public var supportsSocial: Bool
+    /// Chi sta seguendo la mia sessione adesso; vuoto anche per i server di prima.
+    public var listeners: Listeners
     /// Ogni quanti secondi rifare questo controllo, con la finestra davanti.
     public var pulseSeconds: Int
     /// Ogni quanti secondi, mentre suona e non cambia niente, ripetere la presenza.
     public var presenceSeconds: Int
 
     private enum CodingKeys: String, CodingKey {
-        case notifications, activity, reactions
+        case notifications, activity, reactions, listeners
         case pulseSeconds = "pulse_seconds"
         case presenceSeconds = "presence_seconds"
     }
@@ -28,6 +30,7 @@ public struct Pulse: Decodable, Sendable {
         activity = try c.decode(Items.self, forKey: .activity).items
         reactions = try c.decodeIfPresent(ReceivedReactions.self, forKey: .reactions)
         supportsSocial = c.contains(.reactions)
+        listeners = (try? c.decodeIfPresent(Listeners.self, forKey: .listeners)) ?? .none
         pulseSeconds = try c.decodeIfPresent(Int.self, forKey: .pulseSeconds) ?? 120
         presenceSeconds = try c.decodeIfPresent(Int.self, forKey: .presenceSeconds) ?? 300
     }

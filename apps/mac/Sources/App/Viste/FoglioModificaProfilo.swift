@@ -44,6 +44,8 @@ struct FoglioModificaProfilo: View {
     @State private var bozza = Profilo(nome: "", handle: "", bio: "", sfumatura: Coppia.tutte[0].tinte, badge: [], vetrina: [],
                                        amici: 0, oreStagione: 0, giorniDiFila: 0)
     @State private var riservatezza = Riservatezza()
+    /// Le scelte come le ha date il server; nil se la lettura non è riuscita (allora `riservatezza` sono i valori di serie).
+    @State private var riservatezzaLetta: Riservatezza?
     @State private var legami: [LegameBozza] = []
     @State private var discord = ""
     @State private var esitoHandle: EsitoHandle?
@@ -759,7 +761,14 @@ struct FoglioModificaProfilo: View {
             RigaInterruttore(titolo: "Appear on the leaderboard", sotto: "Without it you still listen, but your name isn't there", valore: $riservatezza.inClassifica)
             RigaInterruttore(titolo: "Show profile views", sotto: "Everyone sees the number next to the eye", valore: $riservatezza.mostraVisite)
             RigaInterruttore(titolo: "Appear in search", sotto: "Without it, only people who know your @name can add you", valore: $riservatezza.trovabile)
-            RigaInterruttore(titolo: "Share my taste", sotto: "Your friends see how much your music matches theirs: top artists and genres, nothing else", valore: $riservatezza.condividiGusti)
+            RigaInterruttore(titolo: "Share my taste", sotto: "People see how much your music matches theirs: top artists and genres, nothing else", valore: $riservatezza.condividiGusti)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Who sees my taste").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
+                SegmentiPiano(voci: [(false, "Friends"), (true, "Everyone")], scelta: $riservatezza.gustiATutti)
+                    .frame(width: 260)
+            }
+            .disabled(!riservatezza.condividiGusti)
+            .opacity(riservatezza.condividiGusti ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Who can send you friend requests").carattere(13, .semi).foregroundStyle(Tema.inchiostro)
                 SegmentiPiano(voci: [(Riservatezza.Richieste.tutti, "Everyone"), (.amiciDiAmici, "Friends of friends"), (.nessuno, "No one")],
@@ -790,7 +799,7 @@ struct FoglioModificaProfilo: View {
         if let voluta = Self.prossimaScheda { scheda = voluta; Self.prossimaScheda = nil }
         if let subito = app.profilo { prepara(subito) }
         if let profilo = try? await app.servizi.sociale.profilo(handle: nil) { prepara(profilo) }
-        if let scelte = try? await app.servizi.sociale.riservatezza() { riservatezza = scelte }
+        if let scelte = try? await app.servizi.sociale.riservatezza() { riservatezza = scelte; riservatezzaLetta = scelte }
         pronto = true
         // solo nelle prove: `PROVA_INDIZIO=<id>` fa come se si toccasse quella decorazione
         if let id = Prova.valore("PROVA_INDIZIO") { sceglieDecorazione(AvatarDecoration(rawValue: id)) }
@@ -881,7 +890,8 @@ struct FoglioModificaProfilo: View {
         modifica.vetrina = bozza.vetrina
         modifica.legami = pronti
         modifica.discord = discord
-        let scelte = riservatezza
+        let toccate = riservatezza
+        let letta = riservatezzaLetta
         let vivoPrima = originale.vivo, vivoDopo = bozza.vivo
         // quello che parte adesso: i passi riusciti lo fanno diventare l'originale, uno alla volta
         let inviata = bozza
@@ -891,8 +901,15 @@ struct FoglioModificaProfilo: View {
             var fatti: Set<PassoSalvataggio> = []
             do {
                 // prima la riservatezza: il profilo che torna dal salvataggio la segue già (le visite nascoste, per esempio)
-                try await app.servizi.sociale.salva(scelte)
-                await app.gusti.impostato(scelte.condividiGusti, app)
+                // mai lette: si riprova adesso, e vale solo quello che la persona ha toccato; se ancora non si leggono,
+                // la riservatezza resta com'è sul server invece di tornare ai valori di serie
+                let vere: Riservatezza? = if let letta { letta } else { try? await app.servizi.sociale.riservatezza() }
+                if let vere {
+                    let scelte = letta == nil ? Riservatezza.unite(vere: vere, toccate: toccate) : toccate
+                    try await app.servizi.sociale.salva(scelte)
+                    await app.gusti.impostato(scelte.condividiGusti, app)
+                    riservatezzaLetta = scelte
+                }
                 var salvato = try await app.servizi.sociale.salva(modifica) { passo in
                     fatti.insert(passo)
                     avanza(passo, inviata: inviata)
@@ -1053,6 +1070,7 @@ struct SceltaImmagine: View {
     }
 
     private func usa(_ file: URL) {
+        Indirizzi.scelto(file)
         if let ritaglia { ritaglia(file) } else { url = file }
     }
 }

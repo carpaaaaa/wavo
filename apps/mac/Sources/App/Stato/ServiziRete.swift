@@ -115,10 +115,42 @@ struct PaginaPersoneRete {
 struct ImpostazioniRete: Hashable {
     enum ChiSegue: String, CaseIterable, Hashable { case tutti, nessuno }
     enum ChiReagisce: String, CaseIterable, Hashable { case amici, amiciESeguaci, nessuno }
+    enum ChiAscolta: String, CaseIterable, Hashable { case tutti, amiciESeguaci, amici, nessuno }
 
     var chiMiSegue: ChiSegue = .tutti
     var mostraNumeri = true
     var chiReagisce: ChiReagisce = .amici
+    /// Chi può seguire la mia sessione («Listen along»): serve anche che condivida quello che ascolto.
+    var chiAscolta: ChiAscolta = .amici
+}
+
+// MARK: - Ascoltare insieme
+
+/// La sessione di chi sto ascoltando, all'istante `letta`: il brano, se suona, dov'era e quante persone la seguono.
+struct SessioneInsieme: Hashable {
+    var persona: Persona
+    var brano: Track
+    var suona: Bool
+    /// Dov'era, in secondi, all'istante `letta`.
+    var posizione: Double
+    var letta: Date
+    /// Quante persone la stanno ascoltando, io compreso.
+    var ascoltatori: Int
+
+    /// Dov'è arrivata adesso: la posizione di allora più il tempo passato, solo se suona, mai oltre la fine.
+    func posizioneOra(_ ora: Date = Date()) -> Double {
+        guard suona else { return posizione }
+        let tanto = posizione + max(0, ora.timeIntervalSince(letta))
+        return brano.duration.map { min(tanto, $0) } ?? tanto
+    }
+}
+
+/// Chi sta ascoltando la mia sessione adesso: il numero vero e le prime persone, dal primo arrivato.
+struct Ascoltatori: Hashable {
+    var quanti = 0
+    var persone: [Persona] = []
+
+    static let nessuno = Ascoltatori()
 }
 
 // MARK: - Novità
@@ -232,6 +264,15 @@ struct PaginaAttivita {
     func reagisci(a amico: Persona, brano: Track, con reazione: Reazione?) async throws
     /// Le reazioni arrivate al brano che sto ascoltando adesso.
     var ricevute: ReazioniRicevute? { get }
+
+    // Ascoltare insieme
+    /// La sessione di quella persona adesso, e mi tiene fra chi la ascolta. Nullo se non c'è più o non posso seguirla
+    /// (il server non dice quale delle due: è lo stesso 404).
+    func sessione(di persona: Persona) async throws -> SessioneInsieme?
+    /// Smetto di ascoltarla: esco subito dalla sua lista.
+    func lasciaSessione(di persona: Persona) async
+    /// Chi sta ascoltando me adesso (dal controllo periodico: nessuna richiesta in più).
+    var ascoltatori: Ascoltatori { get }
 
     // Novità
     var novita: [Novita] { get }

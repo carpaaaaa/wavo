@@ -212,6 +212,7 @@ final class ServerSociale: ServizioSociale {
         if let voce = await tavola?.entries.first(where: { $0.user.id == utente.id }) { profilo.oreStagione = voce.seconds / 3600 }
         // cosa ascolta e la stanza che ospita arrivano col profilo stesso (solo per un amico che condivide): niente richieste in più
         profilo.vivo = Converti.vivo(status: utente.status, note: utente.note, ascolto: utente.nowPlaying, stanza: utente.jam)
+        profilo.vivo.puoiAscoltare = utente.canListenAlong
         profilo.ascolta = utente.nowPlaying?.track
         profilo.suona = utente.nowPlaying?.playing ?? false
         // le mie reazioni e se la persona le accetta stanno nell'attività degli amici: una richiesta, solo per un amico
@@ -402,6 +403,7 @@ final class ServerSociale: ServizioSociale {
         r.mostraVisite = p.showViews
         r.trovabile = p.discoverable
         r.condividiGusti = p.shareTaste
+        r.gustiATutti = p.tasteAudience == .everyone
         r.richieste = switch p.friendRequests {
         case .nobody: .nessuno
         case .friendsOfFriends: .amiciDiAmici
@@ -426,6 +428,7 @@ final class ServerSociale: ServizioSociale {
         if ora.mostraVisite != riservatezza.mostraVisite { patch.showViews = riservatezza.mostraVisite }
         if ora.trovabile != riservatezza.trovabile { patch.discoverable = riservatezza.trovabile }
         if ora.condividiGusti != riservatezza.condividiGusti { patch.shareTaste = riservatezza.condividiGusti }
+        if ora.gustiATutti != riservatezza.gustiATutti { patch.tasteAudience = riservatezza.gustiATutti ? .everyone : .friends }
         if ora.richieste != riservatezza.richieste {
             patch.friendRequests = switch riservatezza.richieste {
             case .tutti: .everyone

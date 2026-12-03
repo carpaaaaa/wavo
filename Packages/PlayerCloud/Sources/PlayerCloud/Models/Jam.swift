@@ -7,20 +7,25 @@ public struct JamSettings: Codable, Hashable, Sendable {
     public var guestsCanAdd: Bool
     /// Gli ospiti possono comandare la riproduzione (di base no).
     public var guestsCanControl: Bool
+    /// Con `guestsCanAdd`, aggiungono solo gli amici di chi ospita; gli altri entrano e ascoltano (di base no; manca
+    /// da un server di prima: no).
+    public var onlyFriendsAdd: Bool
 
-    public init(guestsCanAdd: Bool = true, guestsCanControl: Bool = false) {
-        self.guestsCanAdd = guestsCanAdd; self.guestsCanControl = guestsCanControl
+    public init(guestsCanAdd: Bool = true, guestsCanControl: Bool = false, onlyFriendsAdd: Bool = false) {
+        self.guestsCanAdd = guestsCanAdd; self.guestsCanControl = guestsCanControl; self.onlyFriendsAdd = onlyFriendsAdd
     }
 
     enum CodingKeys: String, CodingKey {
         case guestsCanAdd = "guests_can_add"
         case guestsCanControl = "guests_can_control"
+        case onlyFriendsAdd = "only_friends_add"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         guestsCanAdd = try c.decodeIfPresent(Bool.self, forKey: .guestsCanAdd) ?? true
         guestsCanControl = try c.decodeIfPresent(Bool.self, forKey: .guestsCanControl) ?? false
+        onlyFriendsAdd = try c.decodeIfPresent(Bool.self, forKey: .onlyFriendsAdd) ?? false
     }
 }
 
@@ -379,8 +384,11 @@ public struct JamState: Codable, Hashable, Sendable {
     /// Vero se questa persona può comandare la riproduzione.
     public func canControl(_ userID: String) -> Bool { isHost(userID) || settings.guestsCanControl }
 
-    /// Vero se questa persona può aggiungere brani.
-    public func canAdd(_ userID: String) -> Bool { isHost(userID) || settings.guestsCanAdd }
+    /// Vero se questa persona può aggiungere brani. `friendOfHost`: se è amica di chi ospita (conta solo con
+    /// `onlyFriendsAdd`; chi non lo sa passa falso e sbaglia per difetto, mai lasciando provare chi verrebbe rifiutato).
+    public func canAdd(_ userID: String, friendOfHost: Bool = false) -> Bool {
+        isHost(userID) || (settings.guestsCanAdd && (!settings.onlyFriendsAdd || friendOfHost))
+    }
 
     /// Quanti elementi vengono dopo quello in corso; nullo se non c'è niente in corso.
     public var upcomingCount: Int? {

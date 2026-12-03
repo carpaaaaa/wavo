@@ -229,6 +229,7 @@ final class DepositoSequenze {
     }
 
     private nonisolated static func leggi(_ url: URL) async -> Data? {
+        guard Indirizzi.siApre(url) else { return nil }
         if url.isFileURL { return try? Data(contentsOf: url) }
         return try? await URLSession.shared.data(from: url).0
     }
@@ -275,6 +276,8 @@ final class VistaAnimata: NSView {
     private let strato = CALayer()
     private var url: URL?
     private var gradinoCaricato = 0
+    /// Quante volte si è riprovato a leggere questa immagine dopo un errore.
+    private var tentativi = 0
     private var sequenza: SequenzaImmagine?
     private var indice = 0
     private var timer: Timer?
@@ -309,6 +312,7 @@ final class VistaAnimata: NSView {
         guard nuovo != url else { return }
         url = nuovo
         gradinoCaricato = 0
+        tentativi = 0
         azzera()
         carica()
     }
@@ -333,8 +337,21 @@ final class VistaAnimata: NSView {
         compito?.cancel()
         compito = Task { [weak self] in
             let trovata = await DepositoSequenze.comune.sequenza(per: url, destinazione: destinazione, scala: scala, sfocatura: sfocatura)
-            guard !Task.isCancelled, let self, self.url == url, let trovata else { return }
-            self.arriva(trovata)
+            guard !Task.isCancelled, let vista = self, vista.url == url else { return }
+            guard let trovata else {
+                // la rete ha mancato un colpo: prima la foto restava vuota per sempre, perché lo stesso gradino non si
+                // richiedeva più. Si riprova poco dopo, qualche volta e non di più. Il gradino resta segnato intanto,
+                // così i ridisegni della vista non la richiedono a ogni passaggio.
+                guard vista.tentativi < 3 else { return }
+                vista.tentativi += 1
+                let attesa = Double(vista.tentativi) * 10
+                try? await Task.sleep(for: .seconds(attesa))
+                guard !Task.isCancelled, let vista = self, vista.url == url else { return }
+                vista.gradinoCaricato = 0
+                vista.carica()
+                return
+            }
+            vista.arriva(trovata)
         }
     }
 
