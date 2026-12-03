@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import WebKit
 
 /// Quello che una piastra racconta mentre lavora.
@@ -33,6 +34,7 @@ public struct WebDeckTimings: Sendable, Equatable {
 /// lo stato diventa `blocked` e ci si ferma lì: non si riprova e non si aggira.
 @MainActor
 public final class WebDeck: NSObject {
+    public static let registro = Logger(subsystem: "com.carpa.wavo", category: "comandi")
     public struct Configuration: Sendable {
         /// Toglie la pubblicità come fa il browser del proprietario (vedi `WebAds`). Spenta, la pubblicità suona e basta.
         public var blockAds: Bool
@@ -127,6 +129,10 @@ public final class WebDeck: NSObject {
         config.websiteDataStore = dataStore
         // i comandi arrivano dal nativo, non da un clic nella pagina
         config.mediaTypesRequiringUserActionForPlayback = []
+        // la vista è nascosta: di serie WebKit addormenta la sua pagina appena smette di suonare, e i comandi del sistema
+        // (pausa e play dal notch, tasti multimediali), che arrivano alla pagina, restavano in coda per secondi e poi
+        // partivano tutti insieme, anche dentro al brano dopo. La pagina resta sveglia anche ferma.
+        config.preferences.inactiveSchedulingPolicy = .none
         config.applicationNameForUserAgent = WebIdentity.applicationName
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
@@ -678,7 +684,9 @@ public final class WebDeck: NSObject {
             break
         case "remote":
             // niente controllo del brano: il comando è per l'app, qualunque cosa abbia dentro la piastra
-            if let text = m["what"] as? String, let command = WebRemoteCommand(page: text) { emit(.remote(command)) }
+            let text = m["what"] as? String ?? ""
+            Self.registro.notice("comando dalla pagina \(text, privacy: .public) alla piastra \(self.name, privacy: .public), stato \(String(describing: self.state), privacy: .public)")
+            if let command = WebRemoteCommand(page: text) { emit(.remote(command)) }
         case "error":
             guard token == generation, let w = wanted else { return }
             if case .blocked = state { return }

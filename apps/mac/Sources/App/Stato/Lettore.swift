@@ -1,6 +1,7 @@
 import Foundation
 import PlayerModels
 import PlayerWeb
+import OSLog
 import PlayerCore
 import PlayerAudio
 import SwiftUI
@@ -340,6 +341,7 @@ final class Lettore {
         if let ultimo = ultimoComandoDiSistema, ultimo.comando == comando, ultimo.dallaPagina != dallaPagina,
            adesso.timeIntervalSince(ultimo.quando) < 0.5 { return }
         ultimoComandoDiSistema = (comando, dallaPagina, adesso)
+        WebDeck.registro.notice("comando \(String(describing: comando), privacy: .public) \(dallaPagina ? "dalla pagina" : "dal ponte", privacy: .public), suona \(self.suona, privacy: .public)")
         switch comando {
         case .play: if !suona { alterna() }
         case .pause: if suona { alterna() }

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import PlayerAudio
 import PlayerModels
 import PlayerWeb
@@ -65,13 +66,33 @@ final class RiproduzioneDiSistema {
         return "data:\(tipo);base64,\(dati.base64EncodedString())"
     }
 
+    /// La copertina in JPEG col lato lungo al massimo di `lato` pixel; se è già piccola o non si legge resta com'è.
+    nonisolated static func rimpicciolita(_ dati: Data, lato: Int = 600) -> Data {
+        guard let sorgente = CGImageSourceCreateWithData(dati as CFData, nil),
+              let proprieta = CGImageSourceCopyPropertiesAtIndex(sorgente, 0, nil) as? [CFString: Any],
+              let larga = proprieta[kCGImagePropertyPixelWidth] as? Int, let alta = proprieta[kCGImagePropertyPixelHeight] as? Int,
+              max(larga, alta) > lato || dati.count > 400_000 else { return dati }
+        let opzioni: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                       kCGImageSourceCreateThumbnailWithTransform: true,
+                                       kCGImageSourceThumbnailMaxPixelSize: lato]
+        guard let piccola = CGImageSourceCreateThumbnailAtIndex(sorgente, 0, opzioni as CFDictionary) else { return dati }
+        let uscita = NSMutableData()
+        guard let destinazione = CGImageDestinationCreateWithData(uscita, "public.jpeg" as CFString, 1, nil) else { return dati }
+        CGImageDestinationAddImage(destinazione, piccola, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(destinazione) else { return dati }
+        return uscita as Data
+    }
+
     /// La copertina arriva dopo: la prima volta il sistema mostra il brano senza, poi con.
     private func scaricaCopertina(_ brano: Track) {
         scarico?.cancel()
         guard let indirizzo = brano.artwork else { return }
         scarico = Task { [weak self] in
-            guard let (dati, _) = try? await URLSession.shared.data(from: indirizzo), !Task.isCancelled else { return }
-            guard let self, self.chiave == brano.key else { return }
+            guard let (grande, _) = try? await URLSession.shared.data(from: indirizzo), !Task.isCancelled else { return }
+            // il sistema la passa intera a chi legge cosa suona (il notch di Charland) a ogni pausa e ripartenza: a piena
+            // risoluzione erano 5 MB da leggere ogni volta, e il notch si inceppava. 600 punti come Musica e Spotify.
+            let dati = await Task.detached(priority: .userInitiated) { Self.rimpicciolita(grande) }.value
+            guard let self, self.chiave == brano.key, !Task.isCancelled else { return }
             self.copertina = dati
             if let lettore = self.lettore {
                 self.racconta(brano, posizione: lettore.posizioneOra(), durata: lettore.durata, suona: lettore.suona)
