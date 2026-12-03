@@ -47,7 +47,7 @@ test('registrazione, codice per email, verifica, sessione', async () => {
     share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
     // «Share my taste» accesa di base per gli account nuovi (dal 30 novembre 2026)
     leaderboard: true, show_views: true, show_discord: false, share_taste: true,
-    follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends',
+    follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends', listen_along: 'friends', taste_audience: 'friends',
   });
   assert.ok(!('password_hash' in done.body.user));
 

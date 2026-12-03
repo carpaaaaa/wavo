@@ -26,6 +26,8 @@ const MAX_KICKED = 200;
 // Una stanza vuota si chiude dopo 5 minuti (la variabile JAM_EMPTY_MS li accorcia nei test).
 const EMPTY_MS = 5 * 60 * 1000;
 const REACTION_GAP_MS = 250;
+// Quanto si ricorda se un ospite è amico di chi ospita (only_friends_add).
+const FRIEND_CHECK_MS = 60_000;
 const OPEN = 1;
 // Codici di chiusura dei socket: la stanza è finita, sei stato tolto dall'ospite, il tuo account non c'è più.
 const CLOSED = { ended: 4000, kicked: 4003, removed: 4004 };
@@ -75,6 +77,23 @@ export class JamRoom extends DurableObject {
     this.room = undefined; // undefined: non ancora letta dall'archivio; null: questa stanza non esiste
     this.queue = [];
     this.emptyMs = Number(env.JAM_EMPTY_MS) > 0 ? Number(env.JAM_EMPTY_MS) : EMPTY_MS;
+    // Chi è amico di chi ospita, per only_friends_add: «ospite:persona» → { ok, at }. Solo in memoria.
+    this.friendsOfHost = new Map();
+  }
+
+  // Un ospite aggiunge brani se guests_can_add; con only_friends_add solo se è amico di chi ospita adesso (la stanza
+  // può cambiare ospite: per questo la chiave lo contiene). L'amicizia si chiede al database e si ricorda un minuto.
+  async guestMayAdd(userId, now) {
+    const { settings, host_id } = this.room;
+    if (!settings.guests_can_add) return false;
+    if (!settings.only_friends_add) return true;
+    const key = `${host_id}:${userId}`;
+    const known = this.friendsOfHost.get(key);
+    if (known && now - known.at < FRIEND_CHECK_MS) return known.ok;
+    const row = await this.env.DB.prepare('SELECT 1 AS x FROM friends WHERE user_id = ?1 AND friend_id = ?2').bind(host_id, userId).first();
+    if (this.friendsOfHost.size >= 500) this.friendsOfHost.clear();
+    this.friendsOfHost.set(key, { ok: Boolean(row), at: now });
+    return Boolean(row);
   }
 
   async load() {
@@ -194,7 +213,7 @@ export class JamRoom extends DurableObject {
       rev: room.rev,
       server_time: now,
       host_id: room.host_id,
-      settings: room.settings,
+      settings: { only_friends_add: false, ...room.settings },
       people,
       queue: this.queue,
       current: room.current,
@@ -264,7 +283,7 @@ export class JamRoom extends DurableObject {
     if (settle(this.room, this.queue, now)) await this.commit(now);
     return reply({
       host_id: this.room.host_id,
-      settings: this.room.settings,
+      settings: { only_friends_add: false, ...this.room.settings },
       people: this.people(),
       track: this.currentItem()?.track ?? null,
       playing: Boolean(this.room.current?.playing),
@@ -366,7 +385,8 @@ export class JamRoom extends DurableObject {
   }
 
   // Applica un messaggio. Restituisce 'state' (è cambiato lo stato), 'queue' (anche la coda), 'nothing' o 'ended'.
-  // L'ospite può sempre tutto; gli altri aggiungono se guests_can_add e comandano se guests_can_control.
+  // L'ospite può sempre tutto; gli altri aggiungono se guests_can_add (e, con only_friends_add, se sono suoi amici) e
+  // comandano se guests_can_control.
   async apply(ws, a, msg, now) {
     const room = this.room;
     const queue = this.queue;
@@ -380,7 +400,8 @@ export class JamRoom extends DurableObject {
 
     switch (msg.t) {
       case 'queue.add': {
-        if (!isHost && !room.settings.guests_can_add) refuse('forbidden');
+        // prima di tutto il resto: è l'unico punto che può aspettare il database
+        if (!isHost && !(await this.guestMayAdd(me, now))) refuse('forbidden');
         if (!Array.isArray(msg.tracks) || msg.tracks.length === 0 || msg.tracks.length > MAX_ADD) refuse('invalid_tracks');
         if (queue.length + msg.tracks.length > MAX_QUEUE) refuse('queue_full');
         const items = msg.tracks.map((track) => {
@@ -507,7 +528,7 @@ export class JamRoom extends DurableObject {
       }
       case 'settings': {
         needHost();
-        for (const name of ['guests_can_add', 'guests_can_control']) {
+        for (const name of ['guests_can_add', 'guests_can_control', 'only_friends_add']) {
           if (msg[name] == null) continue;
           if (typeof msg[name] !== 'boolean') refuse('invalid_settings');
           room.settings = { ...room.settings, [name]: msg[name] };

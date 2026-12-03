@@ -52,6 +52,8 @@ function settingsFrom(body) {
   const settings = {};
   if (body.guests_can_add != null) settings.guests_can_add = checkBool(body.guests_can_add, 'guests_can_add');
   if (body.guests_can_control != null) settings.guests_can_control = checkBool(body.guests_can_control, 'guests_can_control');
+  // Solo gli amici di chi ospita aggiungono brani; tutti gli altri ascoltano e basta (src/room.js).
+  if (body.only_friends_add != null) settings.only_friends_add = checkBool(body.only_friends_add, 'only_friends_add');
   return settings;
 }
 
@@ -80,7 +82,7 @@ const listingJson = (row) => ({ title: row.title ?? null, description: row.descr
 // Una stanza per volta a testa: chi ne ospita già una riceve 409 col suo codice, così può rientrarci o chiuderla.
 export async function createJam(c) {
   const body = await readJson(c.request);
-  const settings = { guests_can_add: true, guests_can_control: false, ...settingsFrom(body) };
+  const settings = { guests_can_add: true, guests_can_control: false, only_friends_add: false, ...settingsFrom(body) };
   const fields = listingFrom(body);
   const listing = { title: null, description: '', public: false, ...fields };
   await checkListing(c, fields);

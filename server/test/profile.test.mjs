@@ -21,7 +21,7 @@ test('GET /v1/me: profilo intero, impostazioni e contatori', async () => {
     privacy: {
       share_listening: 'friends', private_until: null, friend_requests: 'everyone', discoverable: true, show_playlists: true,
       leaderboard: true, show_views: true, show_discord: false, share_taste: true,
-      follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends',
+      follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends', listen_along: 'friends', taste_audience: 'friends',
     },
   });
   assert.deepEqual(me.body.counts, {
@@ -143,7 +143,7 @@ test('privacy: si scrive, si rilegge, e una sessione privata finita torna null',
   const anna = await w.account('riservata');
   const until = Date.now() + 3_600_000;
   const res = await patch(anna, { privacy: { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false } });
-  const rest = { leaderboard: true, show_views: true, show_discord: false, share_taste: true, follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends' };
+  const rest = { leaderboard: true, show_views: true, show_discord: false, share_taste: true, follow_policy: 'everyone', show_follow_counts: true, song_reactions: 'friends', listen_along: 'friends', taste_audience: 'friends' };
   assert.deepEqual(res.body.user.privacy, { share_listening: 'off', private_until: until, friend_requests: 'nobody', discoverable: false, show_playlists: false, ...rest });
   // Un'impostazione sola non tocca le altre.
   const one = await patch(anna, { privacy: { discoverable: true } });
@@ -160,7 +160,7 @@ test('il profilo visto da un altro: solo la parte pubblica, col rapporto fra i d
   const seen = await w.call('GET', '/v1/users/Pubblica', null, bruno.token);
   assert.equal(seen.status, 200);
   assert.deepEqual(Object.keys(seen.body.user).sort(), [
-    'accent', 'anthem', 'anthems', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'card', 'created_at', 'discord',
+    'accent', 'anthem', 'anthems', 'avatar', 'avatar_ring', 'background', 'badges', 'banner', 'banner_color', 'bio', 'can_listen_along', 'card', 'created_at', 'discord',
     'display_name', 'featured_badges', 'handle', 'id', 'jam', 'links', 'location', 'name_effect', 'note', 'now_playing', 'plate', 'pronouns', 'relation', 'request_id', 'showcase',
     'status', 'taste', 'theme', 'views',
   ].concat(['follow', 'followers', 'following']).sort());

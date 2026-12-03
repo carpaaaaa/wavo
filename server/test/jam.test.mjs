@@ -22,7 +22,7 @@ test('aprire una stanza: codice di 6 caratteri, impostazioni di base, una per vo
   assert.equal(res.status, 201, res.text);
   assert.match(res.body.code, /^[A-HJKMNP-Z2-9]{6}$/);
   assert.deepEqual(res.body.host, { id: anna.id, handle: 'anna', display_name: 'Anna', avatar: null, accent: null });
-  assert.deepEqual(res.body.settings, { guests_can_add: true, guests_can_control: false });
+  assert.deepEqual(res.body.settings, { guests_can_add: true, guests_can_control: false, only_friends_add: false });
 
   const seen = await info(anna, res.body.code.toLowerCase());
   assert.equal(seen.status, 200, 'il codice vale anche in minuscolo');
@@ -38,7 +38,7 @@ test('aprire una stanza: codice di 6 caratteri, impostazioni di base, una per vo
 
   const bruno = await w.account('bruno');
   const custom = await open(bruno, { guests_can_add: false, guests_can_control: true });
-  assert.deepEqual(custom.settings, { guests_can_add: false, guests_can_control: true });
+  assert.deepEqual(custom.settings, { guests_can_add: false, guests_can_control: true, only_friends_add: false });
   assert.equal((await w.call('POST', '/v1/jams', { guests_can_add: 'sì' }, await w.account('carla').then((c) => c.token))).status, 400);
 
   assert.equal((await info(anna, 'ZZZZZZ')).status, 404);
@@ -97,7 +97,7 @@ test('due persone entrano e ricevono tutte e due lo stato; la coda è in comune'
   assert.deepEqual(ids(first), [anna.id]);
   assert.deepEqual(first.queue, []);
   assert.equal(first.current, null);
-  assert.deepEqual(first.settings, { guests_can_add: true, guests_can_control: false });
+  assert.deepEqual(first.settings, { guests_can_add: true, guests_can_control: false, only_friends_add: false });
   assert.ok(Math.abs(first.server_time - Date.now()) < 5000);
   assert.deepEqual(Object.keys(first.people[0]).sort(), ['accent', 'avatar', 'avatar_ring', 'display_name', 'handle', 'joined_at', 'user_id']);
   assert.equal(first.people[0].display_name, 'Ospite');

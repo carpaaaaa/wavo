@@ -20,6 +20,7 @@ import { checkDecorationId, requireUnlocked } from './decorations.js';
 import { normalizeLink } from './links.js';
 import { checkNote } from './note.js';
 import { liveFields } from './live.js';
+import { listenAlongFields } from './session.js';
 import { followView, socialCounts, socialPrivacy } from './follows.js';
 import { requirePerks, checkPlate, currentStyle, perksJson, MEMBER_STYLES } from './perks.js';
 
@@ -193,6 +194,9 @@ function checkPrivacy(raw, now) {
     out.private_until = until != null && until > now ? until : null;
   }
   if ('friend_requests' in raw) out.friend_requests = checkChoice(raw.friend_requests, 'friend_requests', ['everyone', 'friends_of_friends', 'nobody']);
+  // A chi si mostra la sintesi dei gusti (src/taste.js). Sta a parte da share_taste, che resta vero o falso: un client
+  // che conosce solo share_taste e lo rimanda acceso non riporta «tutti» a «amici».
+  if ('taste_audience' in raw) out.taste_audience = checkChoice(raw.taste_audience, 'taste_audience', ['friends', 'everyone']);
   for (const name of ['discoverable', 'show_playlists', 'leaderboard', 'show_views', 'show_discord', 'share_taste']) {
     if (name in raw) out[name] = checkBool(raw[name], name) ? 1 : 0;
   }
@@ -387,8 +391,12 @@ export async function getUser(c, rawHandle) {
   if (u.id !== c.me.id) await countView(c, u);
   const extras = await profileExtras(c.db, u, c.now);
   // Per un amico anche cosa ascolta e la stanza che ospita (src/live.js): nessuna richiesta in più dell'app.
-  const view = async (relation, requestId = null) =>
-    json({ user: { ...publicUser(u, c.now, relation, requestId, extras), ...(await liveFields(c, u, relation)), ...followView(u, c.me.id) } });
+  // Chi può seguire la sua sessione (src/session.js) vede se può farlo adesso, e cosa suona anche se non è amico.
+  const view = async (relation, requestId = null) => {
+    const live = await liveFields(c, u, relation);
+    const along = await listenAlongFields(c, u, relation, live);
+    return json({ user: { ...publicUser(u, c.now, relation, requestId, extras), ...live, ...along, ...followView(u, c.me.id) } });
+  };
   if (u.id === c.me.id) return view('self');
   if (u.is_friend) return view('friend');
   if (u.sent_id) return view('request_sent', u.sent_id);

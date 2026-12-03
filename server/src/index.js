@@ -31,6 +31,7 @@ import * as follows from './follows.js';
 import * as reactions from './reactions.js';
 import * as playlistActivity from './playlist-activity.js';
 import * as recaps from './recaps.js';
+import * as session from './session.js';
 
 export { JamRoom } from './room.js';
 
@@ -163,6 +164,8 @@ async function routeAuthed(c, parts, method) {
     if (n === 5 && b === 'google' && x === 'link' && y === 'finish') return only(method, 'POST', () => google.linkFinish(c));
     if (n === 3 && b === 'presence') return by({ PUT: () => presence.putPresence(c), DELETE: () => presence.deletePresence(c) });
     if (n === 3 && b === 'pulse') return only(method, 'GET', () => presence.pulse(c));
+    // Chi sta seguendo la mia sessione (src/session.js).
+    if (n === 3 && b === 'listeners') return only(method, 'GET', () => session.listListeners(c));
     if (n === 3 && b === 'stats') return only(method, 'GET', () => stats.getMyStats(c));
     // «Year in music» condiviso sul profilo (src/recaps.js) e l'immagine per l'anteprima del link pubblico.
     if (n === 3 && b === 'recap') return by({ GET: () => recaps.getMyRecap(c), PUT: () => recaps.putMyRecap(c), DELETE: () => recaps.deleteMyRecap(c) });
@@ -192,6 +195,8 @@ async function routeAuthed(c, parts, method) {
     if (n === 4 && x === 'follow') return by({ PUT: () => follows.follow(c, b), DELETE: () => follows.unfollow(c, b) });
     if (n === 4 && x === 'followers') return only(method, 'GET', () => follows.listFollowers(c, b));
     if (n === 4 && x === 'following') return only(method, 'GET', () => follows.listFollowing(c, b));
+    // Seguire la sessione di qualcuno, senza stanza e senza aggiungere brani (src/session.js).
+    if (n === 4 && x === 'session') return by({ GET: () => session.getSession(c, b), DELETE: () => session.leaveSession(c, b) });
     if (n === 5 && x === 'reactions') return by({ PUT: () => reactions.putReaction(c, b, y), DELETE: () => reactions.deleteReaction(c, b, y) });
     notFound();
   }

@@ -291,6 +291,9 @@ Privacy settings (all in `PATCH /v1/me` under `privacy`)
 - `share_taste` (true for accounts created from 30 November 2026, false for older ones, which keep what they had):
   when true the person's taste summary (see Shared taste) is visible to their friends. Turning it off deletes the
   stored summary. A client reading a profile from an older server that lacks the key should treat it as false.
+- `taste_audience` (default `friends`): `friends` or `everyone`: who sees the taste summary while `share_taste` is on.
+  It is separate from `share_taste` on purpose: a client that only knows `share_taste` and sends it back as true
+  does not turn `everyone` back into `friends`. Missing (older server) means `friends`.
 
 Shared taste (optional, on by default for new accounts)
 
@@ -308,7 +311,8 @@ comparison itself (the compatibility percentage) is done by each client with the
 - Two empty lists store nothing (`taste` stays `null`). `updated_at` is set by the server (milliseconds); a client may
   send one back but it is ignored.
 - Who sees it: the person always sees their own (`taste` in `GET /v1/me`). **Friends** see it in `GET /v1/users/:handle`
-  while `share_taste` is on. Everyone else gets `taste: null`, as does anyone when it is off or never published. Blocked
+  while `share_taste` is on, and so does **anyone** when `taste_audience` is `everyone`. Everyone else gets
+  `taste: null`, as does anyone when it is off or never published. `GET /v1/friends/taste` stays friends only. Blocked
   pairs get `404` as for any profile. Ending a friendship hides it at once.
 - Turning `share_taste` off clears `taste` in the same request, and turning it on again starts empty.
 - Clients publish it at most once a day, and only while the setting is on: no periodic polling is needed. There is no
@@ -320,6 +324,9 @@ comparison itself (the compatibility percentage) is done by each client with the
   from everyone but the owner.
 - `song_reactions` (default `friends`): who may react to the song the account is playing: `friends`, `followers`
   (friends and people who follow) or `off`. See Song reactions.
+- `listen_along` (default `friends`): who may follow the account's listening session: `everyone`,
+  `friends_followers`, `friends` or `off`. It only works while `share_listening` is `friends` and no private session
+  is running. See Listening along.
 
 Images
 
@@ -490,6 +497,32 @@ not share what they listen to, and nothing happens for a song that is not on the
 - `GET /v1/me/pulse` gains `reactions`: `{ track_key, counts: { <id>: <n> }, total }` for the song the caller is
   playing now, or null when nothing is on their listening row. It adds no request: it rides on the pulse.
 - A block removes the reactions between the two people, in both directions.
+
+## Listening along
+
+Following someone's session: you hear what they play, from where they are, and you follow their skips and pauses.
+There is no room and you cannot add anything: that is a jam (see Jams), where the host invites and chooses whether
+guests add songs. Who may listen along is the person's choice (`privacy.listen_along`), and they see who is listening.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/users/:handle/session` | `200 { host, track, playing, position_ms, context, updated_at, listeners }` |
+| DELETE | `/v1/users/:handle/session` | Stop listening: `204`, also when you were not listening |
+| GET | `/v1/me/listeners` | `{ count, items: [{ user, since }] }`: who is listening to me now, first arrived first, up to 50 |
+
+- `position_ms` is already brought to now (saved position plus the time since, while playing, never past the track's
+  `duration_ms`). `playing` is false when the person paused, or when their last update is older than the presence
+  window. `listeners` counts the people listening, the caller included.
+- `404 not_found`, always the same, for: no such person, a block, `listen_along` not allowing the caller, the person
+  not sharing (or in a private session), nothing on their row within the presence window, or the caller themself.
+- Each `GET` keeps the caller among the person's listeners. Clients ask every 10 to 15 seconds while listening along;
+  someone who has not asked for 45 seconds is no longer listening. Listening to someone else removes the caller from
+  the previous person's listeners: one person at a time. The server writes at most once every 20 seconds per listener.
+- `GET /v1/me/pulse` gains `listeners`: `{ count, people: [{ user, since }] }` with the first 12, or
+  `{ count: 0, people: [] }`. With sharing off or a private session nobody is listening.
+- `GET /v1/users/:handle` gains `can_listen_along`: true when the caller may listen along right now (allowed, and the
+  person is playing). When the caller is allowed but not a friend, `now_playing` is filled too (`jam` stays friends only).
+- A block removes the listening rows between the two people; deleting an account removes its rows.
 
 
 ## Listening time, leaderboard, seasons
@@ -747,7 +780,7 @@ A room where a group hears the same thing at the same moment and shares one queu
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/jams` | `{ guests_can_add?, guests_can_control?, title?, description?, public? }` → `201 { code, host, settings, title, description, public }` |
+| POST | `/v1/jams` | `{ guests_can_add?, guests_can_control?, only_friends_add?, title?, description?, public? }` → `201 { code, host, settings, title, description, public }` |
 | GET | `/v1/jams` | `{ rooms: [public room] }`: the public list, see Public rooms |
 | GET | `/v1/jams/:code` | `{ code, host, settings, people, track, playing, title, description, public }` |
 | PATCH | `/v1/jams/:code` | `{ title?, description?, public? }`, host only → answers like `GET /v1/jams/:code` |
@@ -761,7 +794,9 @@ A room where a group hears the same thing at the same moment and shares one queu
   open one.
 - If the host leaves, the room passes at once to whoever has been there longest. An empty room pauses and closes
   after 5 minutes.
-- Guests can suggest tracks unless the host turns that off (`guests_can_add`, default true); controlling playback
+- Guests can suggest tracks unless the host turns that off (`guests_can_add`, default true). With
+  `only_friends_add` (default false) only the host's friends add, while anyone with the code can still join and
+  listen; it follows the current host when the room passes to someone else. Controlling playback
   is the host's choice (`guests_can_control`, default false). The host can always do everything. A guest can
   always remove a track they added, unless it is the one playing.
 - Invites reach friends only, as a `jam_invite` notification with `{ code }`. The inviter must be in the room or
@@ -831,7 +866,7 @@ Socket messages are JSON with a `t` field.
 
 Client to server: `ping { c }`, `queue.add { tracks, next? }`, `queue.autoplay { tracks, after }`, `queue.remove { id }`, `queue.move { id, after? }`,
 `play { position_ms? }`, `pause`, `seek { position_ms }`, `skip { to }` (`next`, `prev` or an item id),
-`settings { guests_can_add?, guests_can_control? }`, `kick { user_id }`, `host { user_id }`, `react { emoji }`, `end`.
+`settings { guests_can_add?, guests_can_control?, only_friends_add? }`, `kick { user_id }`, `host { user_id }`, `react { emoji }`, `end`.
 
 Server to client: `pong { c, s }`, `state { rev, server_time, host_id, settings, people, queue, current }`,
 `reaction { user_id, emoji }`, `error { code }`, `ended`.
@@ -889,7 +924,7 @@ Followers and Song reactions) and `recap_shared` `{}` (a friend shared their yea
 Notifications are kept 90 days.
 
 `GET /v1/me/pulse?limit=` is what a client asks every `pulse_seconds` while its window is in front: `{ notifications,
-activity, reactions, pulse_seconds, presence_seconds }`, the first two shaped like `GET /v1/notifications` and
+activity, reactions, listeners, pulse_seconds, presence_seconds }`, the first two shaped like `GET /v1/notifications` and
 `GET /v1/friends/activity`. New social counters and notifications ride on it: they never need a timer of their own.
 
 ## Limits
@@ -967,7 +1002,9 @@ Badge: `{ "id": "early_supporter", "awarded_at": 1795769010382 }`. A season badg
     "share_taste": false,
     "follow_policy": "everyone",
     "show_follow_counts": true,
-    "song_reactions": "friends"
+    "song_reactions": "friends",
+    "listen_along": "friends",
+    "taste_audience": "friends"
   }
 }
 ```
@@ -1157,7 +1194,7 @@ Room `state` message
   "rev": 4,
   "server_time": 1795769017347,
   "host_id": "e83c5244-86ab-4c78-a098-b662af946972",
-  "settings": { "guests_can_add": true, "guests_can_control": false },
+  "settings": { "guests_can_add": true, "guests_can_control": false, "only_friends_add": false },
   "people": [
     { "user_id": "e83c5244-86ab-4c78-a098-b662af946972", "handle": "ada", "display_name": "Ada",
       "avatar": null, "accent": "#FF8800", "joined_at": 1795769017338 },

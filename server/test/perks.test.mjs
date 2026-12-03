@@ -393,7 +393,7 @@ test('POST /v1/jams: titolo, descrizione e pubblica vengono con qualsiasi sosteg
   const res = await w.call('POST', '/v1/jams', { title: ' Notte lunga ', description: 'x'.repeat(80), public: true, guests_can_add: false }, bruno.token);
   assert.equal(res.status, 201, res.text);
   assert.deepEqual([res.body.title, res.body.description, res.body.public], ['Notte lunga', 'x'.repeat(80), true]);
-  assert.deepEqual(res.body.settings, { guests_can_add: false, guests_can_control: false });
+  assert.deepEqual(res.body.settings, { guests_can_add: false, guests_can_control: false, only_friends_add: false });
   const seen = await w.call('GET', `/v1/jams/${res.body.code}`, null, anna.token);
   assert.equal(seen.status, 200);
   assert.deepEqual([seen.body.title, seen.body.description, seen.body.public], ['Notte lunga', 'x'.repeat(80), true]);

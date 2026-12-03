@@ -139,6 +139,8 @@ export function privateUser(u, now, extras = null) {
       follow_policy: u.follow_policy ?? 'everyone',
       show_follow_counts: Boolean(u.show_follow_counts ?? 1),
       song_reactions: u.song_reactions ?? 'friends',
+      listen_along: u.listen_along ?? 'friends',
+      taste_audience: u.taste_audience ?? 'friends',
     },
   };
 }

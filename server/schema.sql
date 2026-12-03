@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS users (
   follow_policy   TEXT NOT NULL DEFAULT 'everyone', -- everyone o nobody: chi può cominciare a seguirmi
   show_follow_counts INTEGER NOT NULL DEFAULT 1, -- 0: numeri e liste di chi mi segue e di chi seguo li vedo solo io
   song_reactions  TEXT NOT NULL DEFAULT 'friends', -- friends, followers (amici e chi mi segue) o off: chi può reagire a quello che ascolto
+  listen_along    TEXT NOT NULL DEFAULT 'friends', -- everyone, friends_followers, friends o off: chi può seguire la mia sessione (src/session.js)
+  taste_audience  TEXT NOT NULL DEFAULT 'friends', -- friends o everyone: a chi si mostra la sintesi dei gusti, se share_taste è acceso
   followers_count INTEGER NOT NULL DEFAULT 0,    -- quante persone mi seguono (si aggiorna insieme alla riga in follows)
   following_count INTEGER NOT NULL DEFAULT 0,    -- quante persone seguo
   created_at      INTEGER NOT NULL,
@@ -160,6 +162,18 @@ CREATE TABLE IF NOT EXISTS presence (
   updated_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS presence_updated ON presence (updated_at);
+
+-- Chi sta seguendo la sessione di chi (src/session.js): una riga per ascoltatore, che si rinnova mentre ascolta. Vale
+-- «in ascolto» solo se seen_at è recente; le righe vecchie le toglie la pulizia di ogni ora.
+CREATE TABLE IF NOT EXISTS listeners (
+  host_id     TEXT NOT NULL,                 -- chi viene ascoltato
+  listener_id TEXT NOT NULL,                 -- chi ascolta
+  started_at  INTEGER NOT NULL,              -- da quando ascolta senza interruzioni
+  seen_at     INTEGER NOT NULL,              -- l'ultima volta che ha chiesto la sessione
+  PRIMARY KEY (host_id, listener_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS listeners_listener ON listeners (listener_id);
+CREATE INDEX IF NOT EXISTS listeners_seen ON listeners (seen_at);
 
 -- Libreria: brani piaciuti, album salvati, artisti seguiti. Le righe tolte restano 90 giorni come segnaposto
 -- (removed = 1, senza dati) per dire agli altri dispositivi che non ci sono più.

@@ -4,7 +4,8 @@
 //
 // Cosa sta qui: una sintesi piccola, { top_artists, top_genres, updated_at }, calcolata dal client su quello che
 // ascolta e mandata con PATCH /v1/me. Il server non la calcola e non la legge: la controlla (forma, misure), la
-// conserva nella colonna users.taste e la mostra solo agli amici di chi l'ha condivisa. Spegnere l'impostazione la
+// conserva nella colonna users.taste e la mostra agli amici di chi l'ha condivisa, o a tutti se la persona lo sceglie
+// (users.taste_audience = everyone). Spegnere l'impostazione la
 // cancella. Il confronto fra due persone (la compatibilità) lo fa ogni client, con le due sintesi in mano.
 
 import { fail, json, invalid, byteLength, checkText, decodeCursor, pageLimit, page } from './http.js';
@@ -86,10 +87,14 @@ export function tasteJson(text) {
   }
 }
 
-/** Quello che chi guarda può vedere: la propria sempre, quella di un amico se la condivide, degli altri niente. */
+/**
+ * Quello che chi guarda può vedere: la propria sempre, quella di un amico se la condivide, quella degli altri solo se
+ * la persona la mostra a tutti (taste_audience = everyone). Chi è bloccato non arriva a vedere il profilo.
+ */
 export function tasteFor(u, relation) {
   if (!u.share_taste || !u.taste) return null;
-  return relation === 'self' || relation === 'friend' ? tasteJson(u.taste) : null;
+  if (relation === 'self' || relation === 'friend' || u.taste_audience === 'everyone') return tasteJson(u.taste);
+  return null;
 }
 
 // GET /v1/friends/taste?cursor=&limit=: i gusti degli amici che li condividono, per mostrare la compatibilità

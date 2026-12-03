@@ -9,6 +9,7 @@ import { presenceFreshMs, presenceSeconds, cadence } from './cadence.js';
 import { listNotifications } from './notifications.js';
 import { PRESENCE_KEEP_MS, LIVE_COLUMNS, liveOf } from './live.js';
 import { receivedReactions, reactionCutoff } from './reactions.js';
+import { pulseListeners } from './session.js';
 
 // Oltre un intervallo di presenza (più un minuto) senza aggiornamenti non è più «sta ascoltando» ma «ultimo
 // ascolto»: presenceFreshMs in src/cadence.js.
@@ -119,9 +120,14 @@ export async function friendsActivity(c) {
 
 // GET /v1/me/pulse: il controllo periodico dell'app in una richiesta sola. Le notifiche (con gli inviti alle jam) e
 // gli amici in ascolto, come GET /v1/notifications e GET /v1/me/activity, le reazioni arrivate al brano che sto
-// ascoltando (src/reactions.js), più i tempi da usare (src/cadence.js).
+// ascoltando (src/reactions.js), chi sta seguendo la mia sessione (src/session.js), più i tempi da usare (src/cadence.js).
 // Prima erano due chiamate ogni 20 e 60 secondi; ora è una ogni PULSE_SECONDS, e solo con la finestra davanti.
 export async function pulse(c) {
-  const [notifications, activity, reactions] = await Promise.all([listNotifications(c), friendsActivity(c), receivedReactions(c)]);
-  return json({ notifications: await notifications.json(), activity: await activity.json(), reactions, ...cadence(c.env) });
+  const [notifications, activity, reactions, listeners] = await Promise.all([
+    listNotifications(c),
+    friendsActivity(c),
+    receivedReactions(c),
+    pulseListeners(c),
+  ]);
+  return json({ notifications: await notifications.json(), activity: await activity.json(), reactions, listeners, ...cadence(c.env) });
 }

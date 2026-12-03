@@ -10,6 +10,7 @@ import { fail, json, noContent, notFound, readJson, checkChoice, checkBool, coun
 import { normalizeHandle, HANDLE_RE } from './handles.js';
 import { compactFrom, U_COLUMNS, blockedSql } from './users.js';
 import { REACTION_POLICIES } from './reactions.js';
+import { LISTEN_POLICIES, sessionBlockStatements, sessionWipeStatements } from './session.js';
 
 export const MAX_FOLLOWING = 1000;
 // Nuovi «segui» per account al giorno: chi segue e smette in giro costa scritture a tutti.
@@ -24,6 +25,8 @@ export function socialPrivacy(raw) {
   if ('follow_policy' in raw) out.follow_policy = checkChoice(raw.follow_policy, 'follow_policy', FOLLOW_POLICIES);
   if ('show_follow_counts' in raw) out.show_follow_counts = checkBool(raw.show_follow_counts, 'show_follow_counts') ? 1 : 0;
   if ('song_reactions' in raw) out.song_reactions = checkChoice(raw.song_reactions, 'song_reactions', REACTION_POLICIES);
+  // Chi può seguire la mia sessione (src/session.js).
+  if ('listen_along' in raw) out.listen_along = checkChoice(raw.listen_along, 'listen_along', LISTEN_POLICIES);
   return out;
 }
 
@@ -189,6 +192,7 @@ export function blockStatements(db, a, b) {
     db.prepare(`UPDATE users SET following_count = max(following_count - 1, 0) WHERE id = ?2 AND EXISTS (SELECT 1 FROM follows WHERE follower_id = ?2 AND followee_id = ?1)`).bind(a, b),
     db.prepare(`DELETE FROM follows WHERE ${both}`).bind(a, b),
     db.prepare(`DELETE FROM song_reactions WHERE (reactor_id = ?1 AND target_id = ?2) OR (reactor_id = ?2 AND target_id = ?1)`).bind(a, b),
+    ...sessionBlockStatements(db, a, b),
   ];
 }
 
@@ -199,6 +203,7 @@ export function wipeStatements(db, id) {
     db.prepare('UPDATE users SET following_count = max(following_count - 1, 0) WHERE id IN (SELECT follower_id FROM follows WHERE followee_id = ?1)').bind(id),
     db.prepare('DELETE FROM follows WHERE follower_id = ?1 OR followee_id = ?1').bind(id),
     db.prepare('DELETE FROM song_reactions WHERE reactor_id = ?1 OR target_id = ?1').bind(id),
+    ...sessionWipeStatements(db, id),
     // Il registro delle sue playlist va via con loro (prima che si cancellino); nelle altre il suo nome si toglie.
     db.prepare('DELETE FROM playlist_activity WHERE playlist_id IN (SELECT id FROM playlists WHERE owner_id = ?1)').bind(id),
     db.prepare('DELETE FROM playlist_activity WHERE subject_id = ?1').bind(id),
