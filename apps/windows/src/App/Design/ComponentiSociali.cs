@@ -71,6 +71,7 @@ public static class PezziSociali
     {
         var t = Testo(titolo, 12, Peso.Semi, colore);
         t.Opacity = 0.86;
+        t.Morbido();
         var b = Premi(t, azione);
         b.RenderTransform = null;
         b.PointerEntered += (_, _) => t.Opacity = 1;
@@ -146,7 +147,7 @@ public static class PezziSociali
         var figura = new Copertina(rete, copertina?.Ridotta(150), 10, pixel: 140) { Width = 46, Height = 46 };
         var t = Testo(nome, 13, Peso.Semi);
         t.VerticalAlignment = VerticalAlignment.Center;
-        var velo = new Border { CornerRadius = new CornerRadius(15), IsHitTestVisible = false, Opacity = 0 }.Fondo("Velo4");
+        var velo = new Border { CornerRadius = new CornerRadius(15), IsHitTestVisible = false, Opacity = 0 }.Fondo("Velo4").Morbido();
         var fila = FilaLarga(11, figura, t.Allarga());
         fila.Margin = new Thickness(5, 5, 9, 5);
         var fondo = new Panel { Children = { new Border { CornerRadius = new CornerRadius(15) }.Fondo("Piano"), fila, velo } };

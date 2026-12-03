@@ -51,7 +51,8 @@ struct LettoreBarra: View {
 
             if let brano = lettore.corrente {
                 Group {
-                    if lettore.puoCercareVersioni, lettore.avviso == nil || lettore.avviso == "Preview only" || lettore.avviso == Lettore.nonTrovato {
+                    if lettore.puoCercareVersioni, lettore.soloAnteprima || lettore.avviso == Lettore.nonTrovato,
+                       lettore.avviso == nil || lettore.avviso == "Preview only" || lettore.avviso == Lettore.nonTrovato {
                         // suona solo l'anteprima, o non si trova: accanto all'avviso, il modo di cercare un'altra versione
                         VStack(alignment: .leading, spacing: 1) {
                             Text(brano.title).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
@@ -62,6 +63,20 @@ struct LettoreBarra: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Find the full version of this song")
+                            }
+                        }
+                    } else if lettore.puoCercareVersioni, lettore.versioneAlternativa, lettore.avviso == nil {
+                        // suona una versione scelta (a mano o da sola): la si può sempre cambiare
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(brano.title).carattere(13, .semi).foregroundStyle(Tema.inchiostro).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(brano.artistLine).carattere(12, .medio).foregroundStyle(Tema.inchiostro2).lineLimit(1)
+                                Button { app.pannello = app.pannello == .versioni ? nil : .versioni } label: {
+                                    Text("Other versions").carattere(12, .semi).foregroundStyle(aspetto.accentoTesto(schema)).lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
+                                .fixedSize()
+                                .accessibilityLabel("Choose another version of this song")
                             }
                         }
                     } else {

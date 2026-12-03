@@ -17,6 +17,11 @@ public sealed class WebResolutionCache
         /// <summary>Secondi dal 1970, come il <c>secondsSince1970</c> di Swift.</summary>
         [JsonPropertyName("savedAt")] public double SavedAt { get; init; }
         [JsonPropertyName("videoID")] public string? VideoId { get; init; }
+        /// <summary>
+        /// Vero se il video non è la stessa registrazione trovata dalla ricerca ma una versione scelta (da chi ascolta, o
+        /// da sola quando la ricerca stretta non trovava niente): la barra offre di cambiarla. Manca nei file vecchi.
+        /// </summary>
+        [JsonPropertyName("alternate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Alternate { get; init; }
     }
 
     public enum LookupKind
@@ -39,6 +44,11 @@ public sealed class WebResolutionCache
     internal const double FoundLifetime = 180 * 86_400;
     internal const double MissingLifetime = 7 * 86_400;
     internal const int Limit = 5_000;
+    /// <summary>
+    /// I «non c'è» scritti prima del 3 dicembre 2026 non contano più: allora la ricerca non provava le altre versioni,
+    /// e tanti brani finivano sull'anteprima di trenta secondi anche se il sito li aveva interi.
+    /// </summary>
+    internal const double MissingValidSince = 1_796_256_000;
 
     readonly string _file;
     readonly Func<DateTimeOffset> _now;
@@ -60,12 +70,18 @@ public sealed class WebResolutionCache
             if (!Load().TryGetValue(key, out var entry)) return Lookup.Unknown;
             var age = NowSeconds - entry.SavedAt;
             if (entry.VideoId is { } videoId) return age < FoundLifetime ? Lookup.Found(videoId, entry.DurationMs) : Lookup.Unknown;
-            return age < MissingLifetime ? Lookup.Missing : Lookup.Unknown;
+            return age < MissingLifetime && entry.SavedAt >= MissingValidSince ? Lookup.Missing : Lookup.Unknown;
         }
     }
 
-    public void Store(string key, string videoId, int? durationMs) =>
-        Write(key, new Entry { VideoId = videoId, DurationMs = durationMs, SavedAt = NowSeconds });
+    public void Store(string key, string videoId, int? durationMs, bool alternate = false) =>
+        Write(key, new Entry { VideoId = videoId, DurationMs = durationMs, SavedAt = NowSeconds, Alternate = alternate ? true : null });
+
+    /// <summary>Vero se per quel brano si ricorda una versione scelta, non la stessa registrazione della ricerca.</summary>
+    public bool IsAlternate(string key)
+    {
+        lock (_lock) return Load().TryGetValue(key, out var entry) && entry.VideoId is not null && entry.Alternate == true;
+    }
 
     public void StoreMissing(string key) => Write(key, new Entry { SavedAt = NowSeconds });
 

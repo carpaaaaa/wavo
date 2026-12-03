@@ -51,6 +51,11 @@ final class Lettore {
     /// Da dove arriva il brano in corso (il nome della sorgente), e se è solo un'anteprima di trenta secondi.
     private(set) var sorgenteCorrente: String?
     private(set) var soloAnteprima = false
+    /// Vero se del brano in corso suona una versione scelta (da chi ascolta, o da sola perché la ricerca stretta non
+    /// trovava la stessa registrazione): la barra offre di cambiarla con «Other versions».
+    private(set) var versioneAlternativa = false
+    /// Il video del sito che suona adesso, se il brano suona sul lettore web: il pannello delle versioni lo segna.
+    private(set) var videoCorrente: String?
     var casuale = false { didSet { if casuale != oldValue { mescola(casuale) } } }
     var ripeti: Ripeti = .no {
         // con la ripetizione accesa si è scelto di ripetere: niente brani nuovi; spenta, la coda riprende a rifornirsi
@@ -594,6 +599,8 @@ final class Lettore {
         inizia(brano)
         avviso = nil
         soloAnteprima = false
+        versioneAlternativa = false
+        videoCorrente = nil
         sorgenteCorrente = nil
         cercaTesto(brano)
         if perFinta {
@@ -622,6 +629,13 @@ final class Lettore {
             self.sorgenteCorrente = risposta.sourceName
             self.soloAnteprima = risposta.isPreview
             self.testoSenzaTempiSeAnteprima()
+            // sul sito: quale video suona, e se è una versione scelta (allora la barra offre di cambiarla)
+            if trovato.sourceID == YouTubeMusicSource.sourceID, let web = self.sorgenteWeb {
+                self.videoCorrente = web.reference(for: trovato)
+                let scelta = await web.isAlternate(brano)
+                guard !Task.isCancelled, self.corrente?.key == brano.key else { return }
+                self.versioneAlternativa = scelta
+            }
             if trovato.sourceID == YouTubeMusicSource.sourceID {
                 await self.suonaSulWeb(brano, trovato)
             } else {
@@ -775,7 +789,8 @@ final class Lettore {
     /// Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione sul sito (non in una
     /// jam: lì suona quello che decide la stanza).
     /// Suona solo l'anteprima, o (con le anteprime spente) il brano non si trova: si può cercare un'altra versione.
-    var puoCercareVersioni: Bool { (soloAnteprima || avviso == Self.nonTrovato) && corrente != nil && stanza == nil }
+    /// Anche quando suona una versione scelta: la scelta si può sempre cambiare.
+    var puoCercareVersioni: Bool { (soloAnteprima || avviso == Self.nonTrovato || versioneAlternativa) && corrente != nil && stanza == nil }
     static let nonTrovato = "Can't find this song"
 
     /// Le altre versioni del brano in corso che ha il sito, anche caricate da altri; nullo se il sito non risponde.

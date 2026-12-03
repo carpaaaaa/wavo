@@ -87,7 +87,9 @@ static class TastoSopra
         b.VerticalAlignment = VerticalAlignment.Bottom;
         b.Margin = new Thickness(8);
         b.Opacity = 0;
-        b.RenderTransform = new TranslateTransform(0, 4);
+        b.RenderTransform = Movimento.Scala(1, 4);
+        // sale appena e compare, con la curva breve
+        b.Morbido().TrasformaBreve();
         tasto = b;
         return b;
     }
@@ -95,7 +97,7 @@ static class TastoSopra
     public static void Mostra(Control tasto, bool sopra)
     {
         tasto.Opacity = sopra ? 1 : 0;
-        tasto.RenderTransform = new TranslateTransform(0, sopra ? 0 : 4);
+        tasto.RenderTransform = Movimento.Scala(1, sopra ? 0 : 4);
     }
 }
 
@@ -113,7 +115,7 @@ public sealed class SchedaBrano : Panel
         {
             Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Child = simbolo, Margin = new Thickness(8),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0,
-        }.Fondo("Inchiostro");
+        }.Fondo("Inchiostro").Morbido();
         figura.Children.Add(tasto);
         var scheda = new Button { Content = Pila(8, new Quadrato(figura), DueRighe(brano.Title, brano.ArtistLine)), HorizontalContentAlignment = HorizontalAlignment.Stretch };
         scheda.Click += (_, _) => azione();
@@ -190,6 +192,7 @@ public sealed class SchedaRaccolta : Panel
             puntina.VerticalAlignment = VerticalAlignment.Top;
             puntina.Margin = new Thickness(8);
             puntina.Opacity = fissata ? 1 : 0;
+            puntina.Morbido();
             Children.Add(new Quadrato(new Panel { Children = { puntina } }) { VerticalAlignment = VerticalAlignment.Top });
             PointerEntered += (_, _) => puntina.Opacity = 1;
             PointerExited += (_, _) => puntina.Opacity = fissata ? 1 : 0;

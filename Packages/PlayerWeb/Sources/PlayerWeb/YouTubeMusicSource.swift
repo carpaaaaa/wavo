@@ -102,12 +102,52 @@ public struct YouTubeMusicSource: Sendable {
         case .unknown: break
         }
         let found = try await rows(for: Self.query(for: track))
-        guard let match = Self.pick(for: track, among: found) else {
-            await cache.storeMissing(track.key)
-            return nil
+        if let match = Self.pick(for: track, among: found) {
+            await cache.store(track.key, videoID: match.videoID, durationMs: match.durationMs)
+            return Self.playable(videoID: match.videoID, durationMs: match.durationMs ?? track.durationMs)
         }
-        await cache.store(track.key, videoID: match.videoID, durationMs: match.durationMs)
-        return Self.playable(videoID: match.videoID, durationMs: match.durationMs ?? track.durationMs)
+        // niente della stessa registrazione: prima di dire «non c'è» (e lasciare il posto all'anteprima) si guarda come fa
+        // «Other versions», e se una versione intera è quasi certamente quella si suona quella
+        let (version, failed) = try await alternate(for: track, among: found)
+        if let version {
+            await cache.store(track.key, videoID: version.videoID, durationMs: version.durationMs, alternate: true)
+            return Self.playable(videoID: version.videoID, durationMs: version.durationMs ?? track.durationMs)
+        }
+        // se una delle ricerche in più non ha risposto non si sa: la prossima volta si riprova
+        if !failed { await cache.storeMissing(track.key) }
+        return nil
+    }
+
+    /// Vero se per quel brano suona una versione scelta (da chi ascolta o da sola), non la stessa registrazione trovata.
+    public func isAlternate(_ track: Track) async -> Bool {
+        guard Self.ownVideoID(of: track) == nil else { return false }
+        return await cache.isAlternate(track.key)
+    }
+
+    /// La versione intera da suonare quando la ricerca stretta non ha trovato la stessa registrazione: prima fra le righe
+    /// già arrivate, poi con la stessa ricerca senza filtro (dove stanno i video) e col solo titolo. Ridà anche se una
+    /// delle ricerche è fallita.
+    private func alternate(for track: Track, among songs: [WebSongRow]) async throws -> (version: WebVersion?, failed: Bool) {
+        if let ready = Self.pickAlternate(songs, for: track) { return (ready, false) }
+        let kinds = WebSearchParser.playableKinds.union([Self.uploadKind])
+        let query = Self.query(for: track)
+        let title = Normalize.cleanTitle(track.title)
+        var asks: [(words: String, params: String)] = [(query, "")]
+        if !title.isEmpty, title != query { asks.append((title, await filter.params)) }
+        var rows = songs
+        var failed = false
+        for (words, params) in asks {
+            do {
+                let data = try await ask(words, params: params)
+                rows += WebSearchParser.songs(from: data, keeping: kinds)
+            } catch {
+                if error is CancellationError { throw error }
+                failed = true
+                continue
+            }
+            if let found = Self.pickAlternate(rows, for: track) { return (found, false) }
+        }
+        return (nil, failed)
     }
 
     /// Quello che basta per ritrovare l'audio senza cercare di nuovo: l'identificativo del video.
@@ -161,12 +201,33 @@ public struct YouTubeMusicSource: Sendable {
 
     /// Ricorda che per questo brano si suona quel video: da adesso `resolve` lo dà senza cercare.
     public func choose(_ version: WebVersion, for track: Track) async {
-        await cache.store(track.key, videoID: version.videoID, durationMs: version.durationMs)
+        await cache.store(track.key, videoID: version.videoID, durationMs: version.durationMs, alternate: true)
     }
 
     /// Dalle righe di una ricerca le versioni di quel brano: stesso titolo e stesso artista (nel titolo o in chi ha
     /// caricato), le ufficiali prima, e fra queste quelle senza parole di un'altra versione («slowed», «instrumental»…).
     static func rankVersions(_ rows: [WebSongRow], for track: Track, limit: Int) -> [WebVersion] {
+        scoreVersions(rows, for: track).prefix(limit).map(\.version)
+    }
+
+    /// Fra le versioni, quella che si può suonare senza chiedere: ufficiale e senza parole di un'altra versione, con la
+    /// durata vicina (entro il 12% o 15 secondi) quando si sa; un caricamento di chiunque solo con la durata nota e quasi
+    /// identica (entro il 4% o 4 secondi). `nil` se nessuna è abbastanza sicura: allora sceglie chi ascolta.
+    static func pickAlternate(_ rows: [WebSongRow], for track: Track) -> WebVersion? {
+        for scored in scoreVersions(rows, for: track) where scored.penalty == 0 {
+            let want = track.durationMs
+            let have = scored.version.durationMs
+            if scored.official {
+                if let want, let have, Double(abs(have - want)) > max(15_000, Double(want) * 0.12) { continue }
+                return scored.version
+            }
+            if let want, let have, Double(abs(have - want)) <= max(4_000, Double(want) * 0.04) { return scored.version }
+        }
+        return nil
+    }
+
+    /// Le versioni di quel brano fra le righe, con il loro peso, nell'ordine in cui si mostrano.
+    private static func scoreVersions(_ rows: [WebSongRow], for track: Track) -> [(version: WebVersion, official: Bool, penalty: Int, order: Int)] {
         let wantedTitle = Set(Normalize.tokens(Normalize.cleanTitle(track.title)))
         let wantedArtist = Normalize.tokens(Normalize.firstArtist(track.primaryArtist))
         guard !wantedTitle.isEmpty else { return [] }
@@ -203,8 +264,6 @@ public struct YouTubeMusicSource: Sendable {
                 if a.penalty != b.penalty { return a.penalty < b.penalty }
                 return a.order < b.order
             }
-            .prefix(limit)
-            .map(\.version)
     }
 
     // MARK: I pezzi, usabili da soli

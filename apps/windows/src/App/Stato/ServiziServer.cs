@@ -106,7 +106,7 @@ public static class AlServer
 
 // MARK: - Dai tipi del server a quelli delle pagine
 
-public static class Converti
+public static partial class Converti
 {
     /// <summary>Le tinte per chi non ha scelto un accento: sempre la stessa per la stessa persona.</summary>
     static readonly uint[] Tinte = [0xFFB199, 0xB6D7A8, 0xA7C7FF, 0xE8C1FF, 0xF2C66D, 0xB7E0D2, 0xF4A9C0, 0xCDB8F0, 0xE6B58F, 0xBFD7EA];

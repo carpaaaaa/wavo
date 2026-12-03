@@ -56,11 +56,14 @@ import PlayerModels
         let source = YouTubeMusicSource(transport: transport, cacheDirectory: directory)
         let other = Track(key: "h:3", title: "Paranoid Android", artists: [ArtistRef(name: "Radiohead")], durationMs: 387_000)
         #expect(try await source.resolve(other) == nil)
+        // prima di dire «non c'è» si guardano anche le altre versioni; poi non si cerca più
+        let calls = await transport.callCount
+        #expect(calls > 1)
         #expect(try await source.resolve(other) == nil)
-        #expect(await transport.callCount == 1)
+        #expect(await transport.callCount == calls)
         await source.forget(other)
         _ = try await source.resolve(other)
-        #expect(await transport.callCount == 2)
+        #expect(await transport.callCount > calls)
     }
 
     @Test func unBranoDelSitoNonSiCerca() async throws {
@@ -161,7 +164,7 @@ import PlayerModels
     @Test func scriveRileggeEScade() async {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let clock = FakeClock(1_700_000_000)
+        let clock = FakeClock(1_800_000_000)
         let cache = WebResolutionCache(directory: directory, now: { Date(timeIntervalSince1970: clock.now) })
         #expect(await cache.lookup("isrc:A") == .unknown)
         await cache.store("isrc:A", videoID: "BSTsnWoslP4", durationMs: 355_000)
@@ -183,6 +186,27 @@ import PlayerModels
 
         await reopened.forget("isrc:A")
         #expect(await reopened.count == 1)
+    }
+
+    @Test func iNonCeVecchiSiRiprovanoELeVersioniScelteSiRicordano() async {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let clock = FakeClock(WebResolutionCache.missingValidSince.timeIntervalSince1970 - 86_400)
+        let cache = WebResolutionCache(directory: directory, now: { Date(timeIntervalSince1970: clock.now) })
+        // un «non c'è» di quando la ricerca non provava le altre versioni non vale più: si cerca di nuovo
+        await cache.storeMissing("isrc:B")
+        clock.advance(2 * 86_400)
+        #expect(await cache.lookup("isrc:B") == .unknown)
+        await cache.storeMissing("isrc:B")
+        #expect(await cache.lookup("isrc:B") == .missing)
+        // una versione scelta si ricorda come tale, anche riaprendo il file; quella trovata dalla ricerca no
+        await cache.store("isrc:A", videoID: "BSTsnWoslP4", durationMs: 355_000, alternate: true)
+        await cache.store("isrc:C", videoID: "xG16sdjLtc0", durationMs: nil)
+        #expect(await cache.isAlternate("isrc:A"))
+        #expect(await cache.isAlternate("isrc:C") == false)
+        let reopened = WebResolutionCache(directory: directory, now: { Date(timeIntervalSince1970: clock.now) })
+        #expect(await reopened.isAlternate("isrc:A"))
+        #expect(await cache.lookup("isrc:A") == .found(videoID: "BSTsnWoslP4", durationMs: 355_000))
     }
 
     @Test func unFileRovinatoRiparteDaVuoto() async throws {
@@ -240,6 +264,36 @@ import PlayerModels
         let rows = [WebSongRow(videoID: "AAAAAAAAAAA", title: "Gxldchainnn recensione", artists: [ArtistRef(name: "Radical")], album: nil,
                                durationMs: nil, artwork: nil, explicit: false, kind: nil)]
         #expect(YouTubeMusicSource.rankVersions(rows, for: Self.gold, limit: 8).isEmpty)
+    }
+
+    @Test func siSuonaDaSolaSoloUnaVersioneQuasiCertamenteQuella() {
+        // né un caricamento senza durata, né una versione ritoccata, né una durata lontana: meglio far scegliere
+        let dubbie = [
+            row("AAAAAAAAAAA", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_UGC"),
+            row("BBBBBBBBBBB", "Gxldchainnn (slowed)", "Radical", kind: "MUSIC_VIDEO_TYPE_ATV", ms: 132_000),
+            row("CCCCCCCCCCC", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_UGC", ms: 180_000),
+            row("DDDDDDDDDDD", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_ATV", ms: 160_000),
+        ]
+        #expect(YouTubeMusicSource.pickAlternate(dubbie, for: Self.gold) == nil)
+        // un caricamento con la durata quasi identica sì
+        let upload = dubbie + [row("EEEEEEEEEEE", "Radical - Gxldchainnn", "Qualcuno", kind: "MUSIC_VIDEO_TYPE_UGC", ms: 130_500)]
+        #expect(YouTubeMusicSource.pickAlternate(upload, for: Self.gold)?.videoID == "EEEEEEEEEEE")
+        // e un'ufficiale con la durata vicina viene prima di tutte
+        let ufficiale = upload + [row("FFFFFFFFFFF", "Gxldchainnn", "Radical", kind: "MUSIC_VIDEO_TYPE_OMV", ms: 141_000)]
+        #expect(YouTubeMusicSource.pickAlternate(ufficiale, for: Self.gold)?.videoID == "FFFFFFFFFFF")
+    }
+
+    @Test func seLaRicercaStrettaNonTrovaSuonaLaVersioneIntera() async throws {
+        // la ricerca dei brani non ha niente; quella senza filtro ha la traccia ufficiale: suona quella, non l'anteprima
+        let transport = FakeTransport([Data("{}".utf8), try Fixture.data("search-plain")])
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = YouTubeMusicSource(transport: transport, cacheDirectory: directory)
+        let playable = try await source.resolve(SourceTests.bohemian)
+        #expect(playable?.url.absoluteString == "https://music.youtube.com/watch?v=BSTsnWoslP4")
+        #expect(await transport.calls.contains { $0.params == "" })
+        // si ricorda come versione scelta: la barra offre di cambiarla
+        #expect(await source.isAlternate(SourceTests.bohemian))
     }
 
     @Test func cercaLeVersioniSenzaFiltroEDaLeUploadDelSito() async throws {

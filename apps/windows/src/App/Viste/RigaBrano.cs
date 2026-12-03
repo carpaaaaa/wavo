@@ -57,6 +57,9 @@ public sealed class RigaBrano : Border
         // il brano in corso e i cuori cambiano da fuori: la riga si ridisegna da sola
         this.Osserva(app.Lettore, Disegna, nameof(Lettore.Corrente), nameof(Lettore.Suonando), nameof(Lettore.Preferiti));
 
+        // il fondo si alza in dissolvenza, come il cuore e i tasti che compaiono
+        Background ??= Brushes.Transparent;
+        this.FondoMorbido();
         PointerEntered += (_, _) => Sopra(true);
         PointerExited += (_, _) => Sopra(false);
         DoubleTapped += (_, _) => Suona();
@@ -97,6 +100,7 @@ public sealed class RigaBrano : Border
         { VerticalAlignment = VerticalAlignment.Center };
         // si vede passando sopra, o sempre se il cuore c'è già; il posto resta suo, così le colonne non si spostano
         cuore.Opacity = Piace || sopra ? 1 : 0;
+        cuore.Morbido();
         colonne.Add(Fila(0, tastoCoda, tastoPlaylist, cuore).Allinea(v: VerticalAlignment.Center));
         if (aggiungiQui is not null)
             colonne.Add(new PulsanteIcona("plus", "Add to this playlist", aggiungiQui, 14, colore: "Inchiostro", peso: PesoIcona.Semi) { VerticalAlignment = VerticalAlignment.Center });
@@ -163,6 +167,7 @@ public sealed class RigaBrano : Border
         b.VerticalAlignment = VerticalAlignment.Center;
         b.IsEnabled = disco.Id is not null;
         b.RenderTransform = null;
+        t.ColoreMorbido();
         b.PointerEntered += (_, _) => { t.Colore(TextBlock.ForegroundProperty, "Inchiostro"); t.TextDecorations = TextDecorations.Underline; };
         b.PointerExited += (_, _) => { t.Colore(TextBlock.ForegroundProperty, "Inchiostro2"); t.TextDecorations = null; };
         return b;

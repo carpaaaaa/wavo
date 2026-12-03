@@ -3,7 +3,8 @@ import PlayerWeb
 import SwiftUI
 
 /// Le altre versioni del brano che suona solo come anteprima: quelle che ha il sito, anche caricate da altri. Si sceglie
-/// quella giusta e suona intera; la scelta si ricorda per quel brano.
+/// quella giusta e suona intera; la scelta si ricorda per quel brano. Si può sempre riaprire e cambiarla: quella che
+/// suona adesso ha la spunta.
 struct PannelloVersioni: View {
     @Environment(AppModel.self) private var app
 
@@ -30,6 +31,8 @@ struct PannelloVersioni: View {
         .task(id: lettore.corrente?.key) { await cerca(lettore) }
         // quando il brano suona intero il pannello ha fatto il suo
         .onChange(of: lettore.puoCercareVersioni) { _, ancora in if !ancora { app.pannello = nil } }
+        // quando suona intera la versione appena scelta, anche (e si riapre quando si vuole)
+        .onChange(of: partita(lettore)) { _, si in if si { app.pannello = nil } }
     }
 
     @ViewBuilder private func contenuto(_ lettore: Lettore) -> some View {
@@ -43,11 +46,10 @@ struct PannelloVersioni: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(versioni) { versione in
-                            RigaVersione(versione: versione, inCorso: inCorso == versione.id) {
-                                inCorso = versione.id
-                                lettore.suonaVersione(versione)
+                            RigaVersione(versione: versione, inCorso: inCorso == versione.id,
+                                         suona: inCorso == nil && lettore.videoCorrente == versione.id) {
+                                scegli(versione, lettore)
                             }
-                            .disabled(inCorso != nil)
                         }
                     }
                 }
@@ -66,6 +68,22 @@ struct PannelloVersioni: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
         }
+    }
+
+    /// Vero quando la versione appena scelta suona, intera.
+    private func partita(_ lettore: Lettore) -> Bool {
+        guard let inCorso else { return false }
+        return lettore.videoCorrente == inCorso && lettore.suona && !lettore.inCaricamento && !lettore.soloAnteprima
+    }
+
+    private func scegli(_ versione: WebVersion, _ lettore: Lettore) {
+        // è già quella che suona: niente da rifare
+        if versione.id == lettore.videoCorrente, !lettore.soloAnteprima {
+            app.pannello = nil
+            return
+        }
+        inCorso = versione.id
+        lettore.suonaVersione(versione)
     }
 
     private func nota(_ testo: String) -> some View {
@@ -92,7 +110,12 @@ struct PannelloVersioni: View {
 private struct RigaVersione: View {
     let versione: WebVersion
     let inCorso: Bool
+    /// Vero per quella che suona adesso: ha la spunta.
+    let suona: Bool
     let scegli: () -> Void
+
+    @Environment(Aspetto.self) private var aspetto
+    @Environment(\.colorScheme) private var schema
 
     @State private var sopra = false
 
@@ -104,7 +127,11 @@ private struct RigaVersione: View {
                     .frame(width: 36, height: 36)
                 DueRighe(sopra: versione.title, sotto: sotto)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if inCorso { Rotella(colore: Tema.inchiostro2, lato: 14) }
+                if inCorso {
+                    Rotella(colore: Tema.inchiostro2, lato: 14)
+                } else if suona {
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(aspetto.accentoTesto(schema))
+                }
             }
             .padding(4)
             .frame(height: 48)

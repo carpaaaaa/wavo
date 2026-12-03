@@ -37,6 +37,10 @@ public sealed class Lettore : Osservabile
     double volume = 1;
     string? sorgenteCorrente;
     bool soloAnteprima;
+    bool versioneAlternativa;
+    string? videoCorrente;
+    /// <summary>Per il brano preparato: se suonerà una versione scelta e quale video, da mettere quando il motore ci passa.</summary>
+    (string Chiave, bool Alternativa, string? Video, bool Anteprima)? preparatoVersione;
     bool casuale;
     Ripeti ripeti = Ripeti.No;
     bool continua = Preferenze.Vero("continuaConSimili") ?? true;
@@ -79,6 +83,17 @@ public sealed class Lettore : Osservabile
         get => soloAnteprima;
         private set { if (Imposta(ref soloAnteprima, value)) Avvisa(nameof(PuoCercareVersioni)); }
     }
+    /// <summary>
+    /// Vero se del brano in corso suona una versione scelta (da chi ascolta, o da sola perché la ricerca stretta non
+    /// trovava la stessa registrazione): la barra offre di cambiarla con «Other versions».
+    /// </summary>
+    public bool VersioneAlternativa
+    {
+        get => versioneAlternativa;
+        private set { if (Imposta(ref versioneAlternativa, value)) Avvisa(nameof(PuoCercareVersioni)); }
+    }
+    /// <summary>Il video del sito che suona adesso, se il brano suona sul lettore web: il pannello delle versioni lo segna.</summary>
+    public string? VideoCorrente { get => videoCorrente; private set => Imposta(ref videoCorrente, value); }
     public bool Casuale
     {
         get => casuale;
@@ -872,6 +887,8 @@ public sealed class Lettore : Osservabile
         Inizia(brano);
         AvvisoBrano = null;
         SoloAnteprima = false;
+        VersioneAlternativa = false;
+        VideoCorrente = null;
         SorgenteCorrente = null;
         CercaTesto(brano);
         if (PerFinta)
@@ -924,6 +941,9 @@ public sealed class Lettore : Osservabile
         if (trovato.DurationMs is int ms) ControllaDurataTesto(brano, ms / 1000.0);
         SorgenteCorrente = risposta.SourceName;
         SoloAnteprima = risposta.IsPreview;
+        var sulSito = trovato.SourceId == "youtube" && motore is not null;
+        VersioneAlternativa = sulSito && motore!.VersioneScelta(brano);
+        VideoCorrente = sulSito ? motore!.VideoDi(trovato) : null;
         TestoSenzaTempiSeAnteprima();
         if (trovato.SourceId == "youtube" && motore is not null) await SuonaSulWebOra(brano, trovato, mia);
         else SuonaFile(brano, trovato);
@@ -1167,6 +1187,11 @@ public sealed class Lettore : Osservabile
         if (coda.FirstOrDefault(b => b.Key == chiave) is not { } brano || brano == Corrente) return;
         Corrente = brano;
         AvvisoBrano = null;
+        // il brano preparato porta con sé se era una versione scelta
+        var versione = preparatoVersione is { } p && p.Chiave == brano.Key ? p : default;
+        VersioneAlternativa = versione.Alternativa;
+        VideoCorrente = versione.Video;
+        SoloAnteprima = versione.Anteprima;
         aspettaAltri = false;
         Inizia(brano);
         CercaTesto(brano);
@@ -1228,6 +1253,7 @@ public sealed class Lettore : Osservabile
         if (Successivo(daSolo: true) != prossimo) return;
         var trovato = risposta.Playable is { } p && SiPuoSuonare(p) ? p : null;
         var sulWeb = trovato?.SourceId == "youtube" && motore is not null;
+        preparatoVersione = (prossimo.Key, sulWeb && motore!.VersioneScelta(prossimo), sulWeb ? motore!.VideoDi(trovato!) : null, risposta.IsPreview && trovato is not null);
         if (attivo == Quale.Web) motore?.Prepara(prossimo.Key, sulWeb ? trovato : null, Album(prossimo));
         else if (motoreFile is not null) Osserva(motoreFile.PrepareNext(!sulWeb && trovato is not null ? VoceFile(prossimo, trovato) : null));
     }
@@ -1244,8 +1270,11 @@ public sealed class Lettore : Osservabile
     /// Vero se del brano in corso suona solo l'anteprima, e quindi si può cercare un'altra versione sul sito (non in una
     /// jam: lì suona quello che decide la stanza).
     /// </summary>
-    /// <remarks>Suona solo l'anteprima, o (con le anteprime spente) il brano non si trova: si può cercare un'altra versione.</remarks>
-    public bool PuoCercareVersioni => (SoloAnteprima || AvvisoBrano == NonTrovato) && Corrente is not null && Stanza is null;
+    /// <remarks>
+    /// Suona solo l'anteprima, o (con le anteprime spente) il brano non si trova: si può cercare un'altra versione. Anche
+    /// quando suona una versione scelta: la scelta si può sempre cambiare.
+    /// </remarks>
+    public bool PuoCercareVersioni => (SoloAnteprima || AvvisoBrano == NonTrovato || VersioneAlternativa) && Corrente is not null && Stanza is null;
 
     public const string NonTrovato = "Can't find this song";
     /// <summary>YouTube Music non ha risposto in tempo: il brano non è «non trovato», si può riprovare.</summary>

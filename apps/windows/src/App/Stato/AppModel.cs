@@ -53,6 +53,7 @@ public sealed class AppModel : Osservabile
     readonly List<Pagina> storia = [Pagina.Home];
     int indice;
     bool testoAperto;
+    bool testoInVista;
     bool amiciAperti = true;
     string ricerca = "";
     IReadOnlyList<Album> riprendi = [];
@@ -70,6 +71,11 @@ public sealed class AppModel : Osservabile
 
     /// <summary>La vista del brano in corso, col testo: si apre dal lettore e copre i contenuti.</summary>
     public bool TestoAperto { get => testoAperto; set => Imposta(ref testoAperto, value); }
+    /// <summary>
+    /// Vero finché la vista del testo è sullo schermo, anche mentre si chiude: la copertina vola indietro nella barra,
+    /// e la barra rimette la sua solo quando è arrivata (come <c>matchedGeometryEffect</c> sul Mac).
+    /// </summary>
+    public bool TestoInVista { get => testoInVista; set => Imposta(ref testoInVista, value); }
     /// <summary>La lastra degli amici sulla Home.</summary>
     public bool AmiciAperti { get => amiciAperti; set => Imposta(ref amiciAperti, value); }
     public string Ricerca { get => ricerca; set => Imposta(ref ricerca, value); }

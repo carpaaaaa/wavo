@@ -133,6 +133,18 @@ public sealed record ProfileStatus(
     [property: JsonPropertyName("expires_at")] ServerTime? ExpiresAt = null)
 {
     [JsonPropertyName("text")] public string Text { get; init => field = value ?? ""; } = Text ?? "";
+
+    /// <summary>Quanti caratteri può avere il testo (il limite del server).</summary>
+    public const int MaxTextCharacters = 60;
+
+    /// <summary>
+    /// Vero finché non è scaduto. Uno scaduto il server non lo manda più, ma una copia tenuta in memoria sì: si controlla
+    /// anche qui, senza rete.
+    /// </summary>
+    public bool IsActive(DateTimeOffset? now = null) => ExpiresAt is not { } expires || expires.Date > (now ?? DateTimeOffset.UtcNow);
+
+    /// <summary>Questo stato se è ancora valido, altrimenti niente.</summary>
+    public ProfileStatus? IfActive(DateTimeOffset? now = null) => IsActive(now) ? this : null;
 }
 
 /// <summary>Una cosa in vetrina sul profilo: il tipo e un'istantanea libera (al massimo 2 kB), che il server conserva com'è.</summary>
@@ -258,6 +270,8 @@ public record UserProfile : IJsonOnDeserialized
     [JsonPropertyName("badges")] public ValueList<Badge> Badges { get; init => field = value ?? []; } = [];
     [JsonPropertyName("featured_badges")] public ValueList<FeaturedBadge> FeaturedBadges { get; init => field = value ?? []; } = [];
     [JsonPropertyName("created_at")] public required ServerTime CreatedAt { get; init; }
+    /// <summary>La nota veloce sopra la foto (24 ore); nulla se non c'è, se è scaduta o per chi non è amico.</summary>
+    [JsonPropertyName("note")] public ProfileNote? Note { get; init; }
 
     string? displayName;
     ValueList<Track>? anthems;
@@ -302,6 +316,10 @@ public sealed record PublicUser : UserProfile
     [JsonPropertyName("relation")] public Relation Relation { get; init; } = Relation.None;
     /// <summary>L'id della richiesta di amicizia aperta, per <see cref="Relation.RequestSent"/> e <see cref="Relation.RequestReceived"/>.</summary>
     [JsonPropertyName("request_id")] public string? RequestId { get; init; }
+    /// <summary>Cosa sta ascoltando, solo per un amico che condivide (nulla anche per un server di prima).</summary>
+    [JsonPropertyName("now_playing")] public NowPlaying? NowPlaying { get; init; }
+    /// <summary>La stanza che ospita adesso, solo per un amico che condivide.</summary>
+    [JsonPropertyName("jam")] public JamHint? Jam { get; init; }
 }
 
 /// <summary>I numeri che accompagnano il proprio profilo.</summary>

@@ -68,11 +68,14 @@ public class SourceTests
         var source = new YouTubeMusicSource(transport, dir.Path);
         var other = T("h:3", "Paranoid Android", "Radiohead", 387_000);
         Assert.Null(await source.ResolveAsync(other));
+        // prima di dire «non c'è» si guardano anche le altre versioni; poi non si cerca più
+        var calls = transport.CallCount;
+        Assert.True(calls > 1);
         Assert.Null(await source.ResolveAsync(other));
-        Assert.Equal(1, transport.CallCount);
+        Assert.Equal(calls, transport.CallCount);
         source.Forget(other);
         await source.ResolveAsync(other);
-        Assert.Equal(2, transport.CallCount);
+        Assert.True(transport.CallCount > calls);
     }
 
     [Fact]
@@ -185,7 +188,7 @@ public class ResolutionCacheTests
     public void ScriveRileggeEScade()
     {
         using var dir = new TempDir();
-        var clock = new FakeClock(1_700_000_000);
+        var clock = new FakeClock(1_800_000_000);
         DateTimeOffset Now() => DateTimeOffset.UnixEpoch.AddSeconds(clock.Now);
         var cache = new WebResolutionCache(dir.Path, Now);
         Assert.Equal(WebResolutionCache.Lookup.Unknown, cache.Find("isrc:A"));
@@ -208,6 +211,28 @@ public class ResolutionCacheTests
 
         reopened.Forget("isrc:A");
         Assert.Equal(1, reopened.Count);
+    }
+
+    [Fact]
+    public void INonCeVecchiSiRiprovanoELeVersioniScelteSiRicordano()
+    {
+        using var dir = new TempDir();
+        var clock = new FakeClock(WebResolutionCache.MissingValidSince - 86_400);
+        DateTimeOffset Now() => DateTimeOffset.UnixEpoch.AddSeconds(clock.Now);
+        var cache = new WebResolutionCache(dir.Path, Now);
+        // un «non c'è» di quando la ricerca non provava le altre versioni non vale più: si cerca di nuovo
+        cache.StoreMissing("isrc:B");
+        clock.Advance(2 * 86_400);
+        Assert.Equal(WebResolutionCache.Lookup.Unknown, cache.Find("isrc:B"));
+        cache.StoreMissing("isrc:B");
+        Assert.Equal(WebResolutionCache.Lookup.Missing, cache.Find("isrc:B"));
+        // una versione scelta si ricorda come tale, anche riaprendo il file; quella trovata dalla ricerca no
+        cache.Store("isrc:A", "BSTsnWoslP4", 355_000, alternate: true);
+        cache.Store("isrc:C", "xG16sdjLtc0", null);
+        Assert.True(cache.IsAlternate("isrc:A"));
+        Assert.False(cache.IsAlternate("isrc:C"));
+        Assert.True(new WebResolutionCache(dir.Path, Now).IsAlternate("isrc:A"));
+        Assert.Equal(WebResolutionCache.Lookup.Found("BSTsnWoslP4", 355_000), cache.Find("isrc:A"));
     }
 
     [Fact]
@@ -272,6 +297,40 @@ public class ResolutionCacheTests
         // un podcast o una recensione non ha il tipo del video: non è una versione del brano
         WebSongRow[] rows = [new() { VideoId = "AAAAAAAAAAA", Title = "Gxldchainnn recensione", Artists = [new ArtistRef("Radical")] }];
         Assert.Empty(YouTubeMusicSource.RankVersions(rows, Gold, 8));
+    }
+
+    [Fact]
+    public void SiSuonaDaSolaSoloUnaVersioneQuasiCertamenteQuella()
+    {
+        // né un caricamento senza durata, né una versione ritoccata, né una durata lontana: meglio far scegliere
+        WebSongRow[] dubbie =
+        [
+            Row("AAAAAAAAAAA", "Gxldchainnn", "Radical", "MUSIC_VIDEO_TYPE_UGC"),
+            Row("BBBBBBBBBBB", "Gxldchainnn (slowed)", "Radical", "MUSIC_VIDEO_TYPE_ATV", 132_000),
+            Row("CCCCCCCCCCC", "Gxldchainnn", "Radical", "MUSIC_VIDEO_TYPE_UGC", 180_000),
+            Row("DDDDDDDDDDD", "Gxldchainnn", "Radical", "MUSIC_VIDEO_TYPE_ATV", 160_000),
+        ];
+        Assert.Null(YouTubeMusicSource.PickAlternate(dubbie, Gold));
+        // un caricamento con la durata quasi identica sì
+        WebSongRow[] upload = [.. dubbie, Row("EEEEEEEEEEE", "Radical - Gxldchainnn", "Qualcuno", "MUSIC_VIDEO_TYPE_UGC", 130_500)];
+        Assert.Equal("EEEEEEEEEEE", YouTubeMusicSource.PickAlternate(upload, Gold)?.VideoId);
+        // e un'ufficiale con la durata vicina viene prima di tutte
+        WebSongRow[] ufficiale = [.. upload, Row("FFFFFFFFFFF", "Gxldchainnn", "Radical", "MUSIC_VIDEO_TYPE_OMV", 141_000)];
+        Assert.Equal("FFFFFFFFFFF", YouTubeMusicSource.PickAlternate(ufficiale, Gold)?.VideoId);
+    }
+
+    [Fact]
+    public async Task SeLaRicercaStrettaNonTrovaSuonaLaVersioneIntera()
+    {
+        // la ricerca dei brani non ha niente; quella senza filtro ha la traccia ufficiale: suona quella, non l'anteprima
+        var transport = new FakeTransport(["{}", Fixture.Text("search-plain")]);
+        using var dir = new TempDir();
+        var source = new YouTubeMusicSource(transport, dir.Path);
+        var playable = await source.ResolveAsync(SourceTests.Bohemian);
+        Assert.Equal("https://music.youtube.com/watch?v=BSTsnWoslP4", playable?.Url.AbsoluteUri);
+        Assert.Contains(transport.Calls, c => c.Params == "");
+        // si ricorda come versione scelta: la barra offre di cambiarla
+        Assert.True(source.IsAlternate(SourceTests.Bohemian));
     }
 
     [Fact]

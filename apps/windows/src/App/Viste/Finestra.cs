@@ -5,6 +5,7 @@ using Avalonia.Controls.Chrome;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using App.Design;
 using App.Stato;
 using PlayerModels;
@@ -139,11 +140,23 @@ public sealed class Guscio : UserControl
     readonly AppModel app;
     readonly Panel posto = new();
     readonly Panel lastraAmici = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 70, 16, 0) };
-    readonly Panel testo = new();
+    /// <summary>
+    /// La vista del testo: sopra la barra del lettore (la copertina che vola dalla barra le passa sopra) ma finisce dove
+    /// la barra comincia, così i clic sulla barra arrivano alla barra.
+    /// </summary>
+    readonly Panel testo = new() { Margin = new Thickness(Tema.Binario, 0, 0, Tema.LettoreAltezza) };
     readonly Panel pannello = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 16, Tema.LettoreAltezza + 12) };
     /// <summary>Sopra a tutto: i fogli e le domande.</summary>
     readonly Panel sopra = new();
+    /// <summary>Il velo sotto un foglio: sfuma dentro e fuori, ferma i clic solo quando c'è un foglio.</summary>
+    readonly Border velo = new() { Background = new SolidColorBrush(Color.FromArgb(0x4D, 0, 0, 0)), Opacity = 0, IsHitTestVisible = false };
+    readonly Panel schede = new();
     Pagina? mostrata;
+    LastraAmici? amiciMostrati;
+    VistaTesto? vistaTesto;
+    Control? vistaTestoConPresa;
+    Pannello? pannelloMostrato;
+    object? sopraMostrato;
 
     public Guscio(AppModel app)
     {
@@ -153,13 +166,20 @@ public sealed class Guscio : UserControl
         contenuti.Children.Add(barraAlta);
         Grid.SetRow(posto, 1);
         contenuti.Children.Add(posto);
-        var colonna = new Panel { Children = { contenuti, lastraAmici, testo } };
+        var colonna = new Panel { Children = { contenuti, lastraAmici } };
         var fila = new Grid { ColumnDefinitions = new ColumnDefinitions($"{Tema.Binario},*") };
         fila.Children.Add(new Binario(app));
         Grid.SetColumn(colonna, 1);
         fila.Children.Add(colonna);
         var barra = new LettoreBarra(app) { VerticalAlignment = VerticalAlignment.Bottom };
-        Content = new Panel { Children = { fila, pannello, barra, sopra } };
+        // dal basso: le pagine, la barra del lettore, il testo (sopra la barra per il volo della copertina), le lastre
+        // della barra, i fogli
+        Content = new Panel { Children = { fila, barra, testo, pannello, sopra } };
+        // come i fogli del Mac: il velo ferma i clic ma non chiude, si chiude con Cancel o Esc (una modifica non va persa per sbaglio)
+        velo.PointerPressed += (_, e) => e.Handled = true;
+        velo.Morbido(0.22);
+        sopra.Children.Add(velo);
+        sopra.Children.Add(schede);
         this.Fondo("Fondo");
 
         Mostra();
@@ -175,22 +195,61 @@ public sealed class Guscio : UserControl
             posto.Children.Clear();
             posto.Children.Add(PaginaPer(app.PaginaAperta));
         }
-        // una lastra alla volta: con la coda o la jam aperte, quella degli amici si fa da parte
-        lastraAmici.Children.Clear();
-        if (app.PaginaAperta.Tipo == TipoPagina.Home && app.AmiciAperti && !app.TestoAperto && app.Pannello is null)
-            lastraAmici.Children.Add(new LastraAmici(app));
-        testo.Children.Clear();
-        // il testo copre anche la barra in alto: senza una presa sopra di lui la finestra non si sposta e il doppio clic
-        // non la ingrandisce finché è aperto
-        if (app.TestoAperto) testo.Children.Add(ConPresa(new VistaTesto(app)));
-        pannello.Children.Clear();
-        if (app.Pannello is { } p)
-            pannello.Children.Add(p switch
+        // una lastra alla volta: con la coda o la jam aperte, quella degli amici si fa da parte. Entra ed esce con la
+        // molla dal suo angolo in alto a destra, e resta la stessa finché resta (prima si rifaceva a ogni cambio)
+        var conAmici = app.PaginaAperta.Tipo == TipoPagina.Home && app.AmiciAperti && !app.TestoAperto && app.Pannello is null;
+        if (conAmici != (amiciMostrati is not null))
+        {
+            amiciMostrati = conAmici ? new LastraAmici(app) : null;
+            Movimento.Metti(lastraAmici, amiciMostrati, 0.97, new RelativePoint(1, 0, RelativeUnit.Relative));
+        }
+        MostraTesto();
+        // le lastre della barra (coda, jam, versioni): dall'angolo in basso a destra, sopra la barra
+        if (app.Pannello != pannelloMostrato)
+        {
+            pannelloMostrato = app.Pannello;
+            Control? nuovo = app.Pannello switch
             {
                 Pannello.Coda => new PannelloCoda(app),
                 Pannello.Versioni => new PannelloVersioni(app),
-                _ => new PannelloJam(app),
-            });
+                Pannello.Jam => new PannelloJam(app),
+                _ => null,
+            };
+            Movimento.Metti(pannello, nuovo, 0.97, new RelativePoint(1, 1, RelativeUnit.Relative));
+        }
+    }
+
+    /// <summary>
+    /// Apre e chiude la vista del testo. Si apre una volta: la copertina vola dalla barra; chiusa, la copertina torna
+    /// nella barra e solo allora la vista se ne va. Riaperta mentre si chiude, torna indietro da dov'è.
+    /// </summary>
+    void MostraTesto()
+    {
+        if (app.TestoAperto)
+        {
+            if (vistaTesto is { Chiudendo: true }) { vistaTesto.Apri(); return; }
+            if (vistaTesto is not null) return;
+            vistaTesto = new VistaTesto(app);
+            // il testo copre anche la barra in alto: senza una presa sopra di lui la finestra non si sposta e il doppio
+            // clic non la ingrandisce finché è aperto
+            vistaTestoConPresa = ConPresa(vistaTesto);
+            testo.Children.Add(vistaTestoConPresa);
+            app.TestoInVista = true;
+            vistaTesto.Apri();
+            return;
+        }
+        if (vistaTesto is not { Chiudendo: false } aperta) return;
+        var conPresa = vistaTestoConPresa;
+        aperta.Chiudi(() =>
+        {
+            if (vistaTesto != aperta) return;
+            vistaTesto = null;
+            vistaTestoConPresa = null;
+            // la barra rimette la sua copertina; quella che è volata le resta sopra un attimo, ferma nello stesso posto,
+            // così fra le due non c'è un fotogramma vuoto
+            app.TestoInVista = false;
+            DispatcherTimer.RunOnce(() => { if (conPresa is not null) testo.Children.Remove(conPresa); }, TimeSpan.FromMilliseconds(80));
+        });
     }
 
     /// <summary>
@@ -198,12 +257,18 @@ public sealed class Guscio : UserControl
     /// </summary>
     void MostraSopra()
     {
-        sopra.Children.Clear();
-        if (app.Foglio is null && app.Domanda is null) return;
-        var velo = new Border { Background = new SolidColorBrush(Color.FromArgb(0x4D, 0, 0, 0)) };
-        // come i fogli del Mac: il velo ferma i clic ma non chiude, si chiude con Cancel o Esc (una modifica non va persa per sbaglio)
-        velo.PointerPressed += (_, e) => e.Handled = true;
-        sopra.Children.Add(velo);
+        var aperto = app.Foglio is not null || app.Domanda is not null;
+        // il velo sfuma, la scheda entra ed esce con la molla (un filo più piccola) al centro
+        velo.IsHitTestVisible = aperto;
+        velo.Opacity = aperto ? 1 : 0;
+        var chiave = (object?)app.Foglio ?? app.Domanda;
+        if (Equals(chiave, sopraMostrato)) return;
+        sopraMostrato = chiave;
+        Movimento.Metti(schede, aperto ? Scheda() : null, 0.96);
+    }
+
+    Control Scheda()
+    {
         Control contenuto;
         if (app.Foglio is { } foglio) contenuto = Fogli.Per(app, foglio);
         else
@@ -236,7 +301,7 @@ public sealed class Guscio : UserControl
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             BoxShadow = BoxShadows.Parse("0 18 40 0 #33000000"),
         }.Fondo("Fondo").Colore(Border.BorderBrushProperty, "Filo");
-        sopra.Children.Add(scheda);
+        return scheda;
     }
 
     /// <summary>Una pagina con sopra una striscia trasparente di 44 px da cui si sposta la finestra (ruolo TitleBar di Avalonia).</summary>
@@ -334,7 +399,7 @@ public sealed class Binario : UserControl
     static Button Voce(string icona, string etichetta, bool attiva, Action azione)
     {
         var simbolo = new Icona { Nome = icona, Misura = 15 }.Colore(Icona.ColoreProperty, attiva ? "Inchiostro" : "Inchiostro2");
-        var riquadro = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Child = simbolo, Background = Brushes.Transparent };
+        var riquadro = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Child = simbolo, Background = Brushes.Transparent }.FondoMorbido();
         if (attiva) riquadro.Fondo("Piano");
         var b = Premi(riquadro, azione, etichetta);
         b.HorizontalAlignment = HorizontalAlignment.Center;

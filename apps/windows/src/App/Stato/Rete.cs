@@ -67,6 +67,13 @@ public sealed class Rete
     public Task<Bitmap?> Immagine(Uri url, int larghezza = 500) =>
         Lavori.Segui(immagini.GetOrAdd((url, larghezza), chiave => Task.Run(() => Leggi(chiave.Item1, chiave.Item2))));
 
+    /// <summary>
+    /// L'immagine se è già stata letta, subito; altrimenti null. Le viste che si ridisegnano (la barra a ogni play e pausa)
+    /// la mettono così senza aspettare un giro del filo dell'interfaccia: prima per un attimo si vedeva il fondo vuoto.
+    /// </summary>
+    public Bitmap? ImmaginePronta(Uri url, int larghezza = 500) =>
+        immagini.TryGetValue((url, larghezza), out var compito) && compito.IsCompletedSuccessfully ? compito.Result : null;
+
     async Task<Bitmap?> Leggi(Uri url, int larghezza)
     {
         if (await Dati(url).ConfigureAwait(false) is not { } dati) return null;

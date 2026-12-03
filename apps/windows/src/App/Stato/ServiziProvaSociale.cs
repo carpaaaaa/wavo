@@ -102,6 +102,42 @@ public sealed class MondoProva
 
     public Persona? PersonaDi(string handle) => Persone.FirstOrDefault(p => p.Handle == handle) is { } p ? p with { Amicizia = Amicizia(handle) } : null;
 
+    /// <summary>
+    /// Note veloci inventate per qualche amico (con scadenze da qui a poche ore) e, per una, la stanza che ospita: così
+    /// profili ed elenchi si vedono vivi.
+    /// </summary>
+    public Vivo VivoDi(string handle)
+    {
+        var ora = DateTimeOffset.Now;
+        DateTimeOffset Dopo(double ore) => ora.AddHours(ore);
+        return handle switch
+        {
+            "giuli" => new Vivo { Nota = new NotaVeloce("new Khruangbin on repeat", Dopo(21)) },
+            "sarabanda" => new Vivo { Nota = new NotaVeloce("anyone up for a jam tonight?", Dopo(12)), Stanza = "K7RM2X" },
+            "martaviola" => new Vivo { Nota = new NotaVeloce("back from Lisbon, send me your fado", Dopo(9)) },
+            "elenoir" => new Vivo { Nota = new NotaVeloce("on a diet of only B-sides", Dopo(4)) },
+            _ => new Vivo(),
+        };
+    }
+
+    /// <summary>Cosa ascolta un amico, con dov'era arrivato e quando l'ha detto: i primi quattro suonano, il quinto è in pausa.</summary>
+    public AscoltoVivo? AscoltoDi(string handle, IReadOnlyList<Track> brani)
+    {
+        var posto = Amici.IndexOf(handle);
+        if (posto is < 0 or >= 6 || brani.Skip(4 + posto).FirstOrDefault() is not { } brano) return null;
+        var suona = posto < 4;
+        double[] dove = [71, 48, 133, 20, 97, 12];
+        // chi ha detto «suona» lo ha detto da pochi secondi; chi è in pausa da un po'
+        var fa = suona ? TimeSpan.FromSeconds(6) : posto == 4 ? TimeSpan.FromSeconds(240) : TimeSpan.FromHours(4);
+        return new AscoltoVivo(brano, suona, dove[posto], DateTimeOffset.Now - fa);
+    }
+
+    /// <summary>Vero se gli amici vedrebbero cosa ascolto: condivisione accesa e niente sessione privata.</summary>
+    bool CondivideAscolto => Riservatezza.CondividiAscolto && !Riservatezza.SessionePrivata;
+
+    /// <summary>Il mio profilo com'è adesso: le visite e la scheda dell'ascolto seguono la riservatezza.</summary>
+    Profilo ConRiservatezza(Profilo p) => p with { Visite = Riservatezza.MostraVisite ? 2418 : null, Vivo = p.Vivo with { Condivide = CondivideAscolto } };
+
     // MARK: Stagioni
 
     /// <summary><c>2026-11</c> per il mese di oggi, spostato di qualche mese.</summary>
@@ -195,9 +231,9 @@ public sealed class MondoProva
 
     public async Task<Profilo> MioProfilo()
     {
-        if (mio is not null) return mio with { Visite = Riservatezza.MostraVisite ? 2418 : null };
+        if (mio is not null) return ConRiservatezza(mio);
         var m = await MaterialeDiProva();
-        if (mio is not null) return mio with { Visite = Riservatezza.MostraVisite ? 2418 : null };
+        if (mio is not null) return ConRiservatezza(mio);
         var album = m.Album; var brani = m.Brani;
         var scorsa = StagioneDi(1);
         static DateTimeOffset Giorno(int a, int me, int g) => new(new DateTime(a, me, g));
@@ -228,7 +264,7 @@ public sealed class MondoProva
             ],
             Playlist = new[] { "notti in tangenziale", "buonumore", "da corsa" }.Zip(album.Skip(2)).Select(z => new Profilo.Lista(z.First, z.First, z.Second.Artwork)).ToList(),
         };
-        return mio with { Visite = Riservatezza.MostraVisite ? 2418 : null };
+        return ConRiservatezza(mio);
     }
 
     public void ImpostaMio(Profilo profilo) => mio = profilo;
@@ -280,6 +316,8 @@ public sealed class MondoProva
             InComune = amico ? Amici.Select((h, i) => (h, i)).Where(x => x.h != handle && (x.i + posto) % 3 == 0).Select(x => PersonaDi(x.h)).OfType<Persona>().ToList() : [],
             Ascolta = amico && ascolta is >= 0 and < 6 ? Brano(4 + ascolta) : null,
             Suona = amico && ascolta is >= 0 and < 4,
+            // per un amico la nota, la stanza e cosa ascolta con la posizione, per la scheda dell'ascolto
+            Vivo = amico ? VivoDi(handle) with { Ascolto = AscoltoDi(handle, brani) } : new Vivo(),
         };
         // qualcuno si è sbizzarrito, per vedere ogni personalizzazione
         return posto switch
@@ -306,7 +344,11 @@ public sealed class ProvaSociale(MondoProva mondo) : IServizioSociale
     {
         var brani = (await mondo.MaterialeDiProva()).Brani;
         return mondo.Amici.Take(6).Select((handle, posto) => mondo.PersonaDi(handle) is { } p
-            ? new AmicoInAscolto(p.Id, p.Nome, p.Handle, p.Foto, p.Colore, brani.Skip(4 + posto).FirstOrDefault(), posto < 4) : null)
+            ? new AmicoInAscolto(p.Id, p.Nome, p.Handle, p.Foto, p.Colore, brani.Skip(4 + posto).FirstOrDefault(), posto < 4)
+            {
+                Vivo = mondo.VivoDi(handle) with { Ascolto = mondo.AscoltoDi(handle, brani) },
+            }
+            : null)
             .OfType<AmicoInAscolto>().ToList();
     }
 
@@ -547,6 +589,18 @@ public sealed class ProvaJam(MondoProva mondo) : Osservabile, IServizioJam
         if (Stato is not { } jam) throw new Avviso("Start a jam first.");
         Stato = jam with { Invitati = jam.Invitati.Union(persone).ToHashSet() };
         return Task.CompletedTask;
+    }
+
+    public async Task Ascolta(Persona persona, Track brano, double posizione)
+    {
+        if (Stato is { SonoIlPadrone: false, OspitiControllano: false })
+            throw new Avviso($"You're in someone else's jam. Leave it first to listen with {persona.Nome}.");
+        if (Stato is null) await Apri();
+        if (Stato is not { } jam) return;
+        // il brano passa in testa alla coda e parte; lei è solo invitata
+        var coda = jam.Coda.Prepend(new VoceRaccolta(Guid.NewGuid().ToString(), brano, mondo.Io, DateTimeOffset.Now)).ToList();
+        Stato = jam with { Coda = coda, Corrente = brano };
+        await Invita([persona.Id]);
     }
 
     /// <summary>Una jam già avviata, con gente e coda: mia o di un'amica.</summary>

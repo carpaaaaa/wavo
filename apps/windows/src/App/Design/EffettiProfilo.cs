@@ -406,6 +406,12 @@ public sealed class Immagine : Border
         if (url is null) { Background = Brushes.Transparent; return; }
         Child = figura;
         var gif = url.AbsolutePath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+        // un'immagine ferma già letta si mette subito: la scheda che si ridisegna non lampeggia
+        if (!(gif && anima && Movimenti.Accesi) && rete.ImmaginePronta(url, pixel) is { } pronta)
+        {
+            figura.Source = pronta;
+            return;
+        }
         Lavori.Avvia(async () =>
         {
             if (gif && anima && Movimenti.Accesi)

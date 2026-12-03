@@ -23,6 +23,9 @@ public sealed class VistaPersona : UserControl
         this.app = app;
         this.handle = handle;
         Lavori.Avvia(Carica);
+        // il controllo periodico già in corso porta l'ascolto aggiornato degli amici: il profilo aperto lo segue (la
+        // scheda si rifà da sola, qui si tiene la copia giusta per quando la pagina si ridisegna)
+        this.Osserva(app, () => { if (profilo is { } p) profilo = p.Aggiorna(app.Amici); }, nameof(AppModel.Amici));
     }
 
     void Disegna()

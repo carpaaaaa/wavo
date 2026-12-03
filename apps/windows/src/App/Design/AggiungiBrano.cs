@@ -33,9 +33,11 @@ public class TastoConEsito : Button
     public TastoConEsito(string nome, string etichetta, Action azione, double misura = 14, double lato = 28, string colore = "Inchiostro2", bool suCopertina = false)
     {
         this.nome = nome; this.etichetta = etichetta; this.colore = colore; this.suCopertina = suCopertina;
-        simbolo = new Icona { Nome = nome, Misura = misura, Peso = PesoIcona.Medio };
-        fondo = new Border { Width = lato, Height = lato, CornerRadius = new CornerRadius(lato / 2), Background = Brushes.Transparent, Child = simbolo };
+        simbolo = new Icona { Nome = nome, Misura = misura, Peso = PesoIcona.Medio }.Morbido().ColoreIconaMorbido();
+        fondo = new Border { Width = lato, Height = lato, CornerRadius = new CornerRadius(lato / 2), Background = Brushes.Transparent, Child = simbolo }.FondoMorbido();
         Content = fondo;
+        // compare e scompare con la riga sotto il puntatore: in dissolvenza, non di colpo
+        this.Morbido();
         Click += (_, _) => azione();
         Avalonia.Automation.AutomationProperties.SetName(this, etichetta);
         ToolTip.SetTip(this, etichetta);
@@ -246,7 +248,7 @@ public sealed class SceltaPlaylist : UserControl
 
     static Control RigaPremibile(Control contenuto, Action? azione, string suggerimento, string nome)
     {
-        var fondo = new Border { Height = AltoRiga, Padding = new Thickness(4), CornerRadius = new CornerRadius(10), Background = Brushes.Transparent, Child = contenuto };
+        var fondo = new Border { Height = AltoRiga, Padding = new Thickness(4), CornerRadius = new CornerRadius(10), Background = Brushes.Transparent, Child = contenuto }.FondoMorbido();
         var b = Premi(fondo, () => azione?.Invoke(), nome);
         b.RenderTransform = null;
         b.HorizontalAlignment = HorizontalAlignment.Stretch;

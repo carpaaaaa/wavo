@@ -10,13 +10,17 @@ namespace PlayerCloud;
 public sealed record Friend : CompactUser
 {
     [JsonPropertyName("since")] public required ServerTime Since { get; init; }
+    /// <summary>Lo stato scritto dell'amico e la sua nota veloce (<c>GET /v1/friends</c>); nulli se non ci sono o sono scaduti.</summary>
+    [JsonPropertyName("status")] public ProfileStatus? Status { get; init; }
+    [JsonPropertyName("note")] public ProfileNote? Note { get; init; }
 
     public Friend() { }
 
     [SetsRequiredMembers]
-    public Friend(CompactUser user, ServerTime since) : base(user.Id, user.Handle, user.DisplayName, user.Avatar, user.Accent)
+    public Friend(CompactUser user, ServerTime since, ProfileStatus? status = null, ProfileNote? note = null)
+        : base(user.Id, user.Handle, user.DisplayName, user.Avatar, user.Accent)
     {
-        Since = since;
+        Since = since; Status = status; Note = note;
     }
 }
 
@@ -120,18 +124,18 @@ public sealed record ActivityEntry
     [JsonPropertyName("position_ms")] public int PositionMs { get; init; }
     [JsonPropertyName("context"), JsonConverter(typeof(LenientConverter<PresenceContext>))] public PresenceContext? Context { get; init; }
     [JsonPropertyName("updated_at")] public required ServerTime UpdatedAt { get; init; }
+    /// <summary>Lo stato scritto e la nota veloce di chi ascolta; nulli se non ci sono o sono scaduti.</summary>
+    [JsonPropertyName("status")] public ProfileStatus? Status { get; init; }
+    [JsonPropertyName("note")] public ProfileNote? Note { get; init; }
 
     [JsonIgnore] public string Id => User.Id;
 
     /// <summary>Dove dovrebbe essere arrivato adesso, se sta suonando: la posizione mandata più il tempo passato da allora.</summary>
-    public int EstimatedPositionMs(DateTimeOffset? now = null)
-    {
-        if (!Playing) return PositionMs;
-        var at = now ?? DateTimeOffset.UtcNow;
-        var elapsed = Math.Max(0, Coding.RoundedLong((at - UpdatedAt.Date).TotalMilliseconds));
-        var position = PositionMs + elapsed;
-        return (int)(Track.DurationMs is int duration ? Math.Min(position, duration) : position);
-    }
+    public int EstimatedPositionMs(DateTimeOffset? now = null) =>
+        PlaybackEstimate.PositionMs(PositionMs, Playing, UpdatedAt, Track.DurationMs, now ?? DateTimeOffset.UtcNow);
+
+    /// <summary>Lo stesso ascolto nella forma del profilo (senza l'utente).</summary>
+    [JsonIgnore] public NowPlaying NowPlaying => new() { Track = Track, Playing = Playing, PositionMs = PositionMs, Context = Context, UpdatedAt = UpdatedAt };
 }
 
 /// <summary>

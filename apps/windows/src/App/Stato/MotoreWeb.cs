@@ -64,6 +64,10 @@ public interface IMotoreWeb
     Task<IReadOnlyList<VersioneWeb>> Versioni(Track brano);
     void Scegli(VersioneWeb versione, Track brano);
     void Dimentica(Track brano);
+    /// <summary>Vero se per quel brano il sito suona una versione scelta (a mano o da sola), non la stessa registrazione.</summary>
+    bool VersioneScelta(Track brano) => false;
+    /// <summary>Il video del sito di un audio trovato, se è una pagina del sito.</summary>
+    string? VideoDi(Playable trovato) => null;
     /// <summary>Apre la finestra del sito per entrare; finisce quando la finestra è aperta.</summary>
     Task Entra();
     Task Esci();
@@ -355,6 +359,10 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
         sito.Choose(new WebVersion(versione.VideoId, versione.Title, versione.ArtistLine, versione.DurationMs, versione.Artwork, versione.IsOfficial), brano);
 
     public void Dimentica(Track brano) => sito.Forget(brano);
+
+    public bool VersioneScelta(Track brano) => sito.IsAlternate(brano);
+
+    public string? VideoDi(Playable trovato) => sito.Reference(trovato);
 
     public async Task Entra()
     {

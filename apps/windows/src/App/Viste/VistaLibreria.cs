@@ -125,9 +125,9 @@ public sealed class VistaLibreria : PaginaCheScorre
     Control NuovaPlaylist()
     {
         var bordo = new Rectangle { RadiusX = Tema.RaggioCopertina, RadiusY = Tema.RaggioCopertina, StrokeThickness = 1, StrokeDashArray = [5, 5], Opacity = 0.7 }
-            .Colore(Shape.StrokeProperty, "Inchiostro3");
-        var piano = new Border { CornerRadius = new CornerRadius(Tema.RaggioCopertina), Opacity = 0 }.Fondo("Piano");
-        var piu = new Icona { Nome = "plus", Misura = 15 }.Colore(Icona.ColoreProperty, "Inchiostro2");
+            .Colore(Shape.StrokeProperty, "Inchiostro3").Morbido();
+        var piano = new Border { CornerRadius = new CornerRadius(Tema.RaggioCopertina), Opacity = 0 }.Fondo("Piano").Morbido();
+        var piu = new Icona { Nome = "plus", Misura = 15 }.Colore(Icona.ColoreProperty, "Inchiostro2").ColoreIconaMorbido();
         var figura = new Quadrato(new Panel { Children = { piano, bordo, piu } });
         var b = Premi(Pila(8, figura, Testo("New playlist", 13, Peso.Semi)), () => App.Foglio = Foglio.NuovaPlaylist, "New playlist");
         b.HorizontalContentAlignment = HorizontalAlignment.Stretch;

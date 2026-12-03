@@ -51,10 +51,19 @@ public sealed class Copertina : Border
             return;
         }
         Child = figura;
+        // già letta: subito, senza dissolvenza (la vista che si ridisegna non deve lampeggiare)
+        if (rete.ImmaginePronta(url, pixel) is { } pronta)
+        {
+            figura.Source = pronta;
+            return;
+        }
+        // appena arriva entra con la dissolvenza breve, come `AsyncImage(transaction: Tema.breve)` sul Mac
+        figura.Opacity = 0;
+        figura.Morbido();
         Lavori.Avvia(async () =>
         {
             var immagine = await rete.Immagine(url, pixel);
-            if (immagine is not null) await Dispatcher.UIThread.InvokeAsync(() => figura.Source = immagine);
+            if (immagine is not null) await Dispatcher.UIThread.InvokeAsync(() => { figura.Source = immagine; figura.Opacity = 1; });
         });
     }
 
@@ -93,7 +102,7 @@ public sealed class PulsanteIcona : Button
     public PulsanteIcona(string nome, string etichetta, Action azione, double misura = 14, double lato = 28, string colore = "Inchiostro2",
                          PesoIcona peso = PesoIcona.Medio)
     {
-        Simbolo = new Icona { Nome = nome, Misura = misura, Peso = peso, Opacity = 0.86 }.Colore(Icona.ColoreProperty, colore);
+        Simbolo = new Icona { Nome = nome, Misura = misura, Peso = peso, Opacity = 0.86 }.Colore(Icona.ColoreProperty, colore).Morbido();
         Content = new Panel { Width = lato, Height = lato, Background = Brushes.Transparent, Children = { Simbolo } };
         Click += (_, _) => azione();
         Avalonia.Automation.AutomationProperties.SetName(this, etichetta);
@@ -263,6 +272,9 @@ public sealed class Ombra(double raggio, string forma = "0 10 24 0 #29000000", d
         base.OnAttachedToVisualTree(e);
         Margin = new Thickness(-Fuori);
         IsHitTestVisible = false;
+        // l'ombra non cambia: si disegna una volta e resta un'immagine, anche mentre la lastra entra con la molla o
+        // dentro qualcosa si muove (le barrette degli amici)
+        CacheMode ??= new BitmapCache();
     }
 
     public override void Render(DrawingContext context)
@@ -319,7 +331,7 @@ public static class Pezzi
     /// <summary>Un'azione scritta, piccola, accanto a un titolo: «See all».</summary>
     public static Button AzioneScritta(string testo, Action azione)
     {
-        var t = Testo(testo, 12, Peso.Semi, "Inchiostro2");
+        var t = Testo(testo, 12, Peso.Semi, "Inchiostro2").ColoreMorbido();
         t.Margin = new Thickness(0, 4);
         var b = Premi(t, azione);
         b.VerticalAlignment = VerticalAlignment.Center;
@@ -455,17 +467,19 @@ public sealed class GrigliaSchede : Panel
 public sealed class Regolo : Control
 {
     double valore;
-    bool sopra;
+    /// <summary>Quanto è acceso dal puntatore, da 0 a 1: spessore e colore ci passano con la curva breve.</summary>
+    readonly ValoreMorbido sopra;
     public Action<double>? Cambiato { get; set; }
 
     public Regolo(double valore, string etichetta)
     {
         this.valore = valore;
+        sopra = new ValoreMorbido(this, 0);
         Height = 14;
         Cursor = new Cursor(StandardCursorType.Hand);
         Avalonia.Automation.AutomationProperties.SetName(this, etichetta);
-        PointerEntered += (_, _) => { sopra = true; InvalidateVisual(); };
-        PointerExited += (_, _) => { sopra = false; InvalidateVisual(); };
+        PointerEntered += (_, _) => sopra.Verso = 1;
+        PointerExited += (_, _) => sopra.Verso = 0;
         PointerPressed += (_, e) => { e.Pointer.Capture(this); Sposta(e.GetPosition(this).X); };
         PointerMoved += (_, e) => { if (e.Pointer.Captured == this) Sposta(e.GetPosition(this).X); };
         PointerReleased += (_, e) => e.Pointer.Capture(null);
@@ -480,12 +494,15 @@ public sealed class Regolo : Control
 
     public override void Render(DrawingContext context)
     {
-        var alto = sopra ? 5 : 3;
+        var acceso = sopra.Ora;
+        var alto = 3 + 2 * acceso;
         var y = (Bounds.Height - alto) / 2;
         var filo = this.Pennello("Filo");
-        var pieno = this.Pennello(sopra ? "Inchiostro" : "Inchiostro2");
+        var pieno = new RoundedRect(new Rect(0, y, Bounds.Width * valore, alto), alto / 2.0);
         context.DrawRectangle(filo, null, new RoundedRect(new Rect(0, y, Bounds.Width, alto), alto / 2.0));
-        context.DrawRectangle(pieno, null, new RoundedRect(new Rect(0, y, Bounds.Width * valore, alto), alto / 2.0));
+        // il pieno passa da inchiostro tenue a pieno insieme allo spessore
+        context.DrawRectangle(this.Pennello("Inchiostro2"), null, pieno);
+        if (acceso > 0) using (context.PushOpacity(acceso)) context.DrawRectangle(this.Pennello("Inchiostro"), null, pieno);
     }
 }
 

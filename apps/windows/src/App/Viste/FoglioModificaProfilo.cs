@@ -114,7 +114,7 @@ public sealed class FoglioModificaProfilo : UserControl
     /// <summary>La scheda dal vivo: quello che si cambia a destra si vede subito qui.</summary>
     void Anteprima()
     {
-        var scheda = new SchedaProfilo(app, bozza, 300) { Margin = new Thickness(18), VerticalAlignment = VerticalAlignment.Top };
+        var scheda = new SchedaProfilo(app, bozza, 300, anteprima: true) { Margin = new Thickness(18), VerticalAlignment = VerticalAlignment.Top };
         anteprima.Child = new ScrollViewer { Content = scheda, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, ClipToBounds = true };
     }
 
@@ -484,6 +484,7 @@ public sealed class FoglioModificaProfilo : UserControl
             Child = new Icona { Nome = "xmark", Misura = 13, Peso = PesoIcona.Semi }.Colore(Icona.ColoreProperty, "Inchiostro"),
         }.Fondo("FondoVelato"), togli, $"Remove {album.Title} from the showcase");
         croce.Opacity = 0;
+        croce.Morbido();
         ToolTip.SetTip(croce, album.Title);
         var disco = new Panel { Width = 64, Height = 64, Children = { copertina, croce } };
         disco.PointerEntered += (_, _) => croce.Opacity = 1;
@@ -781,7 +782,7 @@ public sealed class SceltaImmagine : StackPanel
         {
             CornerRadius = new CornerRadius(raggio), Opacity = 0, IsHitTestVisible = false,
             Child = new Icona { Nome = "pencil", Misura = 13 }.Colore(Icona.ColoreProperty, "Inchiostro"),
-        }.Fondo("FondoVelato");
+        }.Fondo("FondoVelato").Morbido();
         riquadro.Children.Add(fondo);
         riquadro.Children.Add(sopra);
         var b = Premi(riquadro, () => _ = Scegli(rete, cambia), url is null ? $"Choose: {titolo}" : $"Change: {titolo}");

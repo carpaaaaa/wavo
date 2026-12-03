@@ -176,16 +176,20 @@ public sealed class PaginaProfilo : PaginaCheScorre
 public sealed class SchedaProfilo : UserControl
 {
     readonly AppModel app;
-    readonly Profilo profilo;
+    Profilo profilo;
     readonly double larghezza;
     readonly Action<Badge>? apriBadge;
     readonly Func<Control>? azioni;
     readonly bool seguiNeutri;
+    readonly bool anteprima;
     bool nomeCopiato;
+    SchedaAscolto? ascolto;
     const double Raggio = 22;
 
     /// <param name="apriBadge">Cosa fare premendo un badge; null nell'anteprima del foglio, dove i badge non aprono niente.</param>
-    public SchedaProfilo(AppModel app, Profilo profilo, double larghezza = 330, Action<Badge>? apriBadge = null, Func<Control>? azioni = null, bool seguiNeutri = true)
+    /// <param name="anteprima">Vero nel foglio per modificare il profilo: la scheda è solo un'anteprima, senza la scheda dell'ascolto.</param>
+    public SchedaProfilo(AppModel app, Profilo profilo, double larghezza = 330, Action<Badge>? apriBadge = null, Func<Control>? azioni = null,
+                         bool seguiNeutri = true, bool anteprima = false)
     {
         this.app = app;
         this.profilo = profilo;
@@ -193,10 +197,22 @@ public sealed class SchedaProfilo : UserControl
         this.apriBadge = apriBadge;
         this.azioni = azioni;
         this.seguiNeutri = seguiNeutri;
+        this.anteprima = anteprima;
         Width = larghezza;
         ActualThemeVariantChanged += (_, _) => Disegna();
         AttachedToVisualTree += (_, _) => Disegna();
         this.Osserva(app.Lettore, Disegna, nameof(Lettore.Corrente), nameof(Lettore.Suonando));
+        // il controllo periodico già in corso porta l'ascolto aggiornato degli amici: la scheda aperta lo segue
+        this.Osserva(app, SeguiAmici, nameof(AppModel.Amici));
+    }
+
+    /// <summary>Solo la scheda dell'ascolto si rifà: il resto della scheda (banner, foto, badge) resta com'è.</summary>
+    void SeguiAmici()
+    {
+        var nuovo = profilo.Aggiorna(app.Amici);
+        if (nuovo == profilo) return;
+        profilo = nuovo;
+        ascolto?.Aggiorna(nuovo);
     }
 
     bool AppScura => ActualThemeVariant == ThemeVariant.Dark;
@@ -210,8 +226,6 @@ public sealed class SchedaProfilo : UserControl
         var nome = new NomeProfilo(profilo.Nome, profilo.Effetto, profilo.Carattere, tinta) { MaxWidth = larghezza - 40, HorizontalAlignment = HorizontalAlignment.Center };
         var chi = ChiSono();
         pila.Children.Add(Pila(4, nome, chi));
-        // sul mio profilo quello che ascolto lo dice già il lettore
-        if (profilo.Amicizia != StatoAmicizia.Io && profilo.Ascolta is { } brano) pila.Children.Add(InAscolto(brano));
         if (profilo.Badge.Count > 0) pila.Children.Add(new StrisciaBadge(profilo.Badge, larghezza / 2 - 10, apriBadge) { HorizontalAlignment = HorizontalAlignment.Center });
         if (profilo.Bio.Length > 0)
         {
@@ -221,6 +235,9 @@ public sealed class SchedaProfilo : UserControl
             bio.HorizontalAlignment = HorizontalAlignment.Center;
             pila.Children.Add(bio);
         }
+        // cosa ascolta adesso: sul mio profilo il lettore, su quello di un amico quello che ha detto (nascosta se non c'è niente)
+        ascolto = new SchedaAscolto(app, profilo, tinta, anteprima);
+        pila.Children.Add(ascolto);
         if (profilo.Inni.Count > 0) pila.Children.Add(Canzoni());
         if (profilo.Legami.Count > 0 || profilo.Discord is not null) pila.Children.Add(Legami());
         if (azioni?.Invoke() is { } a)
@@ -277,20 +294,6 @@ public sealed class SchedaProfilo : UserControl
         }
         foreach (var c in fila.Children) c.VerticalAlignment = VerticalAlignment.Center;
         fila.HorizontalAlignment = HorizontalAlignment.Center;
-        return fila;
-    }
-
-    /// <summary>Quello che sta ascoltando un amico: una riga sola sotto il nome.</summary>
-    Control InAscolto(Track brano)
-    {
-        var barre = new Barre(profilo.Suona && Movimenti.Accesi, "NomeScheda") { VerticalAlignment = VerticalAlignment.Center };
-        var titolo = Testo(brano.Title, 12.5, Peso.Semi);
-        var artista = Testo(brano.ArtistLine, 12, Peso.Medio, "Inchiostro2");
-        titolo.VerticalAlignment = artista.VerticalAlignment = VerticalAlignment.Center;
-        var fila = Fila(7, barre, titolo, artista);
-        fila.MaxWidth = larghezza - 60;
-        fila.HorizontalAlignment = HorizontalAlignment.Center;
-        Avalonia.Automation.AutomationProperties.SetName(fila, $"Listening to {brano.Title}, {brano.ArtistLine}");
         return fila;
     }
 

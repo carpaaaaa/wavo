@@ -24,6 +24,7 @@ sealed class RigaCoda : Border
         Height = alto;
         CornerRadius = new CornerRadius(10);
         Background = Brushes.Transparent;
+        this.FondoMorbido();
         var righe = DueRighe(brano.Title, sotto ?? brano.ArtistLine);
         righe.VerticalAlignment = VerticalAlignment.Center;
         PulsanteIcona? croce = null;
@@ -170,7 +171,8 @@ public sealed class PannelloCoda : Decorator
 
 /// <summary>
 /// Le altre versioni del brano che suona solo come anteprima: quelle che ha il sito, anche caricate da altri. Si sceglie
-/// quella giusta e suona intera; la scelta si ricorda per quel brano.
+/// quella giusta e suona intera; la scelta si ricorda per quel brano. Si può sempre riaprire e cambiarla: quella che
+/// suona adesso ha la spunta.
 /// </summary>
 public sealed class PannelloVersioni : Decorator
 {
@@ -183,20 +185,59 @@ public sealed class PannelloVersioni : Decorator
     bool nonRiuscita;
     /// <summary>La versione appena scelta, finché parte.</summary>
     string? inCorso;
+    /// <summary>Il brano di cui si sono cercate le versioni, e la versione che aveva la spunta all'ultimo disegno.</summary>
+    string? branoCercato, segnata;
+    int giro;
 
     public PannelloVersioni(AppModel app)
     {
         this.app = app;
+        branoCercato = app.Lettore.Corrente?.Key;
+        segnata = app.Lettore.VideoCorrente;
         Disegna();
         Lavori.Avvia(Cerca);
-        // quando il brano suona intero il pannello ha fatto il suo
-        this.Osserva(app.Lettore, () => { if (!app.Lettore.PuoCercareVersioni) app.Pannello = null; }, nameof(Lettore.PuoCercareVersioni));
+        this.Osserva(app.Lettore, Controlla, nameof(Lettore.PuoCercareVersioni), nameof(Lettore.VideoCorrente), nameof(Lettore.Suonando),
+                     nameof(Lettore.InCaricamento), nameof(Lettore.SoloAnteprima), nameof(Lettore.Corrente));
+    }
+
+    void Controlla()
+    {
+        var lettore = app.Lettore;
+        // il brano suona intero da solo: il pannello ha fatto il suo
+        if (!lettore.PuoCercareVersioni) { app.Pannello = null; return; }
+        // un altro brano: le versioni di prima non valgono più
+        if (lettore.Corrente?.Key != branoCercato)
+        {
+            branoCercato = lettore.Corrente?.Key;
+            versioni = null; nonRiuscita = false; inCorso = null;
+            Disegna();
+            Lavori.Avvia(Cerca);
+            return;
+        }
+        // la versione appena scelta suona, intera: anche così ha fatto il suo (e si riapre quando si vuole)
+        if (inCorso is not null && lettore.VideoCorrente == inCorso && lettore.Suonando && !lettore.InCaricamento && !lettore.SoloAnteprima)
+        {
+            app.Pannello = null;
+            return;
+        }
+        if (lettore.VideoCorrente != segnata) Disegna();
     }
 
     async Task Cerca()
     {
+        var questo = ++giro;
         var trovate = await app.Lettore.CercaVersioni();
+        if (questo != giro) return;
         if (trovate is null) nonRiuscita = true; else versioni = trovate;
+        Disegna();
+    }
+
+    void Scegli(VersioneWeb versione)
+    {
+        // è già quella che suona: niente da rifare
+        if (versione.Id == app.Lettore.VideoCorrente && !app.Lettore.SoloAnteprima) { app.Pannello = null; return; }
+        inCorso = versione.Id;
+        app.Lettore.SuonaVersione(versione);
         Disegna();
     }
 
@@ -205,6 +246,7 @@ public sealed class PannelloVersioni : Decorator
         var titolo = Testo("Other versions", 14, Peso.Grassetto);
         titolo.Margin = new Thickness(4, 0, 4, 6);
         var pila = Pila(0, titolo);
+        segnata = app.Lettore.VideoCorrente;
         if (nonRiuscita) pila.Children.Add(Nota("Can't look for versions right now"));
         else if (versioni is null) pila.Children.Add(new Rotella("Inchiostro3", 18) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26) });
         else if (versioni.Count == 0) pila.Children.Add(Nota("No other versions found"));
@@ -216,8 +258,10 @@ public sealed class PannelloVersioni : Decorator
                 var durata = v.DurationMs is int ms ? $"{v.ArtistLine}, {ms / 1000 / 60}:{ms / 1000 % 60:00}" : v.ArtistLine;
                 var brano = new Track { Key = v.VideoId, Title = v.Title, Artists = [new ArtistRef(v.ArtistLine)] };
                 var scelta = v;
-                colonna.Children.Add(new RigaCoda(app, brano, () => { inCorso = scelta.Id; app.Lettore.SuonaVersione(scelta); Disegna(); }, figura: v.Artwork, sotto: durata,
-                                                  coda: inCorso == v.Id ? new Rotella("Inchiostro2", 14) : null, alto: AltoRiga));
+                Control? segno = inCorso == v.Id ? new Rotella("Inchiostro2", 14)
+                    : inCorso is null && segnata == v.Id ? new Icona { Nome = "checkmark", Misura = 12, Peso = PesoIcona.Semi }.Colore(Icona.ColoreProperty, "AccentoTesto")
+                    : null;
+                colonna.Children.Add(new RigaCoda(app, brano, () => Scegli(scelta), figura: v.Artwork, sotto: durata, coda: segno, alto: AltoRiga));
             }
             pila.Children.Add(new ScrollViewer
             {

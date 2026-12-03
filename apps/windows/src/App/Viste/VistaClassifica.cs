@@ -263,7 +263,7 @@ public sealed class VistaClassifica : UserControl
         foreach (var c in fila.Children) c.VerticalAlignment = VerticalAlignment.Center;
         fila.Margin = new Thickness(6, 0, 14, 0);
         var fondoVoce = banner is { } url ? new FondoVoce(app.Rete, url, 14, true, FondoVoce.VeloRiga(false)) : null;
-        var fondo = new Border { CornerRadius = new CornerRadius(14), Opacity = io ? 1 : 0 }.Fondo("Piano");
+        var fondo = new Border { CornerRadius = new CornerRadius(14), Opacity = io ? 1 : 0 }.Fondo("Piano").Morbido();
         var riga = new Panel { Height = 48, Background = Brushes.Transparent, Children = { fondoVoce is not null ? fondoVoce : fondo, fila } };
         var b = Premi(scuro ? ScuroSopra(riga) : riga, azione, $"{voce.Posto.Ordinale()} place, {voce.Persona.Nome}, {voce.Secondi.ComeOre()}" + (io ? ", that's you" : ""));
         b.RenderTransform = null;

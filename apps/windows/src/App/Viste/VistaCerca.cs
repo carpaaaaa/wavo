@@ -157,7 +157,7 @@ public sealed class VistaCerca : PaginaCheScorre
         }
         var fila = FilaLarga(11, new Avatar(App.Rete, persona.Foto, persona.Nome, 46, persona.Colore), righe.Allarga(), gettone);
         var fondo = new Border { Padding = new Thickness(5), CornerRadius = new CornerRadius(28), Child = fila, Opacity = 1 };
-        var piano = new Border { CornerRadius = new CornerRadius(28), Opacity = 0.86 }.Fondo("Piano");
+        var piano = new Border { CornerRadius = new CornerRadius(28), Opacity = 0.86 }.Fondo("Piano").Morbido();
         var b = Premi(new Panel { Children = { piano, fondo } }, () => App.Vai(Pagina.Persona(persona.Handle)), $"{persona.Nome}, @{persona.Handle}");
         b.PointerEntered += (_, _) => piano.Opacity = 1;
         b.PointerExited += (_, _) => piano.Opacity = 0.86;

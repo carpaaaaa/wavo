@@ -7,6 +7,9 @@ public actor WebResolutionCache {
         public var videoID: String?
         public var durationMs: Int?
         public var savedAt: Date
+        /// Vero se il video non è la stessa registrazione trovata dalla ricerca ma una versione scelta (da chi ascolta, o
+        /// da sola quando la ricerca stretta non trovava niente): la barra offre di cambiarla. Manca nei file vecchi.
+        public var alternate: Bool? = nil
     }
 
     public enum Lookup: Sendable, Equatable {
@@ -21,6 +24,9 @@ public actor WebResolutionCache {
     static let foundLifetime: TimeInterval = 180 * 86_400
     static let missingLifetime: TimeInterval = 7 * 86_400
     static let limit = 5_000
+    /// I «non c'è» scritti prima del 3 dicembre 2026 non contano più: allora la ricerca non provava le altre versioni,
+    /// e tanti brani finivano sull'anteprima di trenta secondi anche se il sito li aveva interi.
+    static let missingValidSince = Date(timeIntervalSince1970: 1_796_256_000)
 
     private let file: URL
     private let now: @Sendable () -> Date
@@ -37,11 +43,17 @@ public actor WebResolutionCache {
         if let videoID = entry.videoID {
             return age < Self.foundLifetime ? .found(videoID: videoID, durationMs: entry.durationMs) : .unknown
         }
-        return age < Self.missingLifetime ? .missing : .unknown
+        return age < Self.missingLifetime && entry.savedAt >= Self.missingValidSince ? .missing : .unknown
     }
 
-    public func store(_ key: String, videoID: String, durationMs: Int?) {
-        write(key, Entry(videoID: videoID, durationMs: durationMs, savedAt: now()))
+    public func store(_ key: String, videoID: String, durationMs: Int?, alternate: Bool = false) {
+        write(key, Entry(videoID: videoID, durationMs: durationMs, savedAt: now(), alternate: alternate ? true : nil))
+    }
+
+    /// Vero se per quel brano si ricorda una versione scelta, non la stessa registrazione della ricerca.
+    public func isAlternate(_ key: String) -> Bool {
+        guard let entry = load()[key], entry.videoID != nil else { return false }
+        return entry.alternate == true
     }
 
     public func storeMissing(_ key: String) {

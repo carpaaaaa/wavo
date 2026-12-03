@@ -165,6 +165,7 @@ public sealed class FoglioPlaylist : UserControl
         togli.VerticalAlignment = VerticalAlignment.Top;
         togli.Margin = new Thickness(6);
         togli.Opacity = 0;
+        togli.Morbido();
         var tutto = new Panel { Width = 132, Height = 132, VerticalAlignment = VerticalAlignment.Top, Children = { b, togli } };
         tutto.PointerEntered += (_, _) => togli.Opacity = 1;
         tutto.PointerExited += (_, _) => togli.Opacity = 0;

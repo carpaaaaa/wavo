@@ -152,7 +152,7 @@ public sealed class LastraAmici : UserControl
     /// </summary>
     Control ApriProfilo(AmicoInAscolto amico, Control riga)
     {
-        var fondo = new Border { CornerRadius = new CornerRadius(12), Opacity = 0, Margin = new Thickness(-4, 0) }.Fondo("Piano");
+        var fondo = new Border { CornerRadius = new CornerRadius(12), Opacity = 0, Margin = new Thickness(-4, 0) }.Fondo("Piano").Morbido();
         var b = Premi(new Panel { Background = Brushes.Transparent, Children = { fondo, riga } },
                       () => app.Vai(Pagina.Persona(amico.Handle)), $"{amico.Nome}, @{amico.Handle}");
         b.HorizontalAlignment = HorizontalAlignment.Stretch;

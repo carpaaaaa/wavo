@@ -280,7 +280,11 @@ public static class ServizioMusicaTesti
 }
 
 /// <summary>Un amico e quello che sta ascoltando.</summary>
-public sealed record AmicoInAscolto(string Id, string Nome, string Handle, Uri? Foto, uint Colore, Track? Brano, bool Suona);
+public sealed record AmicoInAscolto(string Id, string Nome, string Handle, Uri? Foto, uint Colore, Track? Brano, bool Suona)
+{
+    /// <summary>La nota veloce e l'ascolto con la posizione (per muovere la barra del profilo).</summary>
+    public Vivo Vivo { get; init; } = new();
+}
 
 /// <summary>Una playlist come compare nella barra laterale.</summary>
 public sealed record PlaylistBreve(string Id, string Nome, Uri? Copertina);
@@ -394,6 +398,20 @@ public interface IServizioJam
     Task Togli(string voce);
     Task Imposta(bool ospitiAggiungono, bool ospitiControllano);
     Task Invita(IReadOnlyList<string> persone);
+
+    /// <summary>
+    /// «Listen with me»: in una jam mia (la apre, o usa quella in cui sono se posso comandarla) parte il brano che ascolta
+    /// quella persona, dov'è arrivata lei, e lei riceve l'invito. Non entra nessuno finché lei non accetta. Di base il
+    /// brano va in coda e parte l'invito; la jam vera e quella di prova lo fanno per bene.
+    /// </summary>
+    async Task Ascolta(Persona persona, Track brano, double posizione)
+    {
+        if (Stato is { SonoIlPadrone: false, OspitiControllano: false })
+            throw new Avviso($"You're in someone else's jam. Leave it first to listen with {persona.Nome}.");
+        if (Stato is null) await Apri();
+        await Aggiungi([brano]);
+        await Invita([persona.Id]);
+    }
 }
 
 /// <summary>Le sorgenti e l'importazione. <c>avanzamento</c> riceve la parte fatta (da 0 a 1) e cosa si sta leggendo.</summary>

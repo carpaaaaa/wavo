@@ -101,7 +101,7 @@ public sealed class VistaAmici : PaginaCheScorre
         }
         var fila = FilaLarga(12, pezzi.ToArray());
         fila.Margin = new Thickness(8, 0);
-        var fondo = new Border { CornerRadius = new CornerRadius(14), Opacity = 0 }.Fondo("Piano");
+        var fondo = new Border { CornerRadius = new CornerRadius(14), Opacity = 0 }.Fondo("Piano").Morbido();
         var riga = new Panel { Height = 56, Background = Brushes.Transparent, Children = { fondo, fila } };
         riga.PointerEntered += (_, _) => fondo.Opacity = 1;
         riga.PointerExited += (_, _) => fondo.Opacity = 0;
@@ -115,7 +115,7 @@ public sealed class VistaAmici : PaginaCheScorre
         righe.VerticalAlignment = VerticalAlignment.Center;
         var fila = FilaLarga(11, new Avatar(App.Rete, persona.Foto, persona.Nome, 40, persona.Colore), righe.Allarga());
         fila.Margin = new Thickness(8, 8, 12, 8);
-        var fondo = new Border { CornerRadius = new CornerRadius(15), Opacity = 0.86 }.Fondo("Piano");
+        var fondo = new Border { CornerRadius = new CornerRadius(15), Opacity = 0.86 }.Fondo("Piano").Morbido();
         var b = Premi(new Panel { Children = { fondo, fila } }, azione, $"{persona.Nome}, @{persona.Handle}");
         ToolTip.SetTip(b, null);
         b.PointerEntered += (_, _) => fondo.Opacity = 1;

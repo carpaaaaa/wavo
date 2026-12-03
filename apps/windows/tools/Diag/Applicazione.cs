@@ -3,6 +3,7 @@
 // preme play su un brano vero come farebbe una persona e si guarda cosa dice il lettore, passo per passo.
 //
 //   Diag --app [--secondi 60] [--brano 0|1|2] [--cartella <dati>] [--con-audio]
+//   Diag --app --movimento [--scatti <cartella>]   (vedi ProvaMovimento.cs)
 //   Diag --app --barra ["ricerca" | dz:123] [--poi "ricerca"] [--sistema] [--finto-stallo]   (vedi Barra.cs)
 using Avalonia;
 using Avalonia.Controls;
@@ -192,6 +193,13 @@ static class Applicazione
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--morte") >= 0)
             {
                 await Morte(modello.Lettore);
+                return;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--movimento") >= 0)
+            {
+                var argomenti = Environment.GetCommandLineArgs();
+                var dove = Array.IndexOf(argomenti, "--scatti");
+                await ProvaMovimento.Prova(finestra, dove >= 0 && dove + 1 < argomenti.Length ? argomenti[dove + 1] : Path.Combine(Path.GetTempPath(), "wavo-movimento"));
                 return;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--fluidita") >= 0)

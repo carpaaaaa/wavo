@@ -56,7 +56,7 @@ public sealed class ServerSociale(Server server) : IServizioSociale
     public IReadOnlyList<AmicoInAscolto> AmiciInAscolto(IEnumerable<ActivityEntry> voci) => voci.Select(voce =>
     {
         var p = Converti.Persona(voce.User, StatoAmicizia.Amico, Client);
-        return new AmicoInAscolto(p.Id, p.Nome, p.Handle, p.Foto, p.Colore, voce.Track, voce.Playing);
+        return new AmicoInAscolto(p.Id, p.Nome, p.Handle, p.Foto, p.Colore, voce.Track, voce.Playing) { Vivo = Converti.Vivo(voce) };
     }).ToList();
 
     public async Task<IReadOnlyList<Persona>> Amici() =>
@@ -148,6 +148,13 @@ public sealed class ServerSociale(Server server) : IServizioSociale
             // con «Show profile views» spento il numero sparisce anche dal mio profilo (il server me lo manda comunque)
             Visite = me.User.Privacy.ShowViews ? me.User.Views : null,
             Discord = me.User.Privacy.ShowDiscord ? me.User.Discord?.Username : null,
+            // la scheda dell'ascolto sul mio profilo compare solo se gli amici lo vedrebbero: condivisione accesa e niente sessione privata
+            Vivo = new Vivo
+            {
+                Nota = Converti.Nota(me.User.Note),
+                Condivide = me.User.Privacy.ShareListening != ShareListening.Off
+                            && (me.User.Privacy.PrivateUntil?.Date ?? DateTimeOffset.MinValue) <= DateTimeOffset.UtcNow,
+            },
         };
         if (await numeri is { } n)
         {
@@ -178,8 +185,15 @@ public sealed class ServerSociale(Server server) : IServizioSociale
         if (await numeri is { } n) profilo = profilo with { PostoStagione = n.Season.Rank };
         // le ore del mese non sono nei numeri pubblici: si leggono dalla classifica, se ci sta
         if ((await tavola)?.Entries.FirstOrDefault(e => e.User.Id == utente.Id) is { } voce) profilo = profilo with { OreStagione = voce.Seconds / 3600 };
-        IReadOnlyList<ActivityEntry> ascolti = utente.Relation == Relation.Friend ? (IReadOnlyList<ActivityEntry>?)await Forse(() => client.FriendsActivityAsync()) ?? [] : [];
-        if (ascolti.FirstOrDefault(a => a.User.Id == utente.Id) is { } ascolto) profilo = profilo with { Ascolta = ascolto.Track, Suona = ascolto.Playing };
+        // cosa ascolta e la stanza che ospita arrivano col profilo stesso (solo per un amico che condivide): niente richieste in più
+        var vivo = Converti.Vivo(utente.Note, utente.NowPlaying, utente.Jam);
+        if (utente.NowPlaying is null && utente.Relation == Relation.Friend)
+        {
+            // un server di prima non manda `now_playing` col profilo: allora si guarda l'attività degli amici, come prima
+            var ascolti = await Forse(() => client.FriendsActivityAsync());
+            if (ascolti?.FirstOrDefault(a => a.User.Id == utente.Id) is { } suo) vivo = vivo with { Ascolto = Converti.Ascolto(suo.NowPlaying) };
+        }
+        profilo = profilo with { Vivo = vivo, Ascolta = vivo.Ascolto?.Brano, Suona = vivo.Ascolto?.Suona ?? false };
         return profilo with { Playlist = Schede(await liste ?? []) };
     }
 

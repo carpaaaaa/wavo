@@ -170,13 +170,49 @@ public sealed class YouTubeMusicSource
             case WebResolutionCache.LookupKind.Missing: return null;
         }
         var found = await RowsAsync(Query(track), cancellationToken).ConfigureAwait(false);
-        if (Pick(track, found) is not { } match)
+        if (Pick(track, found) is { } match)
         {
-            _cache.StoreMissing(track.Key);
-            return null;
+            _cache.Store(track.Key, match.VideoId, match.DurationMs);
+            return MakePlayable(match.VideoId, match.DurationMs ?? track.DurationMs);
         }
-        _cache.Store(track.Key, match.VideoId, match.DurationMs);
-        return MakePlayable(match.VideoId, match.DurationMs ?? track.DurationMs);
+        // niente della stessa registrazione: prima di dire «non c'è» (e lasciare il posto all'anteprima) si guarda come fa
+        // «Other versions», e se una versione intera è quasi certamente quella si suona quella
+        var (alternate, failed) = await AlternateAsync(track, found, cancellationToken).ConfigureAwait(false);
+        if (alternate is not null)
+        {
+            _cache.Store(track.Key, alternate.VideoId, alternate.DurationMs, alternate: true);
+            return MakePlayable(alternate.VideoId, alternate.DurationMs ?? track.DurationMs);
+        }
+        // se una delle ricerche in più non ha risposto non si sa: la prossima volta si riprova
+        if (!failed) _cache.StoreMissing(track.Key);
+        return null;
+    }
+
+    /// <summary>Vero se per quel brano suona una versione scelta (da chi ascolta o da sola), non la stessa registrazione trovata.</summary>
+    public bool IsAlternate(Track track) => OwnVideoId(track) is null && _cache.IsAlternate(track.Key);
+
+    /// <summary>
+    /// La versione intera da suonare quando la ricerca stretta non ha trovato la stessa registrazione: prima fra le righe
+    /// già arrivate, poi con la stessa ricerca senza filtro (dove stanno i video) e col solo titolo. Ridà anche se una
+    /// delle ricerche è fallita.
+    /// </summary>
+    async Task<(WebVersion? Version, bool Failed)> AlternateAsync(Track track, IReadOnlyList<WebSongRow> songs, CancellationToken cancellationToken)
+    {
+        if (PickAlternate(songs, track) is { } ready) return (ready, false);
+        var kinds = new HashSet<string>(WebSearchParser.PlayableKinds) { UploadKind };
+        var rows = new List<WebSongRow>(songs);
+        var title = Normalize.CleanTitle(track.Title);
+        var asks = new List<(string Query, string Params)> { (Query(track), "") };
+        if (title.Length > 0 && title != Query(track)) asks.Add((title, Filter));
+        var failed = false;
+        foreach (var (query, searchParams) in asks)
+        {
+            try { rows.AddRange(WebSearchParser.Songs(await AskAsync(query, searchParams, cancellationToken).ConfigureAwait(false), kinds)); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { failed = true; continue; }
+            if (PickAlternate(rows, track) is { } found) return (found, false);
+        }
+        return (null, failed);
     }
 
     /// <summary>Quello che basta per ritrovare l'audio senza cercare di nuovo: l'identificativo del video.</summary>
@@ -228,13 +264,39 @@ public sealed class YouTubeMusicSource
     }
 
     /// <summary>Ricorda che per questo brano si suona quel video: da adesso <see cref="ResolveAsync"/> lo dà senza cercare.</summary>
-    public void Choose(WebVersion version, Track track) => _cache.Store(track.Key, version.VideoId, version.DurationMs);
+    public void Choose(WebVersion version, Track track) => _cache.Store(track.Key, version.VideoId, version.DurationMs, alternate: true);
 
     /// <summary>
     /// Dalle righe di una ricerca le versioni di quel brano: stesso titolo e stesso artista (nel titolo o in chi ha
     /// caricato), le ufficiali prima, e fra queste quelle senza parole di un'altra versione («slowed», «instrumental»…).
     /// </summary>
-    internal static List<WebVersion> RankVersions(IReadOnlyList<WebSongRow> rows, Track track, int limit)
+    internal static List<WebVersion> RankVersions(IReadOnlyList<WebSongRow> rows, Track track, int limit) =>
+        ScoreVersions(rows, track).Take(limit).Select(s => s.Version).ToList();
+
+    /// <summary>
+    /// Fra le versioni, quella che si può suonare senza chiedere: ufficiale e senza parole di un'altra versione, con la
+    /// durata vicina (entro il 12% o 15 secondi) quando si sa; un caricamento di chiunque solo con la durata nota e quasi
+    /// identica (entro il 4% o 4 secondi). Null se nessuna è abbastanza sicura: allora sceglie chi ascolta.
+    /// </summary>
+    internal static WebVersion? PickAlternate(IReadOnlyList<WebSongRow> rows, Track track)
+    {
+        foreach (var s in ScoreVersions(rows, track))
+        {
+            if (s.Penalty > 0) continue;
+            var want = track.DurationMs;
+            var have = s.Version.DurationMs;
+            if (s.Official)
+            {
+                if (want is int w && have is int h && Math.Abs(h - w) > Math.Max(15_000, w * 0.12)) continue;
+                return s.Version;
+            }
+            if (want is int w2 && have is int h2 && Math.Abs(h2 - w2) <= Math.Max(4_000, w2 * 0.04)) return s.Version;
+        }
+        return null;
+    }
+
+    /// <summary>Le versioni di quel brano fra le righe, con il loro peso, nell'ordine in cui si mostrano.</summary>
+    static List<(WebVersion Version, bool Official, int Penalty, int Order)> ScoreVersions(IReadOnlyList<WebSongRow> rows, Track track)
     {
         var wantedTitle = Normalize.Tokens(Normalize.CleanTitle(track.Title)).ToHashSet();
         var wantedArtist = Normalize.Tokens(Normalize.FirstArtist(track.PrimaryArtist));
@@ -276,8 +338,6 @@ public sealed class YouTubeMusicSource
             .OrderBy(s => s.Official ? 0 : 1)
             .ThenBy(s => s.Penalty)
             .ThenBy(s => s.Order)
-            .Take(limit)
-            .Select(s => s.Version)
             .ToList();
     }
 
