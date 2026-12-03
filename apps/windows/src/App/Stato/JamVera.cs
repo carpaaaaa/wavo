@@ -217,44 +217,9 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
         if (Stato is { } s) Stato = s with { Invitati = s.Invitati.Union(persone).ToHashSet() };
     }
 
-    /// <summary>
-    /// «Listen with me»: una sequenza sola e aspettata, perché ogni passo vuole che il precedente sia arrivato alla stanza.
-    /// La stanza è la mia (la apro, o uso quella che ospito già), oppure una in cui posso comandare. Se sono ospite e non
-    /// posso comandare non si cambia la musica di un altro: lo dice.
-    /// Il brano entra subito dopo quello in corso, parte da zero e si porta dov'è arrivata l'altra persona; poi parte
-    /// l'invito. Lei entra solo quando lo accetta: qui non si dice mai che c'è già.
-    /// </summary>
-    public async Task Ascolta(Persona persona, Track brano, double posizione)
+    public async Task ImpostaSoloAmici(bool soloAmici)
     {
-        var partenza = DateTimeOffset.UtcNow;
-        if (Stato is { SonoIlPadrone: false, OspitiControllano: false })
-            throw new Avviso($"You're in someone else's jam. Leave it first to listen with {persona.Nome}.");
-        if (Stato is null) await Apri();
-        if (jam is not { } stanza || codice.Length == 0) throw new Avviso("Couldn't open a jam. Try again.");
-        try
-        {
-            var prima = (stanza.State?.Queue ?? []).Select(q => q.Id).ToHashSet();
-            await stanza.AddAsync([brano], next: true);
-            // il brano nuovo si riconosce dall'id: aspettato dal primo stato che lo contiene
-            PlaylistItem? nuovo = null;
-            for (var giro = 0; giro < 60 && nuovo is null; giro++)
-            {
-                nuovo = stanza.State?.Queue.FirstOrDefault(q => !prima.Contains(q.Id) && q.Track.Key == brano.Key);
-                if (nuovo is null) await Task.Delay(50);
-            }
-            if (nuovo is null) throw new Avviso("The jam didn't take the song. Try again.");
-            await stanza.SkipAsync(new JamSkipTarget.Item(nuovo.Id));
-            // il tempo passato fra il tocco e adesso: lei è andata avanti
-            var dove = posizione + (DateTimeOffset.UtcNow - partenza).TotalSeconds;
-            await stanza.SeekAsync(brano.Duration is { } durata ? Math.Min(dove, durata) : dove);
-            await client.InviteToJamAsync(codice, [persona.Id]);
-            if (Stato is { } s) Stato = s with { Invitati = s.Invitati.Union([persona.Id]).ToHashSet() };
-        }
-        catch (Avviso) { throw; }
-        catch (Exception errore) when (errore is not OperationCanceledException)
-        {
-            throw new Avviso(TestiJam.Frase(errore));
-        }
+        if (jam is { } j) await j.SettingsAsync(onlyFriendsAdd: soloAmici);
     }
 
     // MARK: Dentro
@@ -263,8 +228,13 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
     {
         if (jam is not null) await Esci();
         mioId = client.CurrentUser?.Id;
+        // i miei amici, per sapere se posso aggiungere brani quando chi ospita lo permette solo agli amici
+        try { amici = (await client.FriendsAsync()).Friends.Select(f => f.Id).ToHashSet(); }
+        catch (Exception) { amici = new HashSet<string>(); }
         return new JamClient(client);
     }
+
+    IReadOnlySet<string> amici = new HashSet<string>();
 
     /// <summary>Entrati: si ascolta la stanza, il lettore le passa i comandi, e ogni secondo si allinea il tempo.</summary>
     void Partito(JamClient nuova)
@@ -352,6 +322,7 @@ public sealed class JamVera(ApiClient client, Lettore lettore) : Osservabile, IS
             Codice = codice, Padrone = padrone, Persone = nuovo.People.Select(p => persone[p.UserId]).ToList(),
             Coda = coda, Corrente = corrente,
             OspitiAggiungono = nuovo.Settings.GuestsCanAdd, OspitiControllano = nuovo.Settings.GuestsCanControl,
+            SoloAmiciAggiungono = nuovo.Settings.OnlyFriendsAdd, AmicoDelPadrone = amici.Contains(nuovo.HostId),
             SonoIlPadrone = nuovo.HostId == mioId, Invitati = Stato?.Invitati ?? new HashSet<string>(), Annuncio = annuncio,
         };
         SeguiAutoplay(nuovo);

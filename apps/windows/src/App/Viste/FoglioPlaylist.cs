@@ -25,6 +25,9 @@ public sealed class FoglioPlaylist : UserControl
     readonly string? id;
     readonly Action chiudi;
     Raccolta? originale;
+    /// <summary>La playlist nuova già creata da un Save andato male a metà: riprovando si usa questa, non se ne fa un'altra.</summary>
+    Raccolta? creata;
+    bool branoMesso;
     string nome = "", descrizione = "";
     Visibilita visibilita = Visibilita.Privata;
     bool collaborativa;
@@ -227,7 +230,7 @@ public sealed class FoglioPlaylist : UserControl
         var libreria = app.Servizi.Libreria;
         try
         {
-            var raccolta = originale ?? await libreria.Crea(NomePulito);
+            var raccolta = originale ?? creata ?? (creata = await libreria.Crea(NomePulito));
             raccolta = raccolta with { Titolo = NomePulito, Descrizione = descrizione.Trim(), Visibilita = visibilita, Collaborativa = collaborativa };
             await libreria.Salva(raccolta);
             // chi può cambiare i brani: solo se la scelta è cambiata (una playlist nuova parte senza nessuno)
@@ -235,7 +238,11 @@ public sealed class FoglioPlaylist : UserControl
                 await libreria.ImpostaCollaboratori(amici.Where(a => scelti.Contains(a.Id)).ToList(), raccolta.Id);
             if (nuovoFile is not null) await libreria.ImpostaCopertina(raccolta.Id, nuovoFile);
             else if (figuraTolta) await libreria.ImpostaCopertina(raccolta.Id, null);
-            if (conBrano is not null) await libreria.Aggiungi([conBrano], raccolta.Id);
+            if (conBrano is not null && !branoMesso)
+            {
+                await libreria.Aggiungi([conBrano], raccolta.Id);
+                branoMesso = true;
+            }
             await app.Scaffale.Cambiata();
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

@@ -207,6 +207,9 @@ public sealed class PannelloJam : UserControl
         if (jam.SonoIlPadrone)
             pila.Children.Add(Pila(10,
                 new RigaInterruttore("Guests can add songs", null, jam.OspitiAggiungono, v => Lavori.Avvia(() => app.Servizi.Jam.Imposta(v, jam.OspitiControllano))),
+                // entrano tutti, ma aggiungono solo gli amici di chi ospita: vale solo se gli ospiti possono aggiungere
+                SoloSe(new RigaInterruttore("Only friends add songs", "Anyone with the code can still join and listen", jam.SoloAmiciAggiungono,
+                    v => Lavori.Avvia(() => app.Servizi.Jam.ImpostaSoloAmici(v))), jam.OspitiAggiungono),
                 new RigaInterruttore("Guests can control the music", null, jam.OspitiControllano, v => Lavori.Avvia(() => app.Servizi.Jam.Imposta(jam.OspitiAggiungono, v)))));
         pila.Children.Add(Filo());
         pila.Children.Add(invita ? Inviti(jam) : Coda(jam));
@@ -293,11 +296,19 @@ public sealed class PannelloJam : UserControl
         return fila;
     }
 
+    /// <summary>Un comando che vale solo se un altro è acceso: spento si vede più chiaro e non si tocca.</summary>
+    static Control SoloSe(Control comando, bool acceso)
+    {
+        comando.IsEnabled = acceso;
+        comando.Opacity = acceso ? 1 : 0.45;
+        return comando;
+    }
+
     /// <summary>La coda condivisa: righe semplici, con la foto piccola di chi ha messo il brano (o «Autoplay»).</summary>
     Control Coda(StatoJam jam)
     {
         Control? aggiungi = null;
-        if (app.Lettore.Corrente is { } brano && (jam.SonoIlPadrone || jam.OspitiAggiungono))
+        if (app.Lettore.Corrente is { } brano && jam.PossoAggiungere)
             aggiungi = new PulsanteIcona("plus", "Add the song you're listening to", () => Fai(() => app.Servizi.Jam.Aggiungi([brano])), 12, 24) { VerticalAlignment = VerticalAlignment.Center };
         var testa = FilaLarga(8, Testo("In the queue", 13, Peso.Semi).Allinea(v: VerticalAlignment.Center).Allarga(), aggiungi);
         if (jam.Coda.Count == 0) return Pila(8, testa, Testo("Nothing yet. Add the first song.", 12.5, Peso.Medio, "Inchiostro2"));

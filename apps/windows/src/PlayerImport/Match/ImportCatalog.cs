@@ -24,10 +24,12 @@ public interface IImportCatalog
 /// <param name="enrichments">Con chiave <c>servizio:identificativo</c>.</param>
 /// <param name="delay">Quanto dura ogni chiamata, in secondi, per provare progresso e interruzione.</param>
 /// <param name="failing">Se vero ogni ricerca fallisce, come un catalogo irraggiungibile.</param>
+/// <param name="failingFirst">Le prime ricerche che falliscono, come un catalogo che per un po' dice «troppe richieste».</param>
 public sealed class InMemoryImportCatalog(IReadOnlyList<Track> tracks, IReadOnlyDictionary<string, ImportedTrack>? enrichments = null, double delay = 0,
-    bool failing = false) : IImportCatalog
+    bool failing = false, int failingFirst = 0) : IImportCatalog
 {
     readonly object gate = new();
+    int failuresLeft = failingFirst;
     readonly IReadOnlyDictionary<string, ImportedTrack> enrichments = enrichments ?? new Dictionary<string, ImportedTrack>();
     int isrcLookups, searches, enrichCalls, maxInFlight, inFlight;
 
@@ -50,6 +52,10 @@ public sealed class InMemoryImportCatalog(IReadOnlyList<Track> tracks, IReadOnly
         lock (gate) searches++;
         await WorkAsync(cancellationToken).ConfigureAwait(false);
         if (failing) throw new ImportException(new ImportError.Transport("catalogue unreachable"));
+        lock (gate)
+        {
+            if (failuresLeft > 0) { failuresLeft--; throw new ImportException(new ImportError.RateLimited(null)); }
+        }
         var wantedTitle = Normalize.Tokens(title).ToHashSet();
         var wantedArtist = Normalize.Tokens(artist).ToHashSet();
         var ranked = new List<(Track Track, double Score, int Offset)>();

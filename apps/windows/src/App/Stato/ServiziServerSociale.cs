@@ -193,7 +193,7 @@ public sealed class ServerSociale(Server server) : IServizioSociale
             var ascolti = await Forse(() => client.FriendsActivityAsync());
             if (ascolti?.FirstOrDefault(a => a.User.Id == utente.Id) is { } suo) vivo = vivo with { Ascolto = Converti.Ascolto(suo.NowPlaying) };
         }
-        profilo = profilo with { Vivo = vivo, Ascolta = vivo.Ascolto?.Brano, Suona = vivo.Ascolto?.Suona ?? false };
+        profilo = profilo with { Vivo = vivo, Ascolta = vivo.Ascolto?.Brano, Suona = vivo.Ascolto?.Suona ?? false, PuoiAscoltare = utente.CanListenAlong };
         return profilo with { Playlist = Schede(await liste ?? []) };
     }
 
@@ -333,6 +333,20 @@ public sealed class ServerSociale(Server server) : IServizioSociale
         Richieste = p.FriendRequests == FriendRequestPolicy.Nobody ? RichiesteApp.Nessuno
             : p.FriendRequests == FriendRequestPolicy.FriendsOfFriends ? RichiesteApp.AmiciDiAmici
             : RichiesteApp.Tutti,
+        AscoltoInsieme = p.ListenAlong == ListenAlongPolicy.Everyone ? ChiAscolta.Tutti
+            : p.ListenAlong == ListenAlongPolicy.FriendsFollowers ? ChiAscolta.AmiciEFollower
+            : p.ListenAlong == ListenAlongPolicy.Off ? ChiAscolta.Nessuno
+            : ChiAscolta.Amici,
+        CondividiGusti = p.ShareTaste,
+        GustiATutti = p.TasteAudience == TasteAudience.Everyone,
+    };
+
+    public static ListenAlongPolicy Politica(ChiAscolta chi) => chi switch
+    {
+        ChiAscolta.Tutti => ListenAlongPolicy.Everyone,
+        ChiAscolta.AmiciEFollower => ListenAlongPolicy.FriendsFollowers,
+        ChiAscolta.Nessuno => ListenAlongPolicy.Off,
+        _ => ListenAlongPolicy.Friends,
     };
 
     public async Task SalvaRiservatezza(RiservatezzaApp riservatezza)
@@ -364,7 +378,29 @@ public sealed class ServerSociale(Server server) : IServizioSociale
                     _ => FriendRequestPolicy.Nobody,
                 },
             };
+        if (ora.AscoltoInsieme != riservatezza.AscoltoInsieme) patch = patch with { ListenAlong = Politica(riservatezza.AscoltoInsieme) };
+        if (ora.GustiATutti != riservatezza.GustiATutti)
+            patch = patch with { TasteAudience = riservatezza.GustiATutti ? TasteAudience.Everyone : TasteAudience.Friends };
         io = (await AlServer.Fai(() => client.UpdateProfileAsync(new ProfilePatch { Privacy = patch }))).User;
+    }
+
+    // MARK: Ascoltare con qualcuno
+
+    public async Task<SessioneAscolto?> Sessione(string handle)
+    {
+        var client = Client;
+        ListeningSession letta;
+        // il 404 non è un errore da mostrare: vuol dire «adesso non si può», e chi chiama smette o fa altro
+        try { letta = await client.ListeningSessionAsync(handle); }
+        catch (ApiError errore) when (errore.Kind == ApiErrorKind.NotFound) { return null; }
+        catch (Exception errore) { throw Testi.Avviso(errore, handle); }
+        return new SessioneAscolto(PersonaDa(letta.Host), letta.Track, letta.Playing, letta.PositionMs / 1000.0, letta.Listeners);
+    }
+
+    public async Task LasciaSessione(string handle)
+    {
+        var client = Client;
+        await AlServer.Fai(() => client.LeaveListeningSessionAsync(handle));
     }
 
     // MARK: Classifica

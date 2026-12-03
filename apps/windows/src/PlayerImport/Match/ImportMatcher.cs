@@ -50,6 +50,13 @@ public sealed class ImportMatcher
         public bool Enrich { get; init; } = true;
         public double Accept { get; init; } = TrackMatcher.Accept;
         public double Ask { get; init; } = TrackMatcher.Ask;
+        /// <summary>
+        /// Le attese, in secondi, prima di rifare una chiamata al catalogo andata male (troppe richieste, rete): una per
+        /// ogni nuovo tentativo. Un catalogo che per un attimo dice di no non deve far finire un brano fra i mancanti.
+        /// </summary>
+        public IReadOnlyList<double> RetryDelays { get; init; } = [2, 6, 15];
+        /// <summary>Come si aspetta: le prove lo cambiano per non aspettare davvero.</summary>
+        public Func<double, CancellationToken, Task> Pause { get; init; } = (seconds, token) => Task.Delay(TimeSpan.FromSeconds(seconds), token);
     }
 
     readonly IImportCatalog catalog;
@@ -251,6 +258,9 @@ public sealed class ImportMatcher
             var shortlist = scored.Take(3).Where((s, offset) => offset == 0 || s.Score >= floor).ToList();
             return (track, new MatchOutcome.Uncertain(shortlist));
         }
+        // la ricerca giusta (titolo e artista) non ha risposto: un candidato scarso del solo titolo non dice che il brano
+        // manca, dice che non si è potuto controllare
+        if (failure is not null) return (track, new MatchOutcome.Missing(new MissingReason.LookupFailed(failure)));
         return (track, new MatchOutcome.Missing(new MissingReason.LowScore(best.Score)));
     }
 
@@ -283,17 +293,35 @@ public sealed class ImportMatcher
         return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Una chiamata al catalogo, rifatta dopo le attese di <c>RetryDelays</c> finché riesce. Fermarsi resta fermarsi.</summary>
+    async Task<T> RetryingAsync<T>(Func<Task<T>> call, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await call().ConfigureAwait(false); }
+            catch (Exception e) when (e is not OperationCanceledException && !cancellationToken.IsCancellationRequested && attempt < options.RetryDelays.Count)
+            {
+                // il catalogo può dire quanto aspettare: non meno di quello
+                var wait = options.RetryDelays[attempt];
+                if (e is ImportException { Error: ImportError.RateLimited { RetryAfter: double after } }) wait = Math.Max(wait, Math.Min(after, 60));
+                await options.Pause(wait, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     Task<Track?> LookupAsync(string code, CancellationToken cancellationToken) =>
-        SharedAsync(isrcLookups, code, () => catalog.TrackAsync(code, cancellationToken), cancellationToken);
+        SharedAsync(isrcLookups, code, () => RetryingAsync(() => catalog.TrackAsync(code, cancellationToken), cancellationToken), cancellationToken);
 
     Task<IReadOnlyList<Track>> SearchAsync(string title, string artist, CancellationToken cancellationToken)
     {
         var key = Normalize.Fold(title) + "|" + Normalize.Fold(artist) + "|" + title.ToLowerInvariant();
-        return SharedAsync(searches, key, () => catalog.SearchAsync(title, artist, options.SearchLimit, cancellationToken), cancellationToken);
+        return SharedAsync(searches, key, () => RetryingAsync(() => catalog.SearchAsync(title, artist, options.SearchLimit, cancellationToken), cancellationToken),
+            cancellationToken);
     }
 
     Task<ImportedTrack?> EnrichmentAsync(string service, string id, CancellationToken cancellationToken) =>
-        SharedAsync(enrichments, service + ":" + id, () => catalog.EnrichAsync(service, id, cancellationToken), cancellationToken);
+        SharedAsync(enrichments, service + ":" + id, () => RetryingAsync(() => catalog.EnrichAsync(service, id, cancellationToken), cancellationToken),
+            cancellationToken);
 
     // MARK: Comporre
 

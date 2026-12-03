@@ -41,6 +41,36 @@ public sealed class Suono : Osservabile
         Curve = Leggi();
     }
 
+    /// <summary>Le regolazioni come stanno nelle preferenze (chiave <c>suono</c>).</summary>
+    sealed record Salvate(bool Equalizzatore, double[] Guadagni, string? Curva, double Dissolvenza, string Volume, bool AlbumSenzaPause, bool RicordaPerUscita);
+
+    /// <summary>
+    /// All'avvio dell'app vera: le regolazioni scelte l'ultima volta, e da adesso si ricordano. Prima a ogni avvio
+    /// tornavano quelle di serie (dissolvenza, curva, volume uniforme). Le prove non la chiamano: non scrivono niente.
+    /// </summary>
+    public void Ricorda()
+    {
+        if (Preferenze.Testo("suono") is { } testo)
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<Salvate>(testo) is { } s)
+                {
+                    Equalizzatore = s.Equalizzatore;
+                    if (s.Guadagni is { Length: 10 } g) { guadagni = g.Select(x => Math.Clamp(x, -Limite, Limite)).ToArray(); Avvisa(nameof(Guadagni)); }
+                    Curva = s.Curva;
+                    Dissolvenza = s.Dissolvenza;
+                    if (Enum.TryParse<VolumeUniforme>(s.Volume, out var v)) Volume = v;
+                    AlbumSenzaPause = s.AlbumSenzaPause;
+                    RicordaPerUscita = s.RicordaPerUscita;
+                }
+            }
+            catch (Exception) { }
+        }
+        PropertyChanged += (_, _) => Preferenze.Imposta("suono", JsonSerializer.Serialize(
+            new Salvate(equalizzatore, guadagni, curva, dissolvenza, volume.ToString(), albumSenzaPause, ricordaPerUscita)));
+    }
+
     static IReadOnlyList<CurvaPronta> Leggi()
     {
         using var flusso = typeof(Suono).Assembly.GetManifestResourceStream("eq-presets.json");

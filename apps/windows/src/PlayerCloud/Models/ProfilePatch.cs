@@ -71,6 +71,8 @@ public sealed record PrivacyPatch
     public bool? Leaderboard { get; init; }
     public bool? ShowViews { get; init; }
     public bool? ShowDiscord { get; init; }
+    public ListenAlongPolicy? ListenAlong { get; init; }
+    public TasteAudience? TasteAudience { get; init; }
 }
 
 sealed class PrivacyPatchConverter : JsonConverter<PrivacyPatch>
@@ -89,6 +91,8 @@ sealed class PrivacyPatchConverter : JsonConverter<PrivacyPatch>
         PatchWriter.Optional(writer, "leaderboard", value.Leaderboard, options);
         PatchWriter.Optional(writer, "show_views", value.ShowViews, options);
         PatchWriter.Optional(writer, "show_discord", value.ShowDiscord, options);
+        PatchWriter.Optional(writer, "listen_along", value.ListenAlong, options);
+        PatchWriter.Optional(writer, "taste_audience", value.TasteAudience, options);
         writer.WriteEndObject();
     }
 }

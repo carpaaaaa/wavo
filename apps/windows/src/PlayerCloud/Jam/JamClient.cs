@@ -359,8 +359,8 @@ public sealed class JamClient
     public Task SkipAsync(JamSkipTarget target) => SendAsync(new JamCommand.Skip(target));
 
     /// <summary>Cambia cosa possono fare gli ospiti (solo chi ospita). Quello che manca resta com'è.</summary>
-    public Task SettingsAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null) =>
-        SendAsync(new JamCommand.Settings(guestsCanAdd, guestsCanControl));
+    public Task SettingsAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null, bool? onlyFriendsAdd = null) =>
+        SendAsync(new JamCommand.Settings(guestsCanAdd, guestsCanControl, onlyFriendsAdd));
 
     public Task KickAsync(string userId) => SendAsync(new JamCommand.Kick(userId));
 

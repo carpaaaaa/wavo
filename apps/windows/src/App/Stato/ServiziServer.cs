@@ -605,17 +605,17 @@ public sealed class ServerAccount(Server server) : Osservabile, IServizioAccount
     }
 
     /// <summary>
-    /// Un account con la password la chiede ancora una volta (<see cref="Server.ChiediPassword"/>); uno nato da Discord
-    /// si conferma col proprio @nome, che la pagina ha già fatto scrivere.
+    /// Un account con la password la vuole ancora una volta, scritta nella pagina accanto al @nome; uno nato da Discord
+    /// si conferma col proprio @nome. Prima la password si chiedeva con una funzione che su Windows nessuno impostava:
+    /// il tasto «Delete forever» non faceva niente e non diceva niente.
     /// </summary>
-    public async Task Elimina()
+    public async Task Elimina(string? password = null)
     {
         var user = await AlServer.Fai(async () => (await Client.MeAsync()).User);
         if (user.HasPassword)
         {
-            if (Server.FuoriSchermo || server.ChiediPassword is not { } chiedi) return;
-            var password = await chiedi();
-            if (string.IsNullOrEmpty(password)) return;
+            if (Server.FuoriSchermo) return;
+            if (string.IsNullOrEmpty(password)) throw new Avviso("Enter your password to delete your account.");
             await AlServer.Fai(() => Client.DeleteAccountAsync(password));
         }
         else

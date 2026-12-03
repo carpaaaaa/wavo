@@ -36,6 +36,8 @@ public sealed class VistaImpostazioni : UserControl
     CancellationTokenSource? collegamento;
     string? avvisoCollega;
     string conferma = "";
+    /// <summary>La password per eliminare l'account, se ne ha una: non resta in memoria oltre il riquadro.</summary>
+    string passwordElimina = "";
     string? avviso;
 
     public VistaImpostazioni(AppModel app)
@@ -206,7 +208,7 @@ public sealed class VistaImpostazioni : UserControl
             pila.Add(dati);
             pila.Add(Fila(8,
                 Pulsante("Sign out", () => Lavori.Avvia(() => app.Servizi.Account.Esci())),
-                Pulsante(chiedeElimina ? "Cancel" : "Delete account", () => { chiedeElimina = !chiedeElimina; conferma = ""; avviso = null; Disegna(); })));
+                Pulsante(chiedeElimina ? "Cancel" : "Delete account", () => { chiedeElimina = !chiedeElimina; conferma = ""; passwordElimina = ""; avviso = null; Disegna(); })));
             if (chiedeElimina) pila.Add(Eliminazione(account));
         }
         return Tessera(14, pila.ToArray());
@@ -215,20 +217,30 @@ public sealed class VistaImpostazioni : UserControl
     /// <summary>Per eliminare l'account bisogna scrivere il proprio nome: non si fa per sbaglio.</summary>
     Control Eliminazione(Account account)
     {
-        bool Confermato() => conferma.Trim('@', ' ').ToLowerInvariant() == account.Handle;
+        bool Confermato() => conferma.Trim('@', ' ').ToLowerInvariant() == account.Handle && (!account.Password || passwordElimina.Length > 0);
         var t = Testo("Delete forever", 12.5, Peso.Grassetto, "Fondo");
         t.VerticalAlignment = VerticalAlignment.Center;
         var elimina = Premi(new Border { Height = 34, Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(17), Child = t }.Fondo("Inchiostro"), () => Lavori.Avvia(async () =>
         {
-            try { await app.Servizi.Account.Elimina(); }
+            try { await app.Servizi.Account.Elimina(account.Password ? passwordElimina : null); }
             catch (Exception e) { avviso = e.Message; await Dispatcher.UIThread.InvokeAsync(Disegna); }
         }));
         elimina.IsEnabled = Confermato();
         elimina.Opacity = Confermato() ? 1 : 0.35;
         elimina.VerticalAlignment = VerticalAlignment.Center;
-        var campo = new Campo(account.Handle, conferma, s => { conferma = s; elimina.IsEnabled = Confermato(); elimina.Opacity = Confermato() ? 1 : 0.35; }, prefisso: "@", fondo: "Fondo", altezza: 34);
-        var pila = Pila(10, Testo($"Your profile, playlists, friendships and badges are deleted forever. To confirm, type @{account.Handle}.", 12.5, Peso.Medio, "Inchiostro2", righe: 3),
-                        FilaLarga(8, campo.Allarga(), elimina));
+        void Aggiorna() { elimina.IsEnabled = Confermato(); elimina.Opacity = Confermato() ? 1 : 0.35; }
+        var campo = new Campo(account.Handle, conferma, s => { conferma = s; Aggiorna(); }, prefisso: "@", fondo: "Fondo", altezza: 34);
+        var spiega = account.Password
+            ? $"Your profile, playlists, friendships and badges are deleted forever. To confirm, type @{account.Handle} and your password."
+            : $"Your profile, playlists, friendships and badges are deleted forever. To confirm, type @{account.Handle}.";
+        var pila = Pila(10, Testo(spiega, 12.5, Peso.Medio, "Inchiostro2", righe: 3));
+        if (account.Password)
+        {
+            pila.Children.Add(campo);
+            var segreto = new Campo("Password", passwordElimina, s => { passwordElimina = s; Aggiorna(); }, sicuro: true, fondo: "Fondo", altezza: 34);
+            pila.Children.Add(FilaLarga(8, segreto.Allarga(), elimina));
+        }
+        else pila.Children.Add(FilaLarga(8, campo.Allarga(), elimina));
         if (avviso is not null) pila.Children.Add(RigaAvviso(avviso));
         return pila;
     }

@@ -45,6 +45,22 @@ public class LettoreECronologia
         Assert.True(lettore.Automatici.SetEquals(["x", "y"]));
     }
 
+    /// <summary>
+    /// Una playlist con la stessa canzone due volte (capita spesso nelle playlist importate): arrivati alla seconda, il
+    /// lettore si credeva alla prima e ripeteva il pezzo di mezzo all'infinito.
+    /// </summary>
+    [Fact]
+    public void LaStessaCanzoneDueVolteNonFaGirareInTondo()
+    {
+        var lettore = new Lettore { Adesso = () => new DateTimeOffset(2026, 11, 27, 21, 0, 0, TimeSpan.Zero) };
+        Track a = Brano("a"), b = Brano("b"), c = Brano("c");
+        lettore.Suona(a, [a, b, a, c]);
+        var suonati = new List<string> { lettore.Corrente!.Key };
+        for (var i = 0; i < 3; i++) { lettore.Avanti(); suonati.Add(lettore.Corrente!.Key); }
+        Assert.Equal(["a", "b", "a", "c"], suonati);
+        Assert.Empty(lettore.Prossimi);
+    }
+
     [Fact]
     public void MaiDueVolteLaStessaCanzone()
     {

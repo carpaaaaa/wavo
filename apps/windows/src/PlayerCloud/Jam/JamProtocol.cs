@@ -54,7 +54,7 @@ public abstract record JamCommand
     public sealed record Seek(int PositionMs) : JamCommand;
     /// <summary>Il brano scelto parte da zero, in riproduzione.</summary>
     public sealed record Skip(JamSkipTarget Target) : JamCommand;
-    public sealed record Settings(bool? GuestsCanAdd, bool? GuestsCanControl) : JamCommand;
+    public sealed record Settings(bool? GuestsCanAdd, bool? GuestsCanControl, bool? OnlyFriendsAdd = null) : JamCommand;
     /// <summary>Toglie una persona: non può più rientrare in questa stanza.</summary>
     public sealed record Kick(string UserId) : JamCommand;
     /// <summary>Passa la stanza a un'altra persona presente.</summary>
@@ -116,6 +116,7 @@ public abstract record JamCommand
                     writer.WriteString("t", "settings");
                     if (settings.GuestsCanAdd is bool add2) writer.WriteBoolean("guests_can_add", add2);
                     if (settings.GuestsCanControl is bool control) writer.WriteBoolean("guests_can_control", control);
+                    if (settings.OnlyFriendsAdd is bool friends) writer.WriteBoolean("only_friends_add", friends);
                     break;
                 case Kick kick:
                     writer.WriteString("t", "kick");

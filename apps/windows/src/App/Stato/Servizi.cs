@@ -123,6 +123,20 @@ public sealed record RichiestaAmicizia(string Id, Persona Persona, bool Ricevuta
 
 public enum Richieste { Tutti, AmiciDiAmici, Nessuno }
 
+/// <summary>Chi può seguire la mia sessione di ascolto («Listen along»).</summary>
+public enum ChiAscolta { Tutti, AmiciEFollower, Amici, Nessuno }
+
+public static class ChiAscoltaTesti
+{
+    public static string Nome(this ChiAscolta c) => c switch
+    {
+        ChiAscolta.Tutti => "Everyone",
+        ChiAscolta.AmiciEFollower => "Friends and followers",
+        ChiAscolta.Amici => "Friends",
+        _ => "Nobody",
+    };
+}
+
 /// <summary>Le scelte su cosa far vedere agli altri.</summary>
 public sealed record Riservatezza
 {
@@ -132,6 +146,33 @@ public sealed record Riservatezza
     public bool MostraVisite { get; init; } = true;
     public bool Trovabile { get; init; } = true;
     public Richieste Richieste { get; init; } = Richieste.Tutti;
+    /// <summary>Chi può seguire la mia sessione. Vale solo con la condivisione dell'ascolto accesa.</summary>
+    public ChiAscolta AscoltoInsieme { get; init; } = ChiAscolta.Amici;
+    /// <summary>Se i miei gusti sono condivisi: su Windows si legge soltanto (la sintesi la pubblica il Mac).</summary>
+    public bool CondividiGusti { get; init; }
+    /// <summary>I gusti condivisi si mostrano a tutti, non solo agli amici. Vale solo con i gusti condivisi.</summary>
+    public bool GustiATutti { get; init; }
+
+    /// <summary>
+    /// Le scelte vere del server con sopra solo quelle che la persona ha toccato (diverse dai valori di serie). Serve
+    /// quando il foglio non è riuscito a leggerle: prima si salvavano i valori di serie interi, e chi aveva tolto la
+    /// classifica o la ricerca se le ritrovava accese, senza saperlo.
+    /// </summary>
+    public static Riservatezza Unite(Riservatezza vere, Riservatezza toccate)
+    {
+        var serie = new Riservatezza();
+        return vere with
+        {
+            CondividiAscolto = toccate.CondividiAscolto != serie.CondividiAscolto ? toccate.CondividiAscolto : vere.CondividiAscolto,
+            SessionePrivata = toccate.SessionePrivata != serie.SessionePrivata ? toccate.SessionePrivata : vere.SessionePrivata,
+            InClassifica = toccate.InClassifica != serie.InClassifica ? toccate.InClassifica : vere.InClassifica,
+            MostraVisite = toccate.MostraVisite != serie.MostraVisite ? toccate.MostraVisite : vere.MostraVisite,
+            Trovabile = toccate.Trovabile != serie.Trovabile ? toccate.Trovabile : vere.Trovabile,
+            Richieste = toccate.Richieste != serie.Richieste ? toccate.Richieste : vere.Richieste,
+            AscoltoInsieme = toccate.AscoltoInsieme != serie.AscoltoInsieme ? toccate.AscoltoInsieme : vere.AscoltoInsieme,
+            GustiATutti = toccate.GustiATutti != serie.GustiATutti ? toccate.GustiATutti : vere.GustiATutti,
+        };
+    }
 }
 
 /// <summary>
@@ -219,7 +260,13 @@ public sealed record StatoJam
     public Track? Corrente { get; init; }
     public bool OspitiAggiungono { get; init; } = true;
     public bool OspitiControllano { get; init; }
+    /// <summary>Solo gli amici di chi ospita aggiungono brani; gli altri entrano e ascoltano.</summary>
+    public bool SoloAmiciAggiungono { get; init; }
+    /// <summary>Vero se sono amico di chi ospita (dalla mia lista di amici; il server ricontrolla comunque).</summary>
+    public bool AmicoDelPadrone { get; init; }
     public bool SonoIlPadrone { get; init; }
+    /// <summary>Se posso aggiungere brani alla coda: chi ospita sempre, gli altri secondo le sue scelte.</summary>
+    public bool PossoAggiungere => SonoIlPadrone || (OspitiAggiungono && (!SoloAmiciAggiungono || AmicoDelPadrone));
     /// <summary>Gli amici a cui è già partito l'invito.</summary>
     public IReadOnlySet<string> Invitati { get; init; } = new HashSet<string>();
     /// <summary>Titolo, riga e se è pubblica: non passano dal WebSocket, li tiene il servizio e li rimette in ogni stato.</summary>
@@ -277,6 +324,15 @@ public static class ServizioMusicaTesti
         ServizioMusica.Youtube => "Playlists and liked music",
         _ => "Playlists in your library",
     };
+}
+
+/// <summary>La sessione di qualcuno che sto seguendo: cosa suona, dov'è arrivato adesso (in secondi) e quanti la ascoltano.</summary>
+public sealed record SessioneAscolto(Persona Ospite, Track Brano, bool Suona, double Posizione, int Ascoltatori);
+
+/// <summary>Chi mi sta ascoltando adesso: il numero vero e le prime persone, dalla prima arrivata.</summary>
+public sealed record Ascoltatori(int Quanti, IReadOnlyList<Persona> Persone)
+{
+    public static readonly Ascoltatori Nessuno = new(0, []);
 }
 
 /// <summary>Un amico e quello che sta ascoltando.</summary>
@@ -355,6 +411,14 @@ public interface IServizioSociale
     /// <summary><c>stagione</c> null è quella in corso.</summary>
     Task<Stagione> Classifica(string? stagione, bool soloAmici);
     Task<IReadOnlyList<string>> StagioniPassate();
+
+    /// <summary>
+    /// La sessione di una persona da seguire («Listen along»), e mi tiene fra chi la ascolta. Null quando non si può (non lo
+    /// permette, non ascolta adesso, c'è un blocco): il server risponde sempre lo stesso 404.
+    /// </summary>
+    Task<SessioneAscolto?> Sessione(string handle) => Task.FromResult<SessioneAscolto?>(null);
+    /// <summary>Smetto di ascoltarla: esco subito dalla sua lista.</summary>
+    Task LasciaSessione(string handle) => Task.CompletedTask;
 }
 
 public interface IServizioAccount
@@ -373,7 +437,8 @@ public interface IServizioAccount
     Task Collega(AccountEsterno esterno, CancellationToken annulla = default);
     Task Scollega(AccountEsterno esterno);
     Task Esci();
-    Task Elimina();
+    /// <summary>Un account con la password la vuole qui (la pagina la fa scrivere); uno nato da Discord o Google no.</summary>
+    Task Elimina(string? password = null);
     Task<EsitoHandle> HandleLibero(string handle);
 }
 
@@ -399,17 +464,18 @@ public interface IServizioJam
     Task Imposta(bool ospitiAggiungono, bool ospitiControllano);
     Task Invita(IReadOnlyList<string> persone);
 
+    /// <summary>Accende o spegne «Only friends add songs» (solo chi ospita).</summary>
+    Task ImpostaSoloAmici(bool soloAmici) => Task.CompletedTask;
+
     /// <summary>
-    /// «Listen with me»: in una jam mia (la apre, o usa quella in cui sono se posso comandarla) parte il brano che ascolta
-    /// quella persona, dov'è arrivata lei, e lei riceve l'invito. Non entra nessuno finché lei non accetta. Di base il
-    /// brano va in coda e parte l'invito; la jam vera e quella di prova lo fanno per bene.
+    /// «Invite to jam»: invita quella persona nella jam in cui sono, o ne apre una mia se non sono in nessuna. Non cambia la
+    /// musica: niente brano aggiunto, niente salti. Chi ospita sceglie poi se gli altri aggiungono brani. Ascoltare quello
+    /// che ascolta lei è un'altra cosa: «Listen along» (<see cref="AscoltoInsieme"/>).
     /// </summary>
-    async Task Ascolta(Persona persona, Track brano, double posizione)
+    async Task InvitaInJam(Persona persona)
     {
-        if (Stato is { SonoIlPadrone: false, OspitiControllano: false })
-            throw new Avviso($"You're in someone else's jam. Leave it first to listen with {persona.Nome}.");
         if (Stato is null) await Apri();
-        await Aggiungi([brano]);
+        if (Stato is null) throw new Avviso("Couldn't open a jam. Try again.");
         await Invita([persona.Id]);
     }
 }

@@ -112,6 +112,8 @@ public sealed record Profilo
     public StatoAmicizia Amicizia { get; init; } = StatoAmicizia.Io;
     public Track? Ascolta { get; init; }
     public bool Suona { get; init; }
+    /// <summary>Vero se adesso posso seguire la sua sessione («Listen along»): lo dice il server, secondo la sua scelta.</summary>
+    public bool PuoiAscoltare { get; init; }
     /// <summary>Nota veloce, cosa ascolta adesso (con la posizione) e la stanza che ospita (Stato/ProfiloVivo.cs).</summary>
     public Vivo Vivo { get; init; } = new();
     public IReadOnlyList<Lista> Playlist { get; init; } = [];

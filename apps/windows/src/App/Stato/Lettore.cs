@@ -341,6 +341,7 @@ public sealed class Lettore : Osservabile
         Corrente = brano;
         posizioneIniziale = null;
         coda = nuova is { Count: > 0 } ? nuova.ToList() : [brano];
+        posto = null;
         ordineOriginale = null;
         accodati.Clear();
         // una coda nuova: quelli in arrivo per la vecchia non servono più
@@ -445,7 +446,7 @@ public sealed class Lettore : Osservabile
     public void Avanti()
     {
         if (Stanza is { } s) { s.Avanti(); return; }
-        if (Successivo(daSolo: false) is not { } prossimo)
+        if (VaiAlSuccessivo(daSolo: false) is not { } prossimo)
         {
             // in fondo alla coda con la riproduzione automatica: non si ricomincia da capo, se ne cercano di nuovi
             if (RiproduzioneAutomatica) { aspettaAltri = true; RifornisciSubito(); }
@@ -514,7 +515,8 @@ public sealed class Lettore : Osservabile
         if (Qui() is not int qui || coda.Count == 0) return;
         // al primo brano con la riproduzione automatica non si salta in fondo: si ricomincia questo
         if (qui == 0 && RiproduzioneAutomatica) { Cerca(0); return; }
-        var prima = coda[(qui - 1 + coda.Count) % coda.Count];
+        posto = (qui - 1 + coda.Count) % coda.Count;
+        var prima = coda[posto.Value];
         Corrente = prima;
         posizioneIniziale = null;
         Avvia(prima);
@@ -585,6 +587,7 @@ public sealed class Lettore : Osservabile
         // rifaceva a ogni giro (sfarfallio, torna in cima, copertine che si ricaricano)
         var cambiata = nuova.Count != coda.Count || !nuova.Select(b => b.Key).SequenceEqual(coda.Select(b => b.Key));
         coda = nuova.ToList();
+        posto = null;
         if (cambiata) CodaCambiata();
         if (brano is null)
         {
@@ -624,7 +627,18 @@ public sealed class Lettore : Osservabile
 
     // MARK: Coda
 
-    int? Qui() => Corrente is { } c && coda.IndexOf(c) is var i and >= 0 ? i : null;
+    /// <summary>
+    /// Dove sta nella coda il brano in corso. La stessa canzone può esserci due volte (capita nelle playlist importate):
+    /// cercandola, si trovava sempre la prima, e arrivati alla seconda il lettore ripeteva il pezzo di mezzo all'infinito.
+    /// </summary>
+    int? posto;
+
+    int? Qui()
+    {
+        if (Corrente is not { } c) return null;
+        if (posto is int p && p < coda.Count && coda[p] == c) return p;
+        return coda.IndexOf(c) is var i and >= 0 ? i : null;
+    }
 
     void CodaCambiata() => Avvisa(nameof(Coda));
 
@@ -709,7 +723,10 @@ public sealed class Lettore : Osservabile
     {
         // in una jam si salta nella stanza, per tutti: suonarlo solo qui veniva annullato dal giro dopo
         if (Stanza is { } s) { s.SaltaA(coda.IndexOf(brano)); return; }
-        if (!coda.Contains(brano)) return;
+        // con la stessa canzone due volte, quella scelta fra i prossimi è la copia dopo il brano in corso
+        var dove = Qui() is int qui && coda.FindIndex(qui + 1, b => b == brano) is var dopo and >= 0 ? dopo : coda.IndexOf(brano);
+        if (dove < 0) return;
+        posto = dove;
         Corrente = brano;
         Avvia(brano);
     }
@@ -721,16 +738,27 @@ public sealed class Lettore : Osservabile
     }
 
     /// <summary>Il brano che viene dopo, secondo ripetizione e coda. <paramref name="daSolo"/> è vero quando il brano è finito per conto suo.</summary>
-    Track? Successivo(bool daSolo)
+    Track? Successivo(bool daSolo) => PostoSuccessivo(daSolo) is int i ? coda[i] : null;
+
+    /// <summary>Dove sta nella coda il brano che viene dopo (vedi <see cref="Successivo"/>).</summary>
+    int? PostoSuccessivo(bool daSolo)
     {
-        if (Qui() is not int qui || Corrente is not { } c) return null;
-        if (daSolo && Ripeti == Ripeti.Uno) return c;
-        if (qui + 1 < coda.Count) return coda[qui + 1];
-        if (Ripeti == Ripeti.Tutto) return coda[0];
+        if (Qui() is not int qui) return null;
+        if (daSolo && Ripeti == Ripeti.Uno) return qui;
+        if (qui + 1 < coda.Count) return qui + 1;
+        if (Ripeti == Ripeti.Tutto) return 0;
         // in fondo con la riproduzione automatica non si ricomincia mai: si cercano brani nuovi
         if (RiproduzioneAutomatica) return null;
         // senza: da capo solo se l'ha chiesto la persona premendo avanti
-        return !daSolo ? coda[0] : null;
+        return !daSolo ? 0 : null;
+    }
+
+    /// <summary>Passa al brano dopo nella coda, segnando dove sta: torna il brano, o null se non ce n'è.</summary>
+    Track? VaiAlSuccessivo(bool daSolo)
+    {
+        if (PostoSuccessivo(daSolo) is not int dopo) return null;
+        posto = dopo;
+        return coda[dopo];
     }
 
     /// <summary>
@@ -851,7 +879,7 @@ public sealed class Lettore : Osservabile
         foreach (var b in veri) Automatici.Add(b.Key);
         CodaCambiata();
         PreparaSuccessivo();
-        if (aspettava && Successivo(daSolo: true) is { } prossimo)
+        if (aspettava && VaiAlSuccessivo(daSolo: true) is { } prossimo)
         {
             Corrente = prossimo;
             Avvia(prossimo);
@@ -1164,6 +1192,36 @@ public sealed class Lettore : Osservabile
         // un motore che parte, si ferma o finisce da solo: lo sa anche il sistema (chi ascolta toglie i doppioni)
         var suona = Suonando && !InCaricamento;
         if (suona != ultimoRaccontato) RaccontaOra();
+        WebGuasto();
+    }
+
+    /// <summary>Il brano per cui si è già detto che il lettore web si è rotto: lo stesso guasto si dice una volta sola.</summary>
+    string? guastoDetto;
+
+    /// <summary>
+    /// Il lettore web che si rompe a metà brano (la pagina va in errore, chiede l'accesso o il controllo anti-robot):
+    /// prima la musica si fermava senza un avviso e senza andare avanti. Il caricamento lo controlla SuonaSulWebOra.
+    /// </summary>
+    void WebGuasto()
+    {
+        if (PerFinta || attivo != Quale.Web || motore is null || InCaricamento || Stanza is not null || Corrente is not { } brano) return;
+        var stato = motore.Stato;
+        if (stato is not (StatoWeb.Errore or StatoWeb.Bloccato) || motore.DomandaDelSito) { guastoDetto = null; return; }
+        if (guastoDetto == brano.Key) return;
+        guastoDetto = brano.Key;
+        DiarioAccesso.Scrivi("player", $"web deck {stato} while playing {brano.Key}: {motore.Perche}");
+        if (stato == StatoWeb.Errore)
+        {
+            // come il motore dei file: si dice perché, la sorgente lo riprova la prossima volta, e si va avanti
+            AvvisoBrano = "Can't play this song";
+            risolutore?.Forget(brano);
+            _ = AvantiDopoErrore(brano);
+        }
+        else
+        {
+            // un muro che vale per tutti i brani (accesso, anti-robot): andare avanti li salterebbe tutti
+            AvvisoBrano = motore.BloccatoPerAccesso ? "This song needs a YouTube sign-in" : "This song can't be played here";
+        }
     }
 
     /// <summary>L'ultimo «suona» detto a chi ascolta: un motore che cambia stato lo ridice solo se è cambiato.</summary>
@@ -1207,7 +1265,12 @@ public sealed class Lettore : Osservabile
     /// <summary>Un motore è passato da solo al brano preparato: l'interfaccia lo segue.</summary>
     void Segui(string chiave)
     {
-        if (coda.FirstOrDefault(b => b.Key == chiave) is not { } brano || brano == Corrente) return;
+        // il motore è passato al brano preparato, cioè a quello dopo: con la stessa canzone due volte in coda è quella
+        // giusta, non la prima che si trova
+        var dopo = PostoSuccessivo(daSolo: true) is int d && coda[d].Key == chiave ? d : coda.FindIndex(b => b.Key == chiave);
+        if (dopo < 0 || coda[dopo] == Corrente) return;
+        var brano = coda[dopo];
+        posto = dopo;
         Corrente = brano;
         AvvisoBrano = null;
         // il brano preparato porta con sé se era una versione scelta
@@ -1235,7 +1298,7 @@ public sealed class Lettore : Osservabile
     {
         // in una jam il brano dopo lo decide la stanza: arriva con Allinea
         if (Corrente?.Key != chiave || Stanza is not null) return;
-        if (Successivo(daSolo: true) is { } prossimo)
+        if (VaiAlSuccessivo(daSolo: true) is { } prossimo)
         {
             Corrente = prossimo;
             Avvia(prossimo);

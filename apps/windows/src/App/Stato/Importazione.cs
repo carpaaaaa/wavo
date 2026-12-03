@@ -244,7 +244,8 @@ public sealed partial class Importazione
                 {
                     annulla.ThrowIfCancellationRequested();
                     if (NonAutorizzato(e)) throw new Avviso("Your Spotify access expired. Connect your account again.");
-                    avvisi.Add($"Part of your Spotify library couldn't be read. {Spiega(e)}");
+                    // il nome della lista che manca, così si sa quale reimportare
+                    avvisi.Add($"{NomeSpotify(scelta, panoramica)} couldn't be read from Spotify. {Spiega(e)} Import it again to bring it.");
                 }
             }
         }
@@ -297,82 +298,109 @@ public sealed partial class Importazione
         return await Scrivi(letto, avvisi, libreria, catalogo, ambito, Resto, annulla);
     }
 
+    /// <summary>Come si chiama, per chi legge, una scelta della libreria di Spotify.</summary>
+    static string NomeSpotify(string scelta, SpotifyWebApi.Overview panoramica) => scelta switch
+    {
+        "s:liked" => "Liked songs",
+        "s:albums" => "Saved albums",
+        "s:artists" => "Followed artists",
+        _ => panoramica.Playlists.FirstOrDefault(l => l.Id == scelta["s:p:".Length..])?.Name ?? "A playlist",
+    };
+
     static int OrdineSpotify(string id) => id switch { "s:liked" => 0, "s:albums" => 2, "s:artists" => 3, _ => 1 };
 
-    /// <summary>Confronta col catalogo e scrive. <c>avanzamento</c> va da 0 a 1 per questa parte.</summary>
+    /// <summary>
+    /// Confronta col catalogo e scrive, una raccolta alla volta: ogni playlist finisce nella libreria appena è confrontata
+    /// (traduzione dello scrivi del Mac). Prima si scriveva tutto alla fine, dopo il confronto di ogni brano di ogni
+    /// raccolta: con una libreria grande bastava un intoppo verso la fine, o chiudere l'app, per non trovarsi niente.
+    /// Così quello che è fatto resta, e importando di nuovo si riprende da lì. <c>avanzamento</c> va da 0 a 1 per questa parte.
+    /// </summary>
     async Task<EsitoImportazione> Scrivi(ImportBundle letto, List<string> avvisi, IServizioLibreria libreria, ICatalogoImportazione catalogo, string ambito,
                                          Action<double, string> avanzamento, CancellationToken annulla)
     {
-        // 2. Ogni brano nel catalogo. Di un album o di un artista si salva la voce, non i suoi brani.
+        // Di un album o di un artista si salva la voce, non i suoi brani.
         var raccolte = letto.Collections.Select(r => r.Kind is CollectionKind.Albums or CollectionKind.Artists ? r with { Items = [] } : r).ToList();
-        var brani = raccolte.Sum(r => r.Items.Count);
-        var altri = raccolte.Sum(r => r.Albums.Count + r.Artists.Count);
-        var quotaBrani = 0.88 * brani / Math.Max(1, brani + altri);
+        var totale = (double)Math.Max(1, raccolte.Sum(r => r.Items.Count + r.Albums.Count + r.Artists.Count));
         var artisti = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var voce in raccolte.SelectMany(r => r.Items)) artisti.TryAdd(voce.Title, voce.Artist);
-
-        // chi chiude il foglio ferma anche il confronto, che gira in un suo compito
-        var corsa = new ImportMatcher(catalogo).Start(new ImportBundle(raccolte), annulla);
-        var ascolto = Ascolta(corsa, artisti, quotaBrani, avanzamento);
-        IReadOnlyList<MatchedCollection> confrontate;
-        try
-        {
-            confrontate = await corsa.ResultAsync();
-        }
-        finally
-        {
-            // il flusso finisce col confronto, anche fermato
-            await ascolto;
-        }
-        annulla.ThrowIfCancellationRequested();
-
-        // 3. Album salvati e artisti seguiti, uno alla volta: il catalogo ha il suo ritmo
-        var album = confrontate.Select(_ => new List<Album?>()).ToList();
-        var seguiti = confrontate.Select(_ => new List<Artist?>()).ToList();
+        // quanto è fatto, in brani, album e artisti: la barra va da 0,02 a 0,98 su questo
         var fatti = 0;
-        double baseAltri = 0.02 + quotaBrani, quotaAltri = 0.88 - quotaBrani;
-        for (var posto = 0; posto < confrontate.Count; posto++)
-        {
-            foreach (var voce in confrontate[posto].Albums)
-            {
-                annulla.ThrowIfCancellationRequested();
-                avanzamento(baseAltri + quotaAltri * fatti / Math.Max(1, altri), $"{voce.Title}, {voce.Artist}");
-                album[posto].Add(await OppureNiente(() => catalogo.AlbumAsync(voce, annulla), annulla));
-                fatti++;
-            }
-            foreach (var voce in confrontate[posto].Artists)
-            {
-                annulla.ThrowIfCancellationRequested();
-                avanzamento(baseAltri + quotaAltri * fatti / Math.Max(1, altri), voce.Name);
-                seguiti[posto].Add(await OppureNiente(() => catalogo.ArtistaAsync(voce, annulla), annulla));
-                fatti++;
-            }
-        }
-        annulla.ThrowIfCancellationRequested();
+        double Quota(int quanti) => 0.02 + 0.96 * quanti / totale;
+        // un matcher solo: le ricerche uguali in due playlist si fanno una volta
+        var matcher = new ImportMatcher(catalogo);
 
-        // 4. Scrivere nella libreria
         contatore++;
         var numero = contatore;
         var liste = new List<EsitoImportazione.Lista>();
         var incerti = new List<EsitoImportazione.Incerto>();
         var fatte = new List<ListaFatta>();
+        // le playlist che ci sono già, chieste subito: se il server non risponde lo si dice adesso, non dopo il confronto
         var esistenti = await libreria.Playlist();
         var create = new Dictionary<string, string>(StringComparer.Ordinal);
         Impronte? amati = null;
         HashSet<string>? salvati = null, seguitiPrima = null;
 
-        for (var posto = 0; posto < confrontate.Count; posto++)
+        for (var posto = 0; posto < raccolte.Count; posto++)
         {
             annulla.ThrowIfCancellationRequested();
-            var raccolta = confrontate[posto];
-            var nome = Nome(raccolta);
-            var inizio = 0.9 + 0.1 * posto / confrontate.Count;
-            avanzamento(inizio, "Saving to your library");
+            var importata = raccolte[posto];
+            var nome = Nome(importata.Kind, importata.Name, importata.Origin);
+
+            // 1. Il confronto di questa raccolta
+            MatchedCollection raccolta;
+            var album = new List<Album?>();
+            var seguiti = new List<Artist?>();
+            if (importata.Kind is CollectionKind.Playlist or CollectionKind.Liked)
+            {
+                var base_ = fatti;
+                // chi chiude il foglio ferma anche il confronto, che gira in un suo compito
+                var corsa = matcher.Start(new ImportBundle([importata]), annulla);
+                var ascolto = Ascolta(corsa, artisti, passo => Quota(base_ + passo.Done), avanzamento);
+                try
+                {
+                    raccolta = (await corsa.ResultAsync())[0];
+                }
+                finally
+                {
+                    // il flusso finisce col confronto, anche fermato
+                    await ascolto;
+                }
+                annulla.ThrowIfCancellationRequested();
+                // il catalogo non ha risposto per qualche brano anche dopo i suoi tentativi: si aspetta un po' e si rifanno
+                // solo quelli (le ricerche riuscite restano nel matcher e non si ripetono)
+                if (raccolta.Items.Any(NonControllato))
+                {
+                    avanzamento(Quota(base_ + importata.Items.Count), "Waiting for the catalog, then trying again");
+                    await Task.Delay(TimeSpan.FromSeconds(20), annulla);
+                    raccolta = await matcher.RematchAsync(raccolta, annulla);
+                }
+                fatti = base_ + importata.Items.Count;
+            }
+            else
+            {
+                raccolta = await matcher.MatchAsync(importata, cancellationToken: annulla);
+                foreach (var voce in raccolta.Albums)
+                {
+                    annulla.ThrowIfCancellationRequested();
+                    avanzamento(Quota(fatti), $"{voce.Title}, {voce.Artist}");
+                    album.Add(await OppureNiente(() => catalogo.AlbumAsync(voce, annulla), annulla));
+                    fatti++;
+                }
+                foreach (var voce in raccolta.Artists)
+                {
+                    annulla.ThrowIfCancellationRequested();
+                    avanzamento(Quota(fatti), voce.Name);
+                    seguiti.Add(await OppureNiente(() => catalogo.ArtistaAsync(voce, annulla), annulla));
+                    fatti++;
+                }
+                annulla.ThrowIfCancellationRequested();
+            }
+
+            // 2. Subito nella libreria. Una raccolta che non si riesce a salvare non ferma le altre: diventa un avviso.
+            // Importando di nuovo si riprende da lì (la playlist creata si riusa, i brani già dentro non si ripetono).
+            avanzamento(Quota(fatti), $"Saving {nome}");
             var fatta = new ListaFatta(nome, raccolta.Kind, raccolta);
             var id = $"{numero}.{posto}";
-
-            // Una raccolta che non si riesce a salvare non ferma le altre: diventa un avviso. Importando di nuovo si
-            // riprende da lì (la playlist creata si riusa, i brani già dentro non si ripetono).
             try
             {
                 switch (raccolta.Kind)
@@ -383,7 +411,9 @@ public sealed partial class Importazione
                         var prima = raccolta.Report;
                         if (prima.Matched + prima.Uncertain == 0)
                         {
-                            avvisi.Add($"{nome}: none of the songs are in the catalog, so the playlist wasn't made.");
+                            avvisi.Add(raccolta.Items.Any(NonControllato)
+                                ? $"{nome} couldn't be checked against the catalog. Import it again later."
+                                : $"{nome}: none of the songs are in the catalog, so the playlist wasn't made.");
                         }
                         else
                         {
@@ -421,8 +451,7 @@ public sealed partial class Importazione
                             fatta.Posti[voce.Id] = voce.Track;
                             if (amati.Aggiungi(voce.Track)) nuovi.Add(voce.Track);
                         }
-                        var parte = 0.1 / confrontate.Count;
-                        await Accendi(nuovi, libreria, quota => avanzamento(inizio + parte * quota, "Saving to your library"), annulla);
+                        await Accendi(nuovi, libreria, _ => avanzamento(Quota(fatti), $"Saving {nome}"), annulla);
                         var conto = fatta.Raccolta.Report;
                         liste.Add(new(id, nome, conto.Matched, conto.Uncertain, conto.Missing));
                         break;
@@ -432,14 +461,14 @@ public sealed partial class Importazione
                         salvati ??= (await libreria.AlbumSalvati()).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
                         for (var i = 0; i < raccolta.Albums.Count; i++)
                         {
-                            var trovato = album[posto][i];
+                            var trovato = album[i];
                             fatta.Album.Add((raccolta.Albums[i], trovato));
                             if (trovato is null || !salvati.Add(trovato.Id)) continue;
                             annulla.ThrowIfCancellationRequested();
                             await libreria.ImpostaSalvato(true, trovato);
                             HaScritto = true;
                         }
-                        var presi = album[posto].Count(a => a is not null);
+                        var presi = album.Count(a => a is not null);
                         liste.Add(new(id, nome, presi, 0, raccolta.Albums.Count - presi, DiBrani: false));
                         break;
                     }
@@ -448,14 +477,14 @@ public sealed partial class Importazione
                         seguitiPrima ??= (await libreria.ArtistiSeguiti()).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
                         for (var i = 0; i < raccolta.Artists.Count; i++)
                         {
-                            var trovato = seguiti[posto][i];
+                            var trovato = seguiti[i];
                             fatta.Artisti.Add((raccolta.Artists[i], trovato));
                             if (trovato is null || !seguitiPrima.Add(trovato.Id)) continue;
                             annulla.ThrowIfCancellationRequested();
                             await libreria.ImpostaSeguito(true, trovato);
                             HaScritto = true;
                         }
-                        var presi = seguiti[posto].Count(a => a is not null);
+                        var presi = seguiti.Count(a => a is not null);
                         liste.Add(new(id, nome, presi, 0, raccolta.Artists.Count - presi, DiBrani: false));
                         break;
                     }
@@ -463,9 +492,11 @@ public sealed partial class Importazione
             }
             catch (Exception e) when (e is not OperationCanceledException && !annulla.IsCancellationRequested)
             {
+                System.Diagnostics.Trace.WriteLine($"import: raccolta {posto + 1} di {raccolte.Count} non salvata: {Testi.Errore(e)}");
                 avvisi.Add($"{nome} couldn't be saved. {Testi.Errore(e)} Import again to finish it.");
                 // resta nella sessione senza incerti: i numeri degli incerti delle raccolte dopo indicano il loro posto
                 fatte.Add(fatta);
+                sessione = new Sessione(numero, fatte.ToList());
                 continue;
             }
 
@@ -475,19 +506,28 @@ public sealed partial class Importazione
                 return new EsitoImportazione.Incerto($"{numero}.{posto}.{voce.Id}", nome, cercato, voce.Candidates.Take(3).Select(c => c.Track).ToList());
             }));
             fatte.Add(fatta);
+            // una sessione sempre aggiornata: anche fermandosi a metà, gli incerti di quello che è salvato si chiudono
+            sessione = new Sessione(numero, fatte.ToList());
         }
+        // brani che il catalogo non ha lasciato controllare neanche al secondo giro: lo si dice, non sono «mancanti»
+        var nonControllati = fatte.Sum(f => f.Raccolta.Items.Count(NonControllato));
+        if (nonControllati > 0) avvisi.Add($"The catalog didn't answer for {Quanti(nonControllati, "song")}. Import again later to add them.");
         sessione = new Sessione(numero, fatte);
         avanzamento(1, "");
         return new EsitoImportazione(liste, avvisi, incerti);
     }
 
+    /// <summary>Un brano che il catalogo non ha lasciato controllare (troppe richieste, rete): non è detto che manchi.</summary>
+    static bool NonControllato(MatchedItem voce) =>
+        voce.Outcome is MatchOutcome.Missing { Reason: MissingReason.LookupFailed } && !voce.ChosenByPerson;
+
     /// <summary>Il progresso del confronto, detto con «Titolo, Artista».</summary>
-    static async Task Ascolta(ImportRun corsa, Dictionary<string, string> artisti, double quotaBrani, Action<double, string> avanzamento)
+    static async Task Ascolta(ImportRun corsa, Dictionary<string, string> artisti, Func<ImportProgress, double> quota, Action<double, string> avanzamento)
     {
         await foreach (var passo in corsa.Progress)
         {
             var artista = artisti.GetValueOrDefault(passo.CurrentTitle, "");
-            avanzamento(0.02 + passo.Fraction * quotaBrani, artista.Length == 0 ? passo.CurrentTitle : $"{passo.CurrentTitle}, {artista}");
+            avanzamento(quota(passo), artista.Length == 0 ? passo.CurrentTitle : $"{passo.CurrentTitle}, {artista}");
         }
     }
 

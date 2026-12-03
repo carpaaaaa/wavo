@@ -99,6 +99,28 @@ public class LettoreMotore : IDisposable
         Assert.True(Aspetta(() => detti[^1] == ("b", false)), string.Join(", ", detti));
     }
 
+    /// <summary>
+    /// La stessa canzone due volte, coi brani che passano da soli (il motore segue il brano preparato, come quando
+    /// nessuno tocca niente): prima, arrivato alla seconda copia, il lettore tornava al brano dopo la prima.
+    /// </summary>
+    [AvaloniaFact]
+    public void LaStessaCanzoneDueVolteDaSolaNonGiraInTondo()
+    {
+        Track a = Brano("a"), b = Brano("b"), c = Brano("c");
+        var lettore = Vero(new Finta("finta", new Dictionary<string, Uri> { ["a"] = Tono("a"), ["b"] = Tono("b"), ["c"] = Tono("c") }));
+        lettore.Continua = false;
+        var sentiti = new List<string>();
+        lettore.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Lettore.Corrente) && lettore.Corrente is { } ora && (sentiti.Count == 0 || sentiti[^1] != ora.Key))
+                sentiti.Add(ora.Key);
+        };
+        lettore.Suona(a, [a, b, a, c]);
+        Assert.True(Aspetta(() => lettore.Corrente?.Key == "c" || sentiti.Count >= 5, 20), "non arriva a c: " + string.Join(", ", sentiti));
+        Assert.True(Aspetta(() => !lettore.Suonando, 10), "a fine coda non si ferma");
+        Assert.Equal(["a", "b", "a", "c"], sentiti);
+    }
+
     [AvaloniaFact]
     public void IlRitardoDelMotoreSiTogliUnaVolta()
     {

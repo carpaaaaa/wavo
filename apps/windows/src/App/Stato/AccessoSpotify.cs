@@ -144,9 +144,22 @@ public sealed class AccessoSpotify
     /// Rifà dalla pagina una richiesta del lettore, con le variabili cambiate. Se non la si è ancora vista, si apre la
     /// pagina del lettore che la fa (<paramref name="insegna"/>) e la si aspetta.
     /// </summary>
+    /// <summary>Le attese, in secondi, prima di rifare una richiesta andata male: le prove le azzerano.</summary>
+    internal IReadOnlyList<double> Attese { get; set; } = [3, 8, 20];
+
     public async Task<byte[]> Richiesta(string operazione, string cambi, string? insegna, CancellationToken annulla = default)
     {
         var rifatta = false;
+        // «troppe richieste», un errore del server o una pagina che per un attimo non risponde: si aspetta e si rifà.
+        // Prima la playlist si perdeva al primo intoppo, e con una libreria grande qualche intoppo c'è sempre.
+        var attese = Attese;
+        var tentativo = 0;
+        async Task Riprova(ImportError errore)
+        {
+            if (tentativo >= attese.Count) throw new ImportException(errore);
+            await Task.Delay(TimeSpan.FromSeconds(attese[tentativo]), annulla);
+            tentativo++;
+        }
         while (true)
         {
             Modello? modello;
@@ -171,7 +184,11 @@ public sealed class AccessoSpotify
             var testo = await vista.Valuta(Rifai,
                 [new("url", modello.Indirizzo), new("headers", modello.Intestazioni), new("body", Corpo(modello.Corpo, cambi))], annulla);
             annulla.ThrowIfCancellationRequested();
-            if (Leggi(testo) is not { } risposta) throw new ImportException(new ImportError.ShapeChanged("the Spotify page didn't answer"));
+            if (Leggi(testo) is not { } risposta)
+            {
+                await Riprova(new ImportError.ShapeChanged("the Spotify page didn't answer"));
+                continue;
+            }
             switch (risposta.Stato)
             {
                 case >= 200 and < 300:
@@ -189,7 +206,11 @@ public sealed class AccessoSpotify
                     rifatta = true;
                     break;
                 case 429:
-                    throw new ImportException(new ImportError.RateLimited(null));
+                    await Riprova(new ImportError.RateLimited(null));
+                    break;
+                case 0 or (>= 500 and < 600):
+                    await Riprova(new ImportError.Http(risposta.Stato, modello.Indirizzo));
+                    break;
                 default:
                     throw new ImportException(new ImportError.Http(risposta.Stato, modello.Indirizzo));
             }

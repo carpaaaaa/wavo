@@ -157,16 +157,25 @@ public sealed class SpotifyWebLibrary(ISpotifyWebQuerying transport) : ISpotifyL
         var items = new List<ImportedTrack>();
         var skipped = 0;
         var offset = 0;
+        var askedAgain = false;
         for (var page = 0; page < MaxPages; page++)
         {
             var patch = new Dictionary<string, object>(baseValues) { ["offset"] = offset, ["limit"] = PageSize };
             var tree = JsonTree.Parse(await transport.QueryAsync(operation, Patch(patch), teach, cancellationToken).ConfigureAwait(false));
             var read = Tracks(tree);
+            var total = TotalCount(tree) ?? 0;
+            // una pagina vuota prima del totale è un intoppo del lettore, non la fine: la si chiede di nuovo una volta,
+            // poi si va avanti. Prima la lettura si fermava lì e la playlist arrivava monca, senza dirlo.
+            if (read.Items.Count == 0 && read.Skipped == 0 && offset < total && !askedAgain)
+            {
+                askedAgain = true;
+                continue;
+            }
+            askedAgain = false;
             items.AddRange(read.Items);
             skipped += read.Skipped;
-            var total = TotalCount(tree) ?? 0;
             offset += PageSize;
-            if ((read.Items.Count == 0 && read.Skipped == 0) || offset >= total) break;
+            if (offset >= total) break;
         }
         return (items, skipped);
     }

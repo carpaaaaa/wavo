@@ -106,12 +106,6 @@ public sealed class Server : Osservabile
     /// <summary>Porta davanti la finestra dell'app dopo un ritorno dal browser (la imposta la finestra).</summary>
     public Action? PortaDavanti { get; set; }
 
-    /// <summary>
-    /// Chiede la password prima di eliminare un account che ne ha una (sul Mac un avviso del sistema). Senza, l'account
-    /// con la password non si elimina: la pagina deve impostarla.
-    /// </summary>
-    public Func<Task<string?>>? ChiediPassword { get; set; }
-
     /// <summary>Il giro con Discord o Google partito e non ancora tornato: il segreto per scambiare il biglietto.</summary>
     public DiscordAttempt? DiscordInCorso { get; set; }
 
@@ -322,8 +316,14 @@ public sealed class Server : Osservabile
         giroAmici?.Cancel();
         giroAmici = null;
         reporter?.Reset();
+        // l'invito e la jam erano dell'account di prima: restavano lì per chi entrava dopo
+        InvitoJam = null;
         if (App is { } app)
         {
+            if (app.Servizi.Jam.Stato is not null) _ = EsciDallaJam(app);
+            // chi stavo ascoltando, e chi ascoltava me, erano dell'account di prima
+            if (app.Ascolto.Attivo) app.Ascolto.Ferma();
+            app.Ascoltatori = Ascoltatori.Nessuno;
             app.Profilo = null;
             app.Amici = [];
             app.Playlist = [];
@@ -342,8 +342,17 @@ public sealed class Server : Osservabile
         {
             try { await r.ClearAsync(); } catch (Exception) { }
         }
+        // dalla jam si esce finché la sessione vale ancora, così la stanza lo sa
+        if (App is { } app && app.Servizi.Jam.Stato is not null) await EsciDallaJam(app);
+        // e si smette di ascoltare qualcuno, così non resta nella sua lista per altri 45 secondi
+        if (App is { } chi && chi.Ascolto.Attivo) await chi.Ascolto.FermaEAspetta();
         try { await Client.LogoutAsync(); } catch (Exception) { }
         Staccato(scaduta: false);
+    }
+
+    static async Task EsciDallaJam(AppModel app)
+    {
+        try { await app.Servizi.Jam.Esci(); } catch (Exception) { }
     }
 
     /// <summary>
@@ -432,10 +441,19 @@ public sealed class Server : Osservabile
         try { pulse = await Client.PulseAsync(); }
         catch (Exception) { return null; }
         LeggiInviti(pulse.Notifications);
-        if (App is { } app) app.Amici = Sociale.AmiciInAscolto(pulse.Activity);
+        if (App is { } app)
+        {
+            app.Amici = Sociale.AmiciInAscolto(pulse.Activity);
+            app.Ascoltatori = AscoltatoriDa(pulse.Listeners);
+        }
         Reporter.SetHeartbeat(pulse.PresenceSeconds);
         return pulse.PulseSeconds;
     }
+
+    /// <summary>Chi mi sta ascoltando, nella forma delle pagine.</summary>
+    public Ascoltatori AscoltatoriDa(ListenersSummary chi) =>
+        chi.Count <= 0 ? Ascoltatori.Nessuno
+            : new Ascoltatori(chi.Count, chi.People.Select(p => Converti.Persona(p.User, StatoAmicizia.Nessuno, Client)).ToList());
 
     /// <summary>Cerca fra le notifiche l'ultimo invito a una jam non ancora visto.</summary>
     public void LeggiInviti(NotificationsPage pagina)

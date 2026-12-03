@@ -9,7 +9,9 @@ public sealed record JamSettings(
     // Gli ospiti possono proporre brani (di base sì).
     [property: JsonPropertyName("guests_can_add")] bool GuestsCanAdd = true,
     // Gli ospiti possono comandare la riproduzione (di base no).
-    [property: JsonPropertyName("guests_can_control")] bool GuestsCanControl = false);
+    [property: JsonPropertyName("guests_can_control")] bool GuestsCanControl = false,
+    // Solo gli amici di chi ospita aggiungono brani; gli altri entrano e ascoltano (di base no).
+    [property: JsonPropertyName("only_friends_add")] bool OnlyFriendsAdd = false);
 
 /// <summary>
 /// Il titolo, la riga e se una stanza sta fra le pubbliche («Rooms for you»). Sceglierli è di chi ha sostenuto il progetto;
@@ -170,8 +172,12 @@ public sealed record JamState
     /// <summary>Vero se questa persona può comandare la riproduzione.</summary>
     public bool CanControl(string userId) => IsHost(userId) || Settings.GuestsCanControl;
 
-    /// <summary>Vero se questa persona può aggiungere brani.</summary>
-    public bool CanAdd(string userId) => IsHost(userId) || Settings.GuestsCanAdd;
+    /// <summary>
+    /// Vero se questa persona può aggiungere brani. Con <see cref="JamSettings.OnlyFriendsAdd"/> serve anche essere amici di
+    /// chi ospita (<paramref name="friendOfHost"/>: lo sa chi chiama, dalla sua lista di amici; il server ricontrolla).
+    /// </summary>
+    public bool CanAdd(string userId, bool friendOfHost = true) =>
+        IsHost(userId) || (Settings.GuestsCanAdd && (!Settings.OnlyFriendsAdd || friendOfHost));
 
     /// <summary>Quanti elementi vengono dopo quello in corso; nullo se non c'è niente in corso.</summary>
     [JsonIgnore]

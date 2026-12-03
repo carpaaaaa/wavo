@@ -49,7 +49,7 @@ public sealed class VistaAmici : PaginaCheScorre
         foreach (var amico in inAscolto)
         {
             var a = amico;
-            righe.Children.Add(RigaAmicoInAscolto(a, () => App.Vai(Pagina.Persona(a.Handle)), () => { if (a.Brano is { } b) App.Lettore.Suona(b); }));
+            righe.Children.Add(RigaAmicoInAscolto(a, () => App.Vai(Pagina.Persona(a.Handle)), () => AscoltaCon(App, a)));
         }
         // le righe rientrano di 8: così la foto resta allineata al titolo anche con il fondo che compare al passaggio
         righe.Margin = new Thickness(-8, 0);
@@ -75,6 +75,28 @@ public sealed class VistaAmici : PaginaCheScorre
     }
 
     /// <summary>Un amico che sta ascoltando: foto, nome, il brano, e un tasto per ascoltarlo anche tu.</summary>
+    /// <summary>
+    /// Il tasto play accanto a un amico che ascolta: prova a seguire la sua sessione («Listen along»); se adesso non si può
+    /// (non lo permette, o ha appena smesso) suona il suo brano dall'inizio, come prima. Dentro una jam suona il brano.
+    /// </summary>
+    public static void AscoltaCon(AppModel app, AmicoInAscolto amico)
+    {
+        var brano = amico.Brano;
+        var persona = new Persona { Id = amico.Id, Handle = amico.Handle, Nome = amico.Nome, Foto = amico.Foto, Colore = amico.Colore, Amicizia = StatoAmicizia.Amico };
+        if (app.Lettore.Stanza is not null && !app.Ascolto.Attivo)
+        {
+            if (brano is not null) app.Lettore.Suona(brano);
+            return;
+        }
+        Lavori.Avvia(async () =>
+        {
+            var seguito = false;
+            try { seguito = await app.Ascolto.Inizia(persona); }
+            catch (Exception) { }
+            if (!seguito && brano is not null) await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => app.Lettore.Suona(brano));
+        });
+    }
+
     Control RigaAmicoInAscolto(AmicoInAscolto amico, Action apri, Action ascolta)
     {
         var nomeAmico = Testo(amico.Nome, 13, Peso.Semi);

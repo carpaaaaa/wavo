@@ -43,6 +43,8 @@ public sealed class FoglioModificaProfilo : UserControl
     Profilo? originale;
     Profilo bozza = new() { Nome = "", Handle = "", Sfumatura = Coppia.Tutte[0].Tinte };
     Riservatezza riservatezza = new();
+    /// <summary>Le scelte come le ha date il server; null se la lettura non è riuscita (allora valgono quelle di serie).</summary>
+    Riservatezza? riservatezzaLetta;
     List<LegameBozza> legami = [];
     string discord = "";
     EsitoHandle? esitoHandle;
@@ -85,6 +87,14 @@ public sealed class FoglioModificaProfilo : UserControl
 
     void Disegna()
     {
+        // i pezzi tenuti fra un disegno e l'altro vanno staccati da quello di prima: prima ogni ridisegno con la scheda
+        // Identity aperta (Save, la fine del caricamento) si fermava con un errore, e il foglio restava quello di prima
+        foreach (var tenuto in new Control[] { statoHandle, risultatiBrani, risultatiDischi })
+        {
+            if (tenuto.Parent is Panel pannello) pannello.Children.Remove(tenuto);
+            else if (tenuto.Parent is Decorator cornice) cornice.Child = null;
+            else if (tenuto.Parent is ContentControl contenitore) contenitore.Content = null;
+        }
         Anteprima();
         var titolo = Testo("Edit profile", 21, Peso.Grassetto, stretto: -0.02);
         titolo.Margin = new Thickness(0, 0, 0, 14);
@@ -582,14 +592,34 @@ public sealed class FoglioModificaProfilo : UserControl
     {
         var r = riservatezza;
         return Pila(16,
-            new RigaInterruttore("Share what I listen to", "Friends see the current song", r.CondividiAscolto, v => riservatezza = riservatezza with { CondividiAscolto = v }),
+            new RigaInterruttore("Share what I listen to", "Friends see the current song", r.CondividiAscolto, v => { riservatezza = riservatezza with { CondividiAscolto = v }; Disegna(); }),
             new RigaInterruttore("Private session", "For a while nothing shows or counts toward the leaderboard", r.SessionePrivata, v => riservatezza = riservatezza with { SessionePrivata = v }),
             new RigaInterruttore("Appear on the leaderboard", "Without it you still listen, but your name isn't there", r.InClassifica, v => riservatezza = riservatezza with { InClassifica = v }),
             new RigaInterruttore("Show profile views", "Everyone sees the number next to the eye", r.MostraVisite, v => riservatezza = riservatezza with { MostraVisite = v }),
             new RigaInterruttore("Appear in search", "Without it, only people who know your @name can add you", r.Trovabile, v => riservatezza = riservatezza with { Trovabile = v }),
             Pila(8, Testo("Who can send you friend requests", 13, Peso.Semi),
                 new SegmentiPiano<Richieste>([(Richieste.Tutti, "Everyone"), (Richieste.AmiciDiAmici, "Friends of friends"), (Richieste.Nessuno, "No one")], r.Richieste,
-                    v => { riservatezza = riservatezza with { Richieste = v }; Disegna(); }) { Width = 390, HorizontalAlignment = HorizontalAlignment.Left }));
+                    v => { riservatezza = riservatezza with { Richieste = v }; Disegna(); }) { Width = 390, HorizontalAlignment = HorizontalAlignment.Left }),
+            // chi può seguire la mia sessione: senza condividere quello che ascolto non c'è niente da seguire
+            Pila(8, Testo("Who can listen along", 13, Peso.Semi),
+                Spento(new SegmentiPiano<ChiAscolta>(
+                    [(ChiAscolta.Tutti, ChiAscolta.Tutti.Nome()), (ChiAscolta.AmiciEFollower, ChiAscolta.AmiciEFollower.Nome()),
+                     (ChiAscolta.Amici, ChiAscolta.Amici.Nome()), (ChiAscolta.Nessuno, ChiAscolta.Nessuno.Nome())], r.AscoltoInsieme,
+                    v => { riservatezza = riservatezza with { AscoltoInsieme = v }; Disegna(); }) { Width = 470, HorizontalAlignment = HorizontalAlignment.Left },
+                    r.CondividiAscolto)),
+            // a chi si mostrano i gusti: la sintesi la condivide il Mac (Share my taste); qui si sceglie solo a chi
+            Pila(8, Testo("Who sees my taste", 13, Peso.Semi),
+                Spento(new SegmentiPiano<bool>([(false, "Friends"), (true, "Everyone")], r.GustiATutti,
+                    v => { riservatezza = riservatezza with { GustiATutti = v }; Disegna(); }) { Width = 260, HorizontalAlignment = HorizontalAlignment.Left },
+                    r.CondividiGusti)));
+    }
+
+    /// <summary>Un comando che vale solo se un altro è acceso: spento si vede più chiaro e non si tocca.</summary>
+    static Control Spento(Control comando, bool acceso)
+    {
+        comando.IsEnabled = acceso;
+        comando.Opacity = acceso ? 1 : 0.45;
+        return comando;
     }
 
     // MARK: Pezzi
@@ -620,7 +650,7 @@ public sealed class FoglioModificaProfilo : UserControl
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (profilo is not null) Prepara(profilo);
-            if (scelte is not null) riservatezza = scelte;
+            if (scelte is not null) { riservatezza = scelte; riservatezzaLetta = scelte; }
             pronto = true;
             Disegna();
         });
@@ -665,7 +695,8 @@ public sealed class FoglioModificaProfilo : UserControl
             Effetto = bozza.Effetto, Carattere = bozza.Carattere, Anello = bozza.AnelloFoto, Inni = bozza.Inni.Take(3).ToList(),
             Vetrina = bozza.Vetrina, Legami = pronti, Discord = discord,
         };
-        var scelte = riservatezza;
+        var toccate = riservatezza;
+        var letta = riservatezzaLetta;
         attesa = true;
         avviso = null;
         Disegna();
@@ -674,7 +705,16 @@ public sealed class FoglioModificaProfilo : UserControl
             try
             {
                 // prima la riservatezza: il profilo che torna dal salvataggio la segue già (le visite nascoste, per esempio)
-                await app.Servizi.Sociale.SalvaRiservatezza(scelte);
+                // mai lette: si riprova adesso, e vale solo quello che la persona ha toccato; se ancora non si leggono,
+                // la riservatezza resta com'è sul server invece di tornare ai valori di serie
+                var vere = letta;
+                if (vere is null) { try { vere = await app.Servizi.Sociale.Riservatezza(); } catch { } }
+                if (vere is not null)
+                {
+                    var scelte = letta is null ? Riservatezza.Unite(vere, toccate) : toccate;
+                    await app.Servizi.Sociale.SalvaRiservatezza(scelte);
+                    riservatezzaLetta = scelte;
+                }
                 var salvato = await app.Servizi.Sociale.Salva(modifica);
                 await Dispatcher.UIThread.InvokeAsync(() => { app.Profilo = salvato; chiudi(); });
             }

@@ -10,7 +10,9 @@ namespace App.Stato;
 public sealed class Rete
 {
     public HttpClient Http { get; }
-    readonly ConcurrentDictionary<(Uri, int), Task<Bitmap?>> immagini = new();
+    readonly ConcurrentDictionary<(Uri, int), Lazy<Task<Bitmap?>>> immagini = new();
+    /// <summary>L'ordine in cui le immagini sono entrate: oltre <see cref="Massimo"/> escono le più vecchie.</summary>
+    readonly ConcurrentQueue<(Uri, int)> ordine = new();
     readonly ConcurrentDictionary<Uri, byte> sceltiQui = new();
 
     public Rete(HttpClient? http = null)
@@ -64,15 +66,44 @@ public sealed class Rete
     /// Un'immagine dalla rete (o da un file scelto qui), decodificata fuori dal filo dell'interfaccia alla larghezza
     /// chiesta. La stessa immagine chiesta due volte si legge una volta sola.
     /// </summary>
-    public Task<Bitmap?> Immagine(Uri url, int larghezza = 500) =>
-        Lavori.Segui(immagini.GetOrAdd((url, larghezza), chiave => Task.Run(() => Leggi(chiave.Item1, chiave.Item2))));
+    public Task<Bitmap?> Immagine(Uri url, int larghezza = 500)
+    {
+        var chiave = (url, larghezza);
+        Lazy<Task<Bitmap?>>? mia = null;
+        mia = new Lazy<Task<Bitmap?>>(() => Carica(chiave, mia!));
+        return Lavori.Segui(immagini.GetOrAdd(chiave, mia).Value);
+    }
+
+    /// <summary>
+    /// Quante immagini restano in memoria al massimo. Prima non c'era un limite: ogni copertina e ogni foto vista restava
+    /// decodificata finché l'app era aperta, e scorrendo una libreria grande la memoria cresceva senza fine.
+    /// </summary>
+    internal int Massimo { get; set; } = 300;
+
+    /// <summary>
+    /// Dopo quanto un'immagine che non si è letta si richiede. Prima il «niente» restava per sempre: una copertina
+    /// mancata per un attimo di rete non tornava più fino al riavvio. Non subito, però: le viste che si ridisegnano a
+    /// ogni play la chiederebbero di continuo a un indirizzo che non risponde.
+    /// </summary>
+    internal TimeSpan AttesaDopoErrore { get; set; } = TimeSpan.FromSeconds(30);
+
+    async Task<Bitmap?> Carica((Uri Url, int Larghezza) chiave, Lazy<Task<Bitmap?>> voce)
+    {
+        ordine.Enqueue(chiave);
+        while (immagini.Count > Massimo && ordine.TryDequeue(out var vecchia))
+            if (vecchia != chiave) immagini.TryRemove(vecchia, out _);
+        var immagine = await Task.Run(() => Leggi(chiave.Url, chiave.Larghezza)).ConfigureAwait(false);
+        if (immagine is null)
+            _ = Task.Delay(AttesaDopoErrore).ContinueWith(_ => immagini.TryRemove(KeyValuePair.Create(((Uri, int))chiave, voce)), TaskScheduler.Default);
+        return immagine;
+    }
 
     /// <summary>
     /// L'immagine se è già stata letta, subito; altrimenti null. Le viste che si ridisegnano (la barra a ogni play e pausa)
     /// la mettono così senza aspettare un giro del filo dell'interfaccia: prima per un attimo si vedeva il fondo vuoto.
     /// </summary>
     public Bitmap? ImmaginePronta(Uri url, int larghezza = 500) =>
-        immagini.TryGetValue((url, larghezza), out var compito) && compito.IsCompletedSuccessfully ? compito.Result : null;
+        immagini.TryGetValue((url, larghezza), out var voce) && voce.IsValueCreated && voce.Value.IsCompletedSuccessfully ? voce.Value.Result : null;
 
     async Task<Bitmap?> Leggi(Uri url, int larghezza)
     {

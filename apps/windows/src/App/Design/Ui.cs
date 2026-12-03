@@ -131,15 +131,27 @@ public static class Ui
     public static void Osserva(this Control controllo, INotifyPropertyChanged stato, Action ridisegna, params string[] proprieta)
     {
         var inAttesa = false;
-        void Cambiato(object? _, PropertyChangedEventArgs e)
+        void Pianifica()
         {
-            if (proprieta.Length > 0 && !proprieta.Contains(e.PropertyName)) return;
             if (inAttesa) return;
             inAttesa = true;
             Dispatcher.UIThread.Post(() => { inAttesa = false; ridisegna(); }, DispatcherPriority.Background);
         }
-        controllo.AttachedToVisualTree += (_, _) => { stato.PropertyChanged -= Cambiato; stato.PropertyChanged += Cambiato; };
-        controllo.DetachedFromVisualTree += (_, _) => stato.PropertyChanged -= Cambiato;
+        void Cambiato(object? _, PropertyChangedEventArgs e)
+        {
+            if (proprieta.Length > 0 && !proprieta.Contains(e.PropertyName)) return;
+            Pianifica();
+        }
+        // fuori dalla finestra non si ascolta, quindi i cambi di allora si perdono: chi torna dentro si ridisegna. Prima il
+        // guscio tenuto da parte durante esci e rientra tornava con le Impostazioni di quando era uscito (Account vuoto)
+        var staccato = false;
+        controllo.AttachedToVisualTree += (_, _) =>
+        {
+            stato.PropertyChanged -= Cambiato;
+            stato.PropertyChanged += Cambiato;
+            if (staccato) { staccato = false; Pianifica(); }
+        };
+        controllo.DetachedFromVisualTree += (_, _) => { stato.PropertyChanged -= Cambiato; staccato = true; };
         if (controllo.IsAttachedToVisualTree()) stato.PropertyChanged += Cambiato;
     }
 

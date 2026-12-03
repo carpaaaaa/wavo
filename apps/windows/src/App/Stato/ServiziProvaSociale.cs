@@ -316,6 +316,8 @@ public sealed class MondoProva
             InComune = amico ? Amici.Select((h, i) => (h, i)).Where(x => x.h != handle && (x.i + posto) % 3 == 0).Select(x => PersonaDi(x.h)).OfType<Persona>().ToList() : [],
             Ascolta = amico && ascolta is >= 0 and < 6 ? Brano(4 + ascolta) : null,
             Suona = amico && ascolta is >= 0 and < 4,
+            // come il server: gli amici che suonano si possono ascoltare (la scelta di base è «amici»)
+            PuoiAscoltare = amico && ascolta is >= 0 and < 4,
             // per un amico la nota, la stanza e cosa ascolta con la posizione, per la scheda dell'ascolto
             Vivo = amico ? VivoDi(handle) with { Ascolto = AscoltoDi(handle, brani) } : new Vivo(),
         };
@@ -353,6 +355,14 @@ public sealed class ProvaSociale(MondoProva mondo) : IServizioSociale
     }
 
     public Task<IReadOnlyList<Persona>> Amici() => Task.FromResult<IReadOnlyList<Persona>>(mondo.Amici.Select(mondo.PersonaDi).OfType<Persona>().ToList());
+
+    /// <summary>Nella prova si segue un amico che sta suonando qualcosa; gli altri non si possono seguire.</summary>
+    public async Task<SessioneAscolto?> Sessione(string handle)
+    {
+        var amico = (await AmiciInAscolto()).FirstOrDefault(a => a.Handle == handle);
+        if (amico?.Vivo.Ascolto is not { } ascolto || mondo.PersonaDi(handle) is not { } persona) return null;
+        return new SessioneAscolto(persona, ascolto.Brano, ascolto.Suona, ascolto.PosizioneOra(), 1);
+    }
 
     public Task<IReadOnlyList<RichiestaAmicizia>> Richieste() => Task.FromResult<IReadOnlyList<RichiestaAmicizia>>(
         mondo.Ricevute.Select(mondo.PersonaDi).OfType<Persona>().Select(p => new RichiestaAmicizia(p.Id, p, true))
@@ -516,7 +526,7 @@ public sealed class ProvaAccount : Osservabile, IServizioAccount
 
     public Task Esci() { Account = null; return Task.CompletedTask; }
 
-    public async Task Elimina() { await Task.Delay(350); Account = null; }
+    public async Task Elimina(string? password = null) { await Task.Delay(350); Account = null; }
 
     public async Task<EsitoHandle> HandleLibero(string handle)
     {
@@ -591,16 +601,10 @@ public sealed class ProvaJam(MondoProva mondo) : Osservabile, IServizioJam
         return Task.CompletedTask;
     }
 
-    public async Task Ascolta(Persona persona, Track brano, double posizione)
+    public Task ImpostaSoloAmici(bool soloAmici)
     {
-        if (Stato is { SonoIlPadrone: false, OspitiControllano: false })
-            throw new Avviso($"You're in someone else's jam. Leave it first to listen with {persona.Nome}.");
-        if (Stato is null) await Apri();
-        if (Stato is not { } jam) return;
-        // il brano passa in testa alla coda e parte; lei è solo invitata
-        var coda = jam.Coda.Prepend(new VoceRaccolta(Guid.NewGuid().ToString(), brano, mondo.Io, DateTimeOffset.Now)).ToList();
-        Stato = jam with { Coda = coda, Corrente = brano };
-        await Invita([persona.Id]);
+        if (Stato is { SonoIlPadrone: true } jam) Stato = jam with { SoloAmiciAggiungono = soloAmici };
+        return Task.CompletedTask;
     }
 
     /// <summary>Una jam già avviata, con gente e coda: mia o di un'amica.</summary>

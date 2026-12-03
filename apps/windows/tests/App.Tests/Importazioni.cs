@@ -437,10 +437,26 @@ public class Importazioni
     public async Task TroppeRichieste()
     {
         var (accesso, pagina) = GiaDentro();
+        accesso.Attese = [0, 0, 0];
         await accesso.Collega();
-        pagina.Risposte.Enqueue(Risposta(429));
+        // tre volte si aspetta e si riprova; alla quarta «troppe richieste» si lascia perdere
+        for (var i = 0; i < 4; i++) pagina.Risposte.Enqueue(Risposta(429));
         var errore = await Assert.ThrowsAsync<ImportException>(() => accesso.Richiesta("fetchPlaylist", "{}", "/playlist/abc"));
         Assert.IsType<ImportError.RateLimited>(errore.Error);
+    }
+
+    /// <summary>Un «troppe richieste» di passaggio non fa perdere la playlist: prima la si saltava al primo.</summary>
+    [Fact]
+    public async Task TroppeRichiesteDiPassaggioSiAspettano()
+    {
+        var (accesso, pagina) = GiaDentro();
+        accesso.Attese = [0, 0, 0];
+        await accesso.Collega();
+        pagina.Risposte.Enqueue(Risposta(429));
+        pagina.Risposte.Enqueue(Risposta(503));
+        pagina.Risposte.Enqueue(Risposta(200, "{}"));
+        var dati = await accesso.Richiesta("fetchPlaylist", "{}", "/playlist/abc");
+        Assert.Equal("{}", System.Text.Encoding.UTF8.GetString(dati));
     }
 
     [Fact]

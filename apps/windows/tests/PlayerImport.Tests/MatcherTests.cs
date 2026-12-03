@@ -216,12 +216,40 @@ public class MatcherTests
         Assert.Equal(collection, JsonSerializer.Deserialize<MatchedCollection>(json, PlayerModels.Json.Options));
     }
 
+    static readonly ImportMatcher.Options SenzaAttese = new() { Pause = (_, _) => Task.CompletedTask };
+
+    /// <summary>Il caso dell'import di carpa: Deezer dice «troppe richieste» per un po', e i brani finivano fra i mancanti.</summary>
+    [Fact]
+    public async Task TroppeRichiestePerUnPoNonFannoMancanti()
+    {
+        var attese = new List<double>();
+        var opzioni = SenzaAttese with { Pause = (secondi, _) => { lock (attese) attese.Add(secondi); return Task.CompletedTask; } };
+        var items = new[] { new ImportedTrack("Teardrop", "Massive Attack", durationMs: 330_000) };
+        var result = await new ImportMatcher(new InMemoryImportCatalog(All, failingFirst: 2), opzioni).MatchAsync(Collection(items));
+        Assert.True(result.Items[0].IsMatched && result.Items[0].Track == Teardrop);
+        Assert.Equal([2.0, 6.0], attese);
+    }
+
+    /// <summary>Se la ricerca con l'artista non risponde, un candidato scarso del solo titolo non vuol dire «non c'è».</summary>
+    [Fact]
+    public async Task UnaRicercaFallitaNonDiventaPunteggioBasso()
+    {
+        var items = new[] { new ImportedTrack("Teardrop Remix Something", "Nobody Known", durationMs: 100_000) };
+        var opzioni = SenzaAttese with { RetryDelays = [] };
+        var result = await new ImportMatcher(new InMemoryImportCatalog(All, failingFirst: 1), opzioni).MatchAsync(Collection(items));
+        var missing = Assert.IsType<MatchOutcome.Missing>(result.Items[0].Outcome);
+        Assert.IsType<MissingReason.LookupFailed>(missing.Reason);
+    }
+
     [Fact]
     public async Task CatalogoIrraggiungibileNonPerdeNiente()
     {
         var items = new[] { new ImportedTrack("Teardrop", "Massive Attack", durationMs: 330_000), new ImportedTrack("Glory Box", "Portishead") };
-        var down = new ImportMatcher(new InMemoryImportCatalog(All, failing: true));
+        var catalogo = new InMemoryImportCatalog(All, failing: true);
+        var down = new ImportMatcher(catalogo, SenzaAttese);
         var result = await down.MatchAsync(Collection(items));
+        // prima di arrendersi ha riprovato: tre volte oltre la prima, per ognuna delle due ricerche di ogni brano
+        Assert.Equal(2 * 2 * 4, catalogo.Searches);
         Assert.Equal(new ImportReport(0, 0, 2), result.Report);
         var missing = Assert.IsType<MatchOutcome.Missing>(result.Items[0].Outcome);
         Assert.IsType<MissingReason.LookupFailed>(missing.Reason);

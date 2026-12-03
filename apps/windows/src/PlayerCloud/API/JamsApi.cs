@@ -14,11 +14,12 @@ public sealed partial class ApiClient
     /// ha sostenuto il progetto: senza il diritto il server risponde <c>supporters_only</c>.
     /// </summary>
     public Task<JamCreated> CreateJamAsync(bool? guestsCanAdd = null, bool? guestsCanControl = null, JamListing? listing = null,
-                                           CancellationToken cancellationToken = default)
+                                           CancellationToken cancellationToken = default, bool? onlyFriendsAdd = null)
     {
         var body = new System.Text.Json.Nodes.JsonObject();
         if (guestsCanAdd is bool add) body["guests_can_add"] = add;
         if (guestsCanControl is bool control) body["guests_can_control"] = control;
+        if (onlyFriendsAdd is bool friends) body["only_friends_add"] = friends;
         // una stanza senza niente da dire si apre come prima: nessun campo riservato
         if (listing is { IsEmpty: false } l)
         {

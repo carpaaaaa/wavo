@@ -21,6 +21,9 @@ public sealed record Pulse
 
     [JsonIgnore] public ValueList<ActivityEntry> Activity => ActivityItems.Entries;
 
+    /// <summary>Chi sta seguendo la mia sessione (un server di prima non lo manda: nessuno).</summary>
+    [JsonPropertyName("listeners")] public ListenersSummary Listeners { get; init => field = value ?? new(); } = new();
+
     /// <summary>Ogni quanti secondi rifare questo controllo, con la finestra davanti (<c>PULSE_SECONDS</c>, di base 120).</summary>
     [JsonPropertyName("pulse_seconds")] public int PulseSeconds { get; init; } = 120;
 

@@ -400,9 +400,15 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
 
     void Handle(WebDeckEvent e, WebDeck deck)
     {
-        // da qualunque piastra, anche quella ferma o che sta sfumando: il sistema parla con la pagina che vede
+        // da qualunque piastra, anche quella ferma o che sta sfumando: il sistema parla con la pagina che vede. Tranne
+        // «suona» e «pausa» da una piastra che abbiamo appena spento noi (vedi AcceptsRemote)
         if (e is WebDeckEvent.Remote remote)
         {
+            if (!AcceptsRemote(remote.What, deck == Active, deck.State))
+            {
+                System.Diagnostics.Trace.WriteLine($"comando {remote.What} scartato: la piastra {deck.Name} non ha un brano che suona ({deck.State.Kind})");
+                return;
+            }
             OnRemoteCommand?.Invoke(remote.What);
             return;
         }
@@ -480,11 +486,20 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
                 if (_startWhenReady) StartPrepared(); else Check();
                 break;
             case WebDeckStateKind.Blocked or WebDeckStateKind.Failed:
+                var waitedToStart = _startWhenReady;
                 _preparation = Preparation.Failed;
                 Prepared = null;
                 _startWhenReady = false;
                 OnPrepareFailed?.Invoke(next, s);
-                if (State == WebDeckState.Ended) { _askedForNext = false; AskForNext(); }
+                if (waitedToStart && State == WebDeckState.Loading)
+                {
+                    // il brano di prima era già finito e aspettava questo per partire: si dice «finito» come quando non
+                    // c'è niente di pronto, e chi usa il motore passa al brano dopo. Prima si restava «in caricamento»
+                    // per sempre e la musica si fermava senza un avviso
+                    State = WebDeckState.Ended;
+                    NotifyEnded(Current);
+                }
+                else if (State == WebDeckState.Ended) { _askedForNext = false; AskForNext(); }
                 break;
         }
     }
@@ -664,6 +679,26 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
         // in pausa la dissolvenza è ferma: si aspetta ancora
         if (State == WebDeckState.Paused) { Retire(deck, item, 1); return; }
         EndOutgoing(notify: true);
+    }
+
+    /// <summary>
+    /// Se un comando arrivato a una pagina va all'app. Traduzione di WebEngine.acceptsRemote del Mac: là, quando si spegne
+    /// la piastra del brano di prima, WebKit manda alla pagina due «pausa» che nessuno ha premuto, e la musica si fermava
+    /// da sola a ogni cambio brano. «suona» e «pausa» valgono solo da una pagina che ha davvero un brano dentro; da una
+    /// piastra spenta mai, da una che carica solo la pausa sulla piastra che suona, da una finita solo se è quella che
+    /// suona. Avanti, indietro e i salti valgono da qualunque piastra.
+    /// </summary>
+    internal static bool AcceptsRemote(string what, bool isActive, WebDeckState state)
+    {
+        var command = what.Split(':', 2)[0];
+        if (command is not ("play" or "pause")) return true;
+        return state.Kind switch
+        {
+            WebDeckStateKind.Idle => false,
+            WebDeckStateKind.Loading => command == "pause" && isActive,
+            WebDeckStateKind.Ended => isActive,
+            _ => true,
+        };
     }
 
     void EndOutgoing(bool notify)

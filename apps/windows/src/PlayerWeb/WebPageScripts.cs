@@ -61,8 +61,26 @@ b.click();
 return JSON.stringify({ ok: true });
 """;
 
-    /// <summary>Un brano col lettore del sito: <c>cue</c> vero lo mette solo in attesa, senza caricare l'audio.</summary>
-    public const string Load = """
+    /// <summary>
+    /// L'ultima volta che qualcuno ha usato il computer, scritta dove il sito tiene la sua (<c>_lact</c>, vedi
+    /// <see cref="WebPresence"/>). <c>idle</c> sono i millisecondi da allora; -1 non tocca niente. Mai all'indietro, e
+    /// solo dopo che il sito l'ha preparata.
+    /// </summary>
+    public const string Presence = """
+if (idle >= 0 && typeof window._lact === 'number') { var seen = Date.now() - idle; if (seen > window._lact) window._lact = seen; }
+
+""";
+
+    /// <summary>La presenza da sola, mentre il brano suona.</summary>
+    public const string NotePresence = Presence + """
+return JSON.stringify({ ok: true });
+""";
+
+    /// <summary>
+    /// Un brano col lettore del sito: <c>cue</c> vero lo mette solo in attesa, senza caricare l'audio. La presenza va
+    /// prima, nello stesso giro: il sito la legge quando chiede il brano.
+    /// </summary>
+    public const string Load = Presence + """
 var p = document.getElementById('movie_player');
 if (!p || typeof p.loadVideoById !== 'function') return JSON.stringify({ ok: false, why: 'no-player' });
 try {
@@ -72,7 +90,7 @@ try {
 } catch (e) { return JSON.stringify({ ok: false, why: String(e) }); }
 """;
 
-    public const string Play = """
+    public const string Play = Presence + """
 var p = document.getElementById('movie_player');
 if (!p || typeof p.playVideo !== 'function') return JSON.stringify({ ok: false });
 p.playVideo();

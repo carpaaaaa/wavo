@@ -141,6 +141,8 @@ public sealed class WebDeck
     int _generation;
     /// <summary>Quando è arrivato l'ultimo tempo della pagina per il caricamento in corso (per capire un brano che non parte).</summary>
     double? _lastTimeAt;
+    /// <summary>Quando la pagina ha ricevuto per l'ultima volta la presenza della persona (<see cref="WebPresence"/>).</summary>
+    double _presenceAt;
     readonly List<Channel<WebDeckEvent>> _subscribers = [];
     readonly WebHostWindow _host;
     string? _scriptId;
@@ -367,7 +369,7 @@ public sealed class WebDeck
                 [new("token", token), new("playing", autoplay), new("loading", !cued)]);
             PushSound();
             if (token != _generation) return State;
-            var answer = await PageAsync(WebPageScripts.Load, [new("id", videoId), new("start", start), new("cue", cued)]);
+            var answer = await PageAsync(WebPageScripts.Load, [new("id", videoId), new("start", start), new("cue", cued), new("idle", WebPresence.IdleMilliseconds)]);
             if (token != _generation) return State;
             if (answer is { } a && Bool(a, "ok") == true) break;
             _siteReady = false;
@@ -457,7 +459,7 @@ public sealed class WebDeck
         if (token != _generation || !w.Playing) return;
         w.StartAt = at;
         _seekBackDone = false;
-        await PageAsync(WebPageScripts.Load, [new("id", w.VideoId), new("start", at), new("cue", false)]);
+        await PageAsync(WebPageScripts.Load, [new("id", w.VideoId), new("start", at), new("cue", false), new("idle", WebPresence.IdleMilliseconds)]);
     }
 
     public void Play()
@@ -484,7 +486,7 @@ public sealed class WebDeck
         await Task.Yield();
         // nel frattempo può essere arrivato un altro comando: vale l'ultimo
         if (token != _generation || _wanted?.Playing != true) return;
-        await PageAsync(WebPageScripts.Play);
+        await PageAsync(WebPageScripts.Play, [new("idle", WebPresence.IdleMilliseconds)]);
     }
 
     public void Pause()
@@ -1060,6 +1062,13 @@ public sealed class WebDeck
         var ready = Int(m, "ready") ?? 0;
         var why = Str(m, "why") ?? "";
         var moving = !paused && ready >= 3 && why != "seeking" && w.Playing;
+        // la domanda del sito può essere fissata a metà brano e controllata allora: mentre suona, ogni dieci secondi la
+        // pagina riceve la presenza (come sul Mac; senza, su Windows dopo 40 minuti ogni brano si fermava da solo)
+        if (moving && WebClock.Now() - _presenceAt > 10)
+        {
+            _presenceAt = WebClock.Now();
+            _ = PageAsync(WebPageScripts.NotePresence, [new("idle", WebPresence.IdleMilliseconds)]);
+        }
         var prima = Position.Position;
         _lastTimeAt = WebClock.Now();
         Update(new WebPosition(t, d, moving ? Double(m, "rate") ?? 1 : 0, WebPosition.Stamp(Double(m, "at")), Double(m, "ahead") ?? 0));
@@ -1105,7 +1114,11 @@ public sealed class WebDeck
                 if (State == WebDeckState.Loading && !w.Playing) return;
                 State = WebDeckState.Paused;
                 // il sito ha fermato da sé: forse sta chiedendo se c'è ancora qualcuno
-                if (w.Playing) _ = CheckIdlePromptAsync();
+                if (w.Playing)
+                {
+                    System.Diagnostics.Trace.WriteLine($"la pagina della piastra {Name} si è fermata da sola mentre doveva suonare");
+                    _ = CheckIdlePromptAsync();
+                }
                 break;
             case "buffering":
                 if (w.Playing && State != WebDeckState.AdPlaying) State = WebDeckState.Buffering;
@@ -1135,7 +1148,7 @@ public sealed class WebDeck
         try
         {
             if (await PageAsync(WebPageScripts.ConfirmYouThere) is not { } answer || Bool(answer, "ok") != true) return false;
-            await PageAsync(WebPageScripts.Play);
+            await PageAsync(WebPageScripts.Play, [new("idle", WebPresence.IdleMilliseconds)]);
             for (var i = 0; i < 20; i++)
             {
                 await Task.Delay(250);

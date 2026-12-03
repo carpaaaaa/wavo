@@ -60,6 +60,7 @@ public sealed class AppModel : Osservabile
     IReadOnlyList<Track> perTe = [];
     IReadOnlyList<PlaylistBreve> playlist = [];
     IReadOnlyList<AmicoInAscolto> amici = [];
+    Ascoltatori ascoltatori = Ascoltatori.Nessuno;
     Profilo? profilo;
     Foglio? foglio;
     Pannello? pannello;
@@ -83,6 +84,8 @@ public sealed class AppModel : Osservabile
     public IReadOnlyList<Track> PerTe { get => perTe; set => Imposta(ref perTe, value); }
     public IReadOnlyList<PlaylistBreve> Playlist { get => playlist; set => Imposta(ref playlist, value); }
     public IReadOnlyList<AmicoInAscolto> Amici { get => amici; set => Imposta(ref amici, value); }
+    /// <summary>Chi sta ascoltando la mia sessione adesso (dal controllo periodico).</summary>
+    public Ascoltatori Ascoltatori { get => ascoltatori; set => Imposta(ref ascoltatori, value); }
     public Profilo? Profilo { get => profilo; set => Imposta(ref profilo, value); }
     public Foglio? Foglio { get => foglio; set => Imposta(ref foglio, value); }
     public Pannello? Pannello { get => pannello; set => Imposta(ref pannello, value); }
@@ -96,6 +99,8 @@ public sealed class AppModel : Osservabile
     public Servizi Servizi { get => servizi; set { if (Imposta(ref servizi, value)) Avvisa(nameof(ServerInUso)); } }
     public Rete Rete { get; }
     public Lettore Lettore { get; } = new();
+    /// <summary>«Listen along»: la sessione di qualcuno che sto seguendo (Stato/AscoltoInsieme.cs).</summary>
+    public AscoltoInsieme Ascolto { get; }
     public Aspetto Aspetto { get; } = new();
     public Suono Suono { get; } = new();
     /// <summary>
@@ -134,6 +139,7 @@ public sealed class AppModel : Osservabile
         Rete = rete ?? new Rete();
         this.servizi = servizi ?? ServiziProva.DiProva(Rete);
         Scaffale = new Scaffale(this);
+        Ascolto = new AscoltoInsieme(Lettore, () => Servizi.Sociale);
         // versi inventati con i tempi delle parole, per vedere il movimento; le versioni sono quelle di prova del Mac
         Lettore.CaricaTesto = (_, _) => Task.FromResult(new TestoCaricato(Dimostrazione.Versi(), null, true));
         Lettore.TrovaVersioni = _ => Task.FromResult<IReadOnlyList<VersioneWeb>?>(Dimostrazione.Versioni);
@@ -162,6 +168,7 @@ public sealed class AppModel : Osservabile
         DiarioAccesso.Percorso = Path.Combine(cartella, DiarioAccesso.NomeFile);
         // le scelte che restano: tema, accento, effetti dei profili (l'indirizzo del server lo legge il Server)
         Aspetto.Ricorda();
+        Suono.Ricorda();
         Design.Movimenti.Riduci = Preferenze.Vero("riduciEffettiProfili") ?? false;
         Cronologia.UsaCartella(cartella);
         var nucleo = Nucleo = new Nucleo(cartella: cartella);

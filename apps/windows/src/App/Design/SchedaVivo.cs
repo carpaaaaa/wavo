@@ -1,5 +1,5 @@
 // Traduzione di apps/mac/Sources/App/Design/SchedaVivo.swift, la parte di cosa sta ascoltando una persona: la scheda
-// sul profilo e il tasto per ascoltare insieme. Tutto piatto e quieto, dentro la scheda: l'inchiostro segue il tema della
+// sul profilo e i tasti per ascoltare con lui o invitarlo in una jam. Tutto piatto e quieto, dentro la scheda: l'inchiostro segue il tema della
 // scheda (TintaProfilo, attraverso il ThemeVariantScope di SchedaProfilo), mai l'accento dell'app.
 // Non portati per ora: il tasto per reagire al brano (PulsanteReazione, le reazioni su Windows non ci sono ancora) e la
 // nota sopra la foto (NotaSullaFoto, NotaRapida).
@@ -8,6 +8,7 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using UniformGrid = Avalonia.Controls.Primitives.UniformGrid;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -20,8 +21,8 @@ using static App.Design.Ui;
 namespace App.Design;
 
 /// <summary>
-/// La scheda dell'ascolto sul profilo: copertina grande, titolo, artista, la barra che avanza da sola e, per un amico, un
-/// tasto solo: «Listen with me», oppure «Join their jam» se ospita una stanza. Sul proprio profilo segue il lettore di
+/// La scheda dell'ascolto sul profilo: copertina grande, titolo, artista, la barra che avanza da sola e i tasti
+/// (TastoAscolto): «Listen along» e, per un amico, «Invite to jam», oppure «Join their jam» se ospita una stanza. Sul proprio profilo segue il lettore di
 /// questo computer (solo se condivido quello che ascolto) e non ha tasti. Niente richieste: la barra si calcola da quello
 /// che l'amico ha detto e dall'ora. Quando non c'è niente da mostrare resta nascosta, senza lasciare spazio.
 /// </summary>
@@ -61,7 +62,8 @@ public sealed class SchedaAscolto : UserControl
             {
                 if (profilo.Vivo.Condivide && app.Lettore.Corrente is { } brano) contenuto = Carta(true, brano, app.Lettore.Suonando);
             }
-            else if (profilo.Amicizia == StatoAmicizia.Amico)
+            // un amico, o chiunque mi lasci ascoltare la sua sessione (il server manda cosa suona anche a me)
+            else if (profilo.Amicizia == StatoAmicizia.Amico || profilo.PuoiAscoltare)
             {
                 if (profilo.Vivo.Ascolto is { } ascolto) contenuto = Carta(false, ascolto.Brano, ascolto.Suona);
                 // ospita una stanza ma non ascolta niente: la scheda è solo l'invito
@@ -301,19 +303,23 @@ sealed class BarraAvanzamento : Panel
 }
 
 /// <summary>
-/// Il tasto sotto la scheda: «Listen with me» se suona, «Join their jam» se ospita una stanza. Dopo, dice com'è andata:
-/// «Invited» finché l'altra persona non entra, mai che c'è già.
+/// I tasti sotto la scheda. Due cose diverse:
+/// - «Listen along»: seguo la sua sessione in sola lettura (senza stanza, senza aggiungere niente); mentre la seguo il
+///   tasto dice «Stop listening». C'è solo se il server dice che posso (la sua scelta su chi può ascoltarlo).
+/// - «Invite to jam» (solo fra amici): lo invito nella jam in cui sono, o ne apro una mia; la musica non cambia, e chi
+///   ospita sceglie se gli altri aggiungono brani. Dopo dice «Invited» finché non entra, mai che c'è già.
+/// Se ospita una stanza al posto di questi c'è «Join their jam».
 /// </summary>
 public sealed class TastoAscolto : UserControl
 {
-    enum Tipo { Ascolta, Entra, Dentro, Invitato, Insieme }
+    enum Tipo { Segui, Seguendo, Invita, Entra, Dentro, Invitato, Insieme }
     readonly record struct Voce(Tipo Tipo, string? Codice = null);
 
     readonly AppModel app;
     Profilo profilo;
     AscoltoVivo? ascolto;
     bool suona;
-    bool attesa;
+    Tipo? inAttesa;
     string? avviso;
 
     public TastoAscolto(AppModel app, Profilo profilo, AscoltoVivo? ascolto, bool suona)
@@ -322,8 +328,9 @@ public sealed class TastoAscolto : UserControl
         this.profilo = profilo;
         this.ascolto = ascolto;
         this.suona = suona;
-        // la voce segue la jam: entrato, invitato, insieme
+        // le voci seguono la jam (entrato, invitato, insieme) e chi sto ascoltando
         if (app.Servizi.Jam is System.ComponentModel.INotifyPropertyChanged jam) this.Osserva(jam, Disegna, nameof(IServizioJam.Stato));
+        this.Osserva(app.Ascolto, Disegna, nameof(AscoltoInsieme.Chi));
         Disegna();
     }
 
@@ -335,98 +342,135 @@ public sealed class TastoAscolto : UserControl
         Disegna();
     }
 
-    Voce? Scelta()
+    List<Voce> Scelte()
     {
+        var voci = new List<Voce>();
         var jam = app.Servizi.Jam.Stato;
-        if (profilo.Vivo.Stanza is { } stanza) return jam?.Codice == stanza ? new Voce(Tipo.Dentro) : new Voce(Tipo.Entra, stanza);
-        if (ascolto is null || !suona) return null;
-        if (jam?.Persone.Any(p => p.Id == profilo.Id) == true) return new Voce(Tipo.Insieme);
-        if (jam?.Invitati.Contains(profilo.Id) == true) return new Voce(Tipo.Invitato);
-        return new Voce(Tipo.Ascolta);
-    }
-
-    static bool Attivo(Voce voce) => voce.Tipo is Tipo.Ascolta or Tipo.Entra;
-
-    string Titolo(Voce voce)
-    {
-        if (attesa) return "One moment";
-        return voce.Tipo switch
+        if (profilo.Vivo.Stanza is { } stanza)
         {
-            Tipo.Ascolta => "Listen with me",
-            Tipo.Entra => "Join their jam",
-            Tipo.Dentro => "You're in their jam",
-            Tipo.Invitato => "Invited",
-            _ => "Listening together",
-        };
+            voci.Add(jam?.Codice == stanza ? new Voce(Tipo.Dentro) : new Voce(Tipo.Entra, stanza));
+            return voci;
+        }
+        if (app.Ascolto.Segue(profilo.Id)) voci.Add(new Voce(Tipo.Seguendo));
+        else if (profilo.PuoiAscoltare && ascolto is not null && suona) voci.Add(new Voce(Tipo.Segui));
+        if (profilo.Amicizia == StatoAmicizia.Amico)
+        {
+            if (jam?.Persone.Any(p => p.Id == profilo.Id) == true) voci.Add(new Voce(Tipo.Insieme));
+            else if (jam?.Invitati.Contains(profilo.Id) == true) voci.Add(new Voce(Tipo.Invitato));
+            else voci.Add(new Voce(Tipo.Invita));
+        }
+        return voci;
     }
+
+    static bool Attivo(Voce voce) => voce.Tipo is Tipo.Segui or Tipo.Seguendo or Tipo.Invita or Tipo.Entra;
+    /// <summary>Il tasto pieno: quello che fa la cosa principale. Gli altri stanno sul velo.</summary>
+    static bool Pieno(Voce voce) => voce.Tipo is Tipo.Segui or Tipo.Entra;
+
+    static string Titolo(Voce voce) => voce.Tipo switch
+    {
+        Tipo.Segui => "Listen along",
+        Tipo.Seguendo => "Stop listening",
+        Tipo.Invita => "Invite to jam",
+        Tipo.Entra => "Join their jam",
+        Tipo.Dentro => "You're in their jam",
+        Tipo.Invitato => "Invited",
+        _ => "In your jam",
+    };
 
     static string? Simbolo(Voce voce) => voce.Tipo switch
     {
-        Tipo.Ascolta => "headphones",
-        Tipo.Entra => "person.2",
+        Tipo.Segui => "headphones",
+        Tipo.Seguendo => "xmark",
+        Tipo.Invita or Tipo.Entra => "person.2",
         Tipo.Dentro or Tipo.Insieme => "checkmark",
         _ => null,
     };
 
     void Disegna()
     {
-        if (Scelta() is not { } voce)
+        var voci = Scelte();
+        if (voci.Count == 0)
         {
             Content = null;
             IsVisible = false;
             return;
         }
         IsVisible = true;
+        var fila = new UniformGrid { Rows = 1, Columns = voci.Count };
+        // fra un tasto e l'altro 8: i due tasti hanno lo stesso raggio e stanno alla stessa altezza
+        for (var i = 0; i < voci.Count; i++)
+        {
+            var tasto = Tasto(voci[i]);
+            tasto.Margin = new Thickness(i == 0 ? 0 : 4, 0, i == voci.Count - 1 ? 0 : 4, 0);
+            fila.Children.Add(tasto);
+        }
+        Content = avviso is null ? fila : Pila(6, fila, RigaAvviso(avviso, centrato: true));
+    }
+
+    Control Tasto(Voce voce)
+    {
         var attivo = Attivo(voce);
-        var colore = attivo ? "Fondo" : "Inchiostro2";
-        var titolo = Titolo(voce);
-        var fila = Fila(7);
-        fila.HorizontalAlignment = HorizontalAlignment.Center;
-        fila.VerticalAlignment = VerticalAlignment.Center;
+        var pieno = Pieno(voce);
+        var colore = pieno ? "Fondo" : attivo ? "Inchiostro" : "Inchiostro2";
+        var attesa = inAttesa == voce.Tipo;
+        var titolo = attesa ? "One moment" : Titolo(voce);
+        var dentro = Fila(7);
+        dentro.HorizontalAlignment = HorizontalAlignment.Center;
+        dentro.VerticalAlignment = VerticalAlignment.Center;
         if (Simbolo(voce) is { } nome)
-            fila.Children.Add(new Icona { Nome = nome, Misura = 12, Peso = PesoIcona.Semi, VerticalAlignment = VerticalAlignment.Center }.Colore(Icona.ColoreProperty, colore));
+            dentro.Children.Add(new Icona { Nome = nome, Misura = 12, Peso = PesoIcona.Semi, VerticalAlignment = VerticalAlignment.Center }.Colore(Icona.ColoreProperty, colore));
         var testo = Testo(titolo, 13, Peso.Grassetto, colore);
         testo.VerticalAlignment = VerticalAlignment.Center;
-        fila.Children.Add(testo);
-        var fondo = new Border { Height = 36, CornerRadius = new CornerRadius(18), Child = fila, Opacity = attesa ? 0.7 : 1 }
-            .Fondo(attivo ? "Inchiostro" : "Velo8");
+        testo.TextTrimming = TextTrimming.CharacterEllipsis;
+        dentro.Children.Add(testo);
+        var fondo = new Border { Height = 36, CornerRadius = new CornerRadius(18), Child = dentro, Opacity = attesa ? 0.7 : 1 }
+            .Fondo(pieno ? "Inchiostro" : "Velo8");
         var b = Premi(fondo, () => Azione(voce), titolo);
         ToolTip.SetTip(b, null);
         b.HorizontalAlignment = HorizontalAlignment.Stretch;
-        b.IsEnabled = attivo && !attesa;
-        Content = avviso is null ? b : Pila(6, b, RigaAvviso(avviso, centrato: true));
+        b.IsEnabled = attivo && inAttesa is null;
+        return b;
     }
 
     void Azione(Voce voce)
     {
-        if (attesa) return;
-        attesa = true;
+        if (inAttesa is not null) return;
         avviso = null;
-        Disegna();
         var persona = new Persona
         {
             Id = profilo.Id, Handle = profilo.Handle, Nome = profilo.Nome, Foto = profilo.Foto,
             Colore = profilo.Accento ?? profilo.Tinta(), Amicizia = profilo.Amicizia,
         };
-        var questo = ascolto;
+        if (voce.Tipo == Tipo.Seguendo)
+        {
+            app.Ascolto.Ferma();
+            Disegna();
+            return;
+        }
+        inAttesa = voce.Tipo;
+        Disegna();
         Lavori.Avvia(async () =>
         {
             string? errore = null;
+            var apriJam = false;
             try
             {
                 switch (voce.Tipo)
                 {
-                    case Tipo.Entra when voce.Codice is { } codice: await app.Servizi.Jam.Entra(codice); break;
-                    case Tipo.Ascolta when questo is not null: await app.Servizi.Jam.Ascolta(persona, questo.Brano, questo.PosizioneOra()); break;
+                    case Tipo.Entra when voce.Codice is { } codice: await app.Servizi.Jam.Entra(codice); apriJam = true; break;
+                    case Tipo.Invita: await app.Servizi.Jam.InvitaInJam(persona); apriJam = true; break;
+                    case Tipo.Segui:
+                        if (!await app.Ascolto.Inizia(persona)) errore = $"{persona.Nome} isn't playing anything you can listen to right now.";
+                        break;
                 }
             }
             catch (Exception e) { errore = e.Message; }
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 // la jam si apre accanto: lì si vede chi c'è e a chi è partito l'invito
-                if (errore is null) app.Pannello = Pannello.Jam;
+                if (errore is null && apriJam) app.Pannello = Pannello.Jam;
                 avviso = errore;
-                attesa = false;
+                inAttesa = null;
                 Disegna();
             });
         });

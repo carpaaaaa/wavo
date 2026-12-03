@@ -82,6 +82,28 @@ public readonly record struct ShareListening(string RawValue) : IOpenValue<Share
     public override string ToString() => RawValue;
 }
 
+/// <summary>Chi può seguire la mia sessione di ascolto (src/session.js del server).</summary>
+[JsonConverter(typeof(OpenValueConverter<ListenAlongPolicy>))]
+public readonly record struct ListenAlongPolicy(string RawValue) : IOpenValue<ListenAlongPolicy>
+{
+    public static ListenAlongPolicy Create(string rawValue) => new(rawValue);
+    public static readonly ListenAlongPolicy Everyone = new("everyone");
+    public static readonly ListenAlongPolicy FriendsFollowers = new("friends_followers");
+    public static readonly ListenAlongPolicy Friends = new("friends");
+    public static readonly ListenAlongPolicy Off = new("off");
+    public override string ToString() => RawValue;
+}
+
+/// <summary>A chi si mostra la sintesi dei gusti, se è condivisa.</summary>
+[JsonConverter(typeof(OpenValueConverter<TasteAudience>))]
+public readonly record struct TasteAudience(string RawValue) : IOpenValue<TasteAudience>
+{
+    public static TasteAudience Create(string rawValue) => new(rawValue);
+    public static readonly TasteAudience Friends = new("friends");
+    public static readonly TasteAudience Everyone = new("everyone");
+    public override string ToString() => RawValue;
+}
+
 [JsonConverter(typeof(OpenValueConverter<FriendRequestPolicy>))]
 public readonly record struct FriendRequestPolicy(string RawValue) : IOpenValue<FriendRequestPolicy>
 {
@@ -231,6 +253,12 @@ public sealed record PrivacySettings
     [JsonPropertyName("leaderboard")] public bool Leaderboard { get; init; } = true;
     [JsonPropertyName("show_views")] public bool ShowViews { get; init; } = true;
     [JsonPropertyName("show_discord")] public bool ShowDiscord { get; init; }
+    /// <summary>Vero se la sintesi dei gusti è condivisa (su Windows si legge soltanto: la pubblica il Mac).</summary>
+    [JsonPropertyName("share_taste")] public bool ShareTaste { get; init; }
+    /// <summary>A chi si mostrano i gusti condivisi (un server di prima non lo manda: amici).</summary>
+    [JsonPropertyName("taste_audience")] public TasteAudience TasteAudience { get; init; } = TasteAudience.Friends;
+    /// <summary>Chi può seguire la mia sessione (un server di prima non lo manda: amici).</summary>
+    [JsonPropertyName("listen_along")] public ListenAlongPolicy ListenAlong { get; init; } = ListenAlongPolicy.Friends;
 }
 
 // Il profilo
@@ -320,6 +348,8 @@ public sealed record PublicUser : UserProfile
     [JsonPropertyName("now_playing")] public NowPlaying? NowPlaying { get; init; }
     /// <summary>La stanza che ospita adesso, solo per un amico che condivide.</summary>
     [JsonPropertyName("jam")] public JamHint? Jam { get; init; }
+    /// <summary>Vero se chi guarda può seguire adesso la sessione di questa persona (un server di prima non lo manda: falso).</summary>
+    [JsonPropertyName("can_listen_along")] public bool CanListenAlong { get; init; }
 }
 
 /// <summary>I numeri che accompagnano il proprio profilo.</summary>

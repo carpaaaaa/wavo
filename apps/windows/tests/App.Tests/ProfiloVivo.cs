@@ -103,21 +103,50 @@ public class ProfiloVivo
 
     static List<string?> Testi(Control dove) => dove.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
 
+    static bool Fino(Func<bool> condizione)
+    {
+        var limite = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < limite)
+        {
+            Scatti.Aspetta();
+            if (condizione()) return true;
+        }
+        return condizione();
+    }
+
     [AvaloniaFact]
-    public void SulProfiloDiUnAmicoCheSuonaSiAscoltaInsieme()
+    public void SulProfiloDiUnAmicoCheSuonaSiInvitaInJamSenzaToccareLaCoda()
     {
         var (finestra, app) = Scatti.Prepara("persona:giuli", scuro: false);
         var scheda = finestra.GetVisualDescendants().OfType<SchedaAscolto>().Single();
         Assert.True(scheda.IsVisible);
         Assert.Contains("Listening now", Testi(scheda));
-        var tasto = scheda.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Listen with me").FindAncestorOfType<Button>()!;
+        Assert.Contains("Listen along", Testi(scheda));
+        var tasto = scheda.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Invite to jam").FindAncestorOfType<Button>()!;
         tasto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Scatti.Aspetta();
-        // la jam si apre accanto, col brano dell'amica in testa e l'invito partito
+        // la jam si apre accanto con l'invito partito, e senza il brano dell'amica: invitare non sceglie la musica
         Assert.Equal(Pannello.Jam, app.Pannello);
         Assert.Contains("giuli", app.Servizi.Jam.Stato!.Invitati);
-        Assert.Equal(app.Servizi.Jam.Stato.Corrente?.Key, (finestra.GetVisualDescendants().OfType<CartaAscolto>().Single()).Brano.Key);
+        Assert.Empty(app.Servizi.Jam.Stato.Coda);
         Assert.Contains("Invited", Testi(scheda));
+        finestra.Close();
+    }
+
+    [AvaloniaFact]
+    public void SulProfiloDiUnAmicoCheSuonaSiAscoltaInsieme()
+    {
+        var (finestra, app) = Scatti.Prepara("persona:giuli", scuro: false);
+        var scheda = finestra.GetVisualDescendants().OfType<SchedaAscolto>().Single();
+        var suo = finestra.GetVisualDescendants().OfType<CartaAscolto>().Single().Brano.Key;
+        var tasto = scheda.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Listen along").FindAncestorOfType<Button>()!;
+        tasto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(Fino(() => app.Ascolto.Attivo), "Listen along non comincia a seguire");
+        // si sente il suo brano, nessuna jam, e il tasto diventa «Stop listening»
+        Assert.Equal(suo, app.Lettore.Corrente?.Key);
+        Assert.Null(app.Servizi.Jam.Stato);
+        Assert.True(Fino(() => Testi(scheda).Contains("Stop listening")));
+        app.Ascolto.Ferma();
         finestra.Close();
     }
 

@@ -25,6 +25,8 @@ public interface IMotoreWeb
     string? Perche => null;
     /// <summary>Vero quando il sito ha bloccato il brano perché vuole un accesso (età, bot).</summary>
     bool BloccatoPerAccesso { get; }
+    /// <summary>Il sito chiede «c'è ancora qualcuno?»: la piastra risponde da sé, non è un brano che non si può suonare.</summary>
+    bool DomandaDelSito => false;
     double Durata { get; }
     /// <summary>La posizione adesso, calcolata dall'ultimo aggiornamento della pagina.</summary>
     double Posizione { get; }
@@ -292,6 +294,8 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
 
     public string? Perche => motore?.State.Message ?? motore?.State.Reason?.Kind.ToString();
     public bool BloccatoPerAccesso => motore?.State.Reason?.NeedsSignIn ?? false;
+    /// <summary>Il sito chiede «c'è ancora qualcuno?»: la piastra risponde da sé, non è un brano che non si può suonare.</summary>
+    public bool DomandaDelSito => motore?.State.Reason?.Kind == WebBlockKind.IdleCheck;
     public double Durata => motore?.Duration ?? 0;
     public double Posizione => motore?.Position ?? 0;
     public double PosizioneAncora => motore?.Anchor.Position ?? 0;

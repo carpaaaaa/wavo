@@ -185,6 +185,60 @@ public sealed class AccessoNelBrowser : IDisposable
         DiarioPulito();
     }
 
+    /// <summary>
+    /// Elimina account con la password: prima la password si chiedeva con una funzione che su Windows nessuno impostava,
+    /// e «Delete forever» non faceva niente e non diceva niente. Ora la pagina la fa scrivere e la passa.
+    /// </summary>
+    [AvaloniaFact]
+    public void EliminareUnAccountConLaPasswordFunziona()
+    {
+        finto.Utente = UtenteMembro;
+        Apri();
+        Premi("Continue with Discord");
+        Assert.True(Finche(() => finestra!.GetVisualDescendants().OfType<Guscio>().Any()), "still on the sign-in page. " + Stato());
+        Assert.True(server.Account.Account?.Password);
+
+        // senza password lo dice, e al server non arriva niente
+        var senza = Assert.Throws<Avviso>(() => Aspetta(server.Account.Elimina()));
+        Assert.Equal("Enter your password to delete your account.", senza.Message);
+        Assert.DoesNotContain("DELETE /v1/me", finto.Richieste);
+
+        Aspetta(server.Account.Elimina("unaPasswordLunga7"));
+        Assert.Contains("DELETE /v1/me", finto.Richieste);
+        Assert.Equal("unaPasswordLunga7", finto.PasswordEliminazione);
+        Assert.Null(server.Account.Account);
+        DiarioPulito();
+    }
+
+    /// <summary>
+    /// Esci e rientra con le Impostazioni aperte: il guscio dell'app resta da parte mentre si è fuori e torna lo stesso.
+    /// Prima tornava con la scheda Account disegnata da uscito (vuota), perché fuori dalla finestra non ascoltava.
+    /// </summary>
+    [AvaloniaFact]
+    public void DopoEsciERientraLeImpostazioniMostranoLAccount()
+    {
+        finto.Utente = UtenteMembro;
+        var app = Apri();
+        Premi("Continue with Discord");
+        Assert.True(Finche(() => finestra!.GetVisualDescendants().OfType<Guscio>().Any()), "still on the sign-in page. " + Stato());
+        app.Vai(Pagina.Impostazioni);
+        Assert.True(Finche(() => Testi().Contains("@carpa")), "no account in Settings. " + Stato());
+
+        Premi("Sign out");
+        Assert.True(Finche(() => !finestra!.GetVisualDescendants().OfType<Guscio>().Any()), "still in the app. " + Stato());
+        Premi("Continue with Discord");
+        Assert.True(Finche(() => finestra!.GetVisualDescendants().OfType<Guscio>().Any()), "still on the sign-in page. " + Stato());
+        Assert.True(Finche(() => Testi().Contains("@carpa") && Testi().Contains("Sign out"), 3), "Settings came back without the account. " + Stato());
+        DiarioPulito();
+    }
+
+    /// <summary>Un lavoro asincrono portato a termine mentre il thread della pagina continua a girare.</summary>
+    static void Aspetta(Task lavoro)
+    {
+        Assert.True(Finche(() => lavoro.IsCompleted), "still deleting");
+        lavoro.GetAwaiter().GetResult();
+    }
+
     [Fact]
     public void IlServerEInUsoFinDallAvvio()
     {
@@ -348,6 +402,8 @@ public sealed class AccessoNelBrowser : IDisposable
         public string Utente { get; set; } = UtenteNuovo;
         /// <summary>Se dato, lo scambio risponde così (stato e corpo) invece di aprire la sessione.</summary>
         public (int Stato, string Corpo)? Scambio { get; set; }
+        /// <summary>La password arrivata con l'eliminazione dell'account.</summary>
+        public string? PasswordEliminazione { get; private set; }
         /// <summary>Se dato, «Google» torna all'app con questo errore invece del biglietto.</summary>
         public string? ErroreDalBrowser { get; set; }
 
@@ -459,6 +515,11 @@ public sealed class AccessoNelBrowser : IDisposable
                     if (!autorizzato) return Errore(401, "unauthorized");
                     if (Scambio is { } fissoD) { RicordaSegreto(corpo); return (fissoD.Stato, fissoD.Corpo, null); }
                     return Vale(corpo) ? (200, """{"discord":{"username":"carpa"}}""", null) : Errore(400, "invalid_ticket");
+                case ("DELETE", "/v1/me"):
+                    if (!autorizzato) return Errore(401, "unauthorized");
+                    using (var richiesta = JsonDocument.Parse(corpo))
+                        PasswordEliminazione = richiesta.RootElement.TryGetProperty("password", out var parola) ? parola.GetString() : null;
+                    return (200, """{"ok":true}""", null);
                 case ("GET", "/v1/me"):
                     if (!autorizzato) return Errore(401, "unauthorized");
                     return (200, """{"user":""" + Utente + ""","counts":{"friends":0,"friend_requests":0,"playlists":0,"unread_notifications":0,"media_bytes":0,"media_allowance_bytes":67108864,"views_today":0,"followers":0,"following":0},"handle_changes_left":2,"perks":{"member":true}}""", null);

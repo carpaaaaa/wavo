@@ -104,6 +104,24 @@ public class SpotifyWebLibraryTests
         Assert.All(player.Asked, a => Assert.Equal("/collection/tracks", a.Teach));
     }
 
+    /// <summary>Una pagina vuota a metà (un intoppo del lettore) non deve chiudere la lettura: la playlist arrivava monca.</summary>
+    [Fact]
+    public async Task UnaPaginaVuotaAMetaNonTroncaLaPlaylist()
+    {
+        var player = new FakePathfinder();
+        static string Track(string name) =>
+            Fill("""{"__typename":"UserLibraryTrackResponse","track":{"__typename":"TrackResponseWrapper","data":{"__typename":"Track","name":"@0@","uri":"spotify:track:@1@","artists":{"items":[{"profile":{"name":"A"}}]},"albumOfTrack":{"name":"Al"},"trackDuration":{"totalMilliseconds":200000}}}}""", name, name);
+        static string Page(IEnumerable<string> names) =>
+            Fill("""{"data":{"me":{"library":{"tracks":{"items":[@0@],"totalCount":120}}}}}""", string.Join(",", names.Select(Track)));
+        player.On("fetchLibraryTracks@0", Page(Enumerable.Range(0, 50).Select(i => $"a{i}")));
+        player.On("fetchLibraryTracks@50", Page([]));
+        player.On("fetchLibraryTracks@100", Page(Enumerable.Range(0, 20).Select(i => $"c{i}")));
+        var bundle = await new SpotifyWebLibrary(player).LikedSongsAsync();
+        // la pagina di mezzo resta vuota anche la seconda volta: si perdono solo quei cinquanta, non gli ultimi venti
+        Assert.Equal(70, bundle.Collections.First().Items.Count);
+        Assert.Equal(2, player.Asked.Count(a => JsonTree.Int(a.Patch.Get("offset")) == 50));
+    }
+
     [Fact]
     public async Task AlbumEArtistiDallaLibreria()
     {

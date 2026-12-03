@@ -96,7 +96,9 @@ public sealed class LettoreBarra : UserControl
         jam = new PulsanteIcona("dot.radiowaves.left.and.right", "Jam", () => app.Pannello = app.Pannello == Pannello.Jam ? null : Pannello.Jam);
         suono = new PulsanteIcona("slider.horizontal.3", "Sound", () => app.Vai(Pagina.Suono));
         regolo = new Regolo(lettore.Volume, "Volume") { Width = 84, VerticalAlignment = VerticalAlignment.Center, Cambiato = v => lettore.Volume = v };
-        var extra = Fila(4, testo, coda, jam, suono, altoparlante, regolo);
+        // con chi sto ascoltando, o chi ascolta me
+        var insieme = new RigaAscoltoInsieme(app) { Margin = new Thickness(0, 0, 6, 0) };
+        var extra = Fila(4, insieme, testo, coda, jam, suono, altoparlante, regolo);
         foreach (var c in extra.Children) c.VerticalAlignment = VerticalAlignment.Center;
         extra.VerticalAlignment = VerticalAlignment.Center;
         extra.HorizontalAlignment = HorizontalAlignment.Right;
