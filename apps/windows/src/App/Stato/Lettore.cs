@@ -520,6 +520,28 @@ public sealed class Lettore : Osservabile
         Avvia(prima);
     }
 
+    /// <summary>
+    /// Un comando del sistema (tasti multimediali, controlli di Windows, app del notch) che la pagina del lettore web ha
+    /// ricevuto al posto dell'app: si esegue come i tasti della barra. Traduzione di Lettore.comandoDiSistema del Mac.
+    /// </summary>
+    public void ComandoDiSistema(string comando)
+    {
+        var parti = comando.Split(':', 2);
+        double numero = 0;
+        var conNumero = parti.Length == 2 && double.TryParse(parti[1], System.Globalization.NumberStyles.Float,
+                                                              System.Globalization.CultureInfo.InvariantCulture, out numero)
+                        && double.IsFinite(numero);
+        switch (parti[0])
+        {
+            case "play": if (!Suonando) Alterna(); break;
+            case "pause": if (Suonando) Alterna(); break;
+            case "next": Avanti(); break;
+            case "previous": Indietro(); break;
+            case "seek" when conNumero && numero >= 0: Cerca(numero); break;
+            case "skip" when conNumero && numero != 0: Cerca(PosizioneOra() + numero); break;
+        }
+    }
+
     public void AlternaPreferito()
     {
         if (Corrente?.Key is not { } chiave) return;
@@ -1107,6 +1129,7 @@ public sealed class Lettore : Osservabile
                 PreparaSuccessivo();
             };
             nuovo.Cambiato = MotoreCambiato;
+            nuovo.ComandoDiSistema = ComandoDiSistema;
             motore = nuovo;
             sorgenti.Add(nuovo.Sorgente);
         }

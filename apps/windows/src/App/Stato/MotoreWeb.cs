@@ -82,6 +82,8 @@ public interface IMotoreWeb
     Action<string>? PreparatoRifiutato { get; set; }
     /// <summary>Stato, durata o accesso cambiati: chi disegna rilegge.</summary>
     Action? Cambiato { get; set; }
+    /// <summary>Un comando del sistema ricevuto da una pagina del lettore web (play, pause, next, previous, seek:s, skip:s).</summary>
+    Action<string>? ComandoDiSistema { get => null; set { } }
 }
 
 /// <summary>
@@ -180,6 +182,7 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
     public Action<string>? Finito { get; set; }
     public Action<string>? PreparatoRifiutato { get; set; }
     public Action? Cambiato { get; set; }
+    public Action<string>? ComandoDiSistema { get; set; }
 
     /// <param name="cartella">Dove tenere la memoria dei video trovati.</param>
     /// <param name="datiWebView2">La cartella dei dati di WebView2 (cookie, cache, profili): %LOCALAPPDATA%\&lt;nome&gt;\WebView2.</param>
@@ -256,6 +259,7 @@ public sealed partial class MotoreWebVero : IMotoreWeb, IWebSearchTransport
         DiarioAccesso.Scrivi("player", $"web engine started in {(DateTimeOffset.UtcNow - inizio).TotalSeconds:0.0} s, WebView2 {WebEnvironment.RuntimeVersion()}");
         nuovo.Volume = volume;
         nuovo.OnNeedsNext = () => ServeProssimo?.Invoke();
+        nuovo.OnRemoteCommand = comando => ComandoDiSistema?.Invoke(comando);
         nuovo.OnTransition = (_, nuova) => Passato?.Invoke(nuova.Id);
         nuovo.OnItemEnded = finito => Finito?.Invoke(finito.Id);
         nuovo.OnPrepareFailed = (rifiutato, _) => PreparatoRifiutato?.Invoke(rifiutato.Id);

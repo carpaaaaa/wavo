@@ -129,6 +129,8 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
     public Action? OnNeedsNext { get; set; }
     /// <summary>Il brano preparato non si può suonare (rifiutato dal sito, o errore): l'app ne sceglie un altro.</summary>
     public Action<WebItem, WebDeckState>? OnPrepareFailed { get; set; }
+    /// <summary>Un comando del sistema arrivato a una delle pagine (vedi <see cref="WebDeckEvent.Remote"/>): lo esegue l'app.</summary>
+    public Action<string>? OnRemoteCommand { get; set; }
 
     // Dentro
 
@@ -398,6 +400,12 @@ public sealed class WebEngine : INotifyPropertyChanged, IWebSearchTransport, IWe
 
     void Handle(WebDeckEvent e, WebDeck deck)
     {
+        // da qualunque piastra, anche quella ferma o che sta sfumando: il sistema parla con la pagina che vede
+        if (e is WebDeckEvent.Remote remote)
+        {
+            OnRemoteCommand?.Invoke(remote.What);
+            return;
+        }
         if (e is WebDeckEvent.SignedIn signed)
         {
             IsSignedIn = signed.Value;

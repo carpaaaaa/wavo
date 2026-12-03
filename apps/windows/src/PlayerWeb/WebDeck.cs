@@ -21,6 +21,9 @@ public abstract record WebDeckEvent
     public sealed record LevelsChanged(WebLevels Levels) : WebDeckEvent;
     public sealed record Ad(bool Showing) : WebDeckEvent;
     public sealed record SignedIn(bool Value) : WebDeckEvent;
+    /// <summary>Un comando del sistema (tasti multimediali, controlli di Windows, app del notch) che la pagina ha ricevuto
+    /// al posto dell'app (guard.js): play, pause, next, previous, seek:secondi, skip:secondi.</summary>
+    public sealed record Remote(string What) : WebDeckEvent;
 }
 
 /// <summary>Quanto ci ha messo l'ultima partenza.</summary>
@@ -1024,6 +1027,10 @@ public sealed class WebDeck
             case "state":
                 if (token != _generation || _wanted is not { } wanted || Str(m, "state") is not { } name) return;
                 Changed(name, wanted, Double(m, "at"));
+                break;
+            case "remote":
+                // niente controllo del brano: il comando è per l'app, qualunque cosa abbia dentro la piastra
+                if (Str(m, "what") is { Length: > 0 and <= 40 } what) Emit(new WebDeckEvent.Remote(what));
                 break;
             case "error":
                 if (token != _generation || _wanted is not { } current) return;
