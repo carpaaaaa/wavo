@@ -5,7 +5,7 @@ enum Marchio {
     static let nome = "Wavo"
     static let identificativo = "com.carpa.wavo"
     static let schema = "wavo"
-    static let versione = "0.1.9"
+    static let versione = "0.1.10"
     static let sito = ""
     /// Il server di base; in Impostazioni si può cambiare.
     static let server = "https://wavo.charstudio.app"
