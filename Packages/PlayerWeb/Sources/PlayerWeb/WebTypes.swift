@@ -23,6 +23,37 @@ public struct WebItem: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+/// Un comando del sistema (tasti multimediali, Centro di Controllo, app del notch come Charland) arrivato alla pagina:
+/// il Mac vede suonare la pagina, non l'app, quindi i comandi li riceve lei e li gira all'app (vedi guard.js).
+public enum WebRemoteCommand: Sendable, Equatable {
+    case play
+    case pause
+    case next
+    case previous
+    /// Al punto, in secondi.
+    case seek(TimeInterval)
+    /// Avanti o indietro di tanti secondi.
+    case skip(TimeInterval)
+
+    /// Dalla forma che manda la pagina: `play`, `pause`, `next`, `previous`, `seek:12.5`, `skip:-10`.
+    public init?(page text: String) {
+        let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+        switch parts.first {
+        case "play": self = .play
+        case "pause": self = .pause
+        case "next": self = .next
+        case "previous": self = .previous
+        case "seek":
+            guard parts.count == 2, let s = Double(parts[1]), s.isFinite, s >= 0 else { return nil }
+            self = .seek(s)
+        case "skip":
+            guard parts.count == 2, let s = Double(parts[1]), s.isFinite, s != 0 else { return nil }
+            self = .skip(s)
+        default: return nil
+        }
+    }
+}
+
 /// Quello che il sistema deve leggere di cosa suona (Centro di Controllo, tasti, altre app come Charland): lo scrive
 /// l'app nella pagina a ogni brano, perché il sito lo scrive da sé solo quando il brano parte dalla sua interfaccia, e
 /// Wavo cambia brano dal programma: senza questo restano titolo e copertina del primo.

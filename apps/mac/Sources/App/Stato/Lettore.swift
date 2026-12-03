@@ -332,6 +332,26 @@ final class Lettore {
         avvia(prima)
     }
 
+    /// Un comando del sistema: tasti multimediali, Centro di Controllo, app del notch come Charland. Arriva dalla pagina
+    /// del lettore web (il Mac vede suonare lei) o dal ponte dell'app (`RiproduzioneDiSistema`); se lo stesso comando
+    /// arriva da tutte e due le strade insieme, conta una volta sola.
+    func comandoDiSistema(_ comando: WebRemoteCommand, dallaPagina: Bool) {
+        let adesso = Date()
+        if let ultimo = ultimoComandoDiSistema, ultimo.comando == comando, ultimo.dallaPagina != dallaPagina,
+           adesso.timeIntervalSince(ultimo.quando) < 0.5 { return }
+        ultimoComandoDiSistema = (comando, dallaPagina, adesso)
+        switch comando {
+        case .play: if !suona { alterna() }
+        case .pause: if suona { alterna() }
+        case .next: avanti()
+        case .previous: indietro()
+        case .seek(let secondi): cerca(a: secondi)
+        case .skip(let secondi): cerca(a: posizioneOra() + secondi)
+        }
+    }
+
+    @ObservationIgnored private var ultimoComandoDiSistema: (comando: WebRemoteCommand, dallaPagina: Bool, quando: Date)?
+
     func alternaPreferito() {
         guard let chiave = corrente?.key else { return }
         if preferiti.contains(chiave) { preferiti.remove(chiave) } else { preferiti.insert(chiave) }
@@ -707,6 +727,7 @@ final class Lettore {
         let nuovo = WebEngine(settings: regolazioni?() ?? WebEngine.Settings(), deck: WebDeck.Configuration(silent: inSilenzio))
         nuovo.volume = volume
         nuovo.onNeedsNext = { [weak self] in self?.preparaSuccessivo() }
+        nuovo.onRemoteCommand = { [weak self] comando in self?.comandoDiSistema(comando, dallaPagina: true) }
         nuovo.onTransition = { [weak self] _, nuova in self?.segui(nuova.id) }
         nuovo.onItemEnded = { [weak self] finito in self?.finito(finito.id) }
         nuovo.onPrepareFailed = { [weak self] rifiutato, _ in

@@ -47,6 +47,14 @@
   if (host !== 'music.youtube.com') { post({ type: 'elsewhere', host: host }); return; }
 
   // MARK: la pagina del lettore
+
+  // i comandi del sistema che la pagina ha ricevuto al posto dell'app (vedi guard.js): vanno al nativo, anche da una
+  // piastra ferma, perché decide l'app che cosa suonare
+  document.addEventListener('__wavoremote', function (event) {
+    var what = typeof event.detail === 'string' ? event.detail : '';
+    if (what) post({ type: 'remote', what: what.slice(0, 40) });
+  });
+
   var sound = window.__sound;
   var soundMode = (window.__deckConfig || {}).sound === 'graph' ? 'graph' : 'volume';
   var video = null, player = null, classWatch = null;

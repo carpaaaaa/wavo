@@ -92,6 +92,8 @@ public final class WebEngine {
     @ObservationIgnored public var onNeedsNext: (() -> Void)?
     /// Il brano preparato non si può suonare (rifiutato dal sito, o errore): l'app ne sceglie un altro.
     @ObservationIgnored public var onPrepareFailed: ((WebItem, WebDeckState) -> Void)?
+    /// Un comando del sistema (tasti, Centro di Controllo, app del notch) arrivato a una delle pagine: lo esegue l'app.
+    @ObservationIgnored public var onRemoteCommand: ((WebRemoteCommand) -> Void)?
 
     // MARK: Dentro
 
@@ -289,6 +291,11 @@ public final class WebEngine {
     // MARK: Eventi delle piastre
 
     private func handle(_ event: WebDeckEvent, from deck: WebDeck) {
+        // da qualunque piastra, anche quella ferma o che sta sfumando: il sistema parla con la pagina che vede
+        if case .remote(let command) = event {
+            onRemoteCommand?(command)
+            return
+        }
         if case .signedIn(let value) = event {
             isSignedIn = value
             account.note(signedIn: value)

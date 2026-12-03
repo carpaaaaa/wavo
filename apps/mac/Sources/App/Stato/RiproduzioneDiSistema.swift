@@ -17,12 +17,16 @@ final class RiproduzioneDiSistema {
 
     init(lettore: Lettore) {
         self.lettore = lettore
-        ponte.onPlay = { [weak self] in if self?.lettore?.suona == false { self?.lettore?.alterna() } }
-        ponte.onPause = { [weak self] in if self?.lettore?.suona == true { self?.lettore?.alterna() } }
-        ponte.onTogglePlayPause = { [weak self] in self?.lettore?.alterna() }
-        ponte.onNext = { [weak self] in self?.lettore?.avanti() }
-        ponte.onPrevious = { [weak self] in self?.lettore?.indietro() }
-        ponte.onSeek = { [weak self] secondi in self?.lettore?.cerca(a: secondi) }
+        // gli stessi comandi possono arrivare anche dalla pagina del lettore web: li esegue tutti `comandoDiSistema`
+        ponte.onPlay = { [weak self] in self?.lettore?.comandoDiSistema(.play, dallaPagina: false) }
+        ponte.onPause = { [weak self] in self?.lettore?.comandoDiSistema(.pause, dallaPagina: false) }
+        ponte.onTogglePlayPause = { [weak self] in
+            guard let lettore = self?.lettore else { return }
+            lettore.comandoDiSistema(lettore.suona ? .pause : .play, dallaPagina: false)
+        }
+        ponte.onNext = { [weak self] in self?.lettore?.comandoDiSistema(.next, dallaPagina: false) }
+        ponte.onPrevious = { [weak self] in self?.lettore?.comandoDiSistema(.previous, dallaPagina: false) }
+        ponte.onSeek = { [weak self] secondi in self?.lettore?.comandoDiSistema(.seek(secondi), dallaPagina: false) }
     }
 
     func racconta(_ brano: Track?, posizione: Double, durata: Double, suona: Bool) {

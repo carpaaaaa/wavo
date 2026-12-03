@@ -42,4 +42,31 @@
       });
     }
   } catch (e) {}
+
+  // I comandi del sistema (tasti multimediali, Centro di Controllo, app del notch come Charland) arrivano alla sessione
+  // della pagina, perché è lei che il Mac vede suonare. Il sito li darebbe al suo lettore e alla sua coda: «avanti»
+  // suonava il brano dopo di YouTube Music dentro la piastra, pausa e salto passavano sotto al lettore dell'app. Le sue
+  // mani si ignorano; le nostre girano il comando all'app con un evento del documento, che deck.js raccoglie nel suo mondo.
+  try {
+    var media = navigator.mediaSession;
+    var setHandler = media && media.setActionHandler && media.setActionHandler.bind(media);
+    if (setHandler) {
+      var tell = function (what) {
+        try { document.dispatchEvent(new CustomEvent('__wavoremote', { detail: String(what) })); } catch (e) {}
+      };
+      var step = function (d) { return d && isFinite(d.seekOffset) && d.seekOffset > 0 ? d.seekOffset : 10; };
+      var mine = {
+        play: function () { tell('play'); },
+        pause: function () { tell('pause'); },
+        stop: function () { tell('pause'); },
+        nexttrack: function () { tell('next'); },
+        previoustrack: function () { tell('previous'); },
+        seekto: function (d) { if (d && isFinite(d.seekTime)) tell('seek:' + d.seekTime); },
+        seekforward: function (d) { tell('skip:' + step(d)); },
+        seekbackward: function (d) { tell('skip:' + (-step(d))); }
+      };
+      Object.keys(mine).forEach(function (action) { try { setHandler(action, mine[action]); } catch (e) {} });
+      Object.defineProperty(media, 'setActionHandler', { value: function () {}, writable: true, configurable: true });
+    }
+  } catch (e) {}
 })();

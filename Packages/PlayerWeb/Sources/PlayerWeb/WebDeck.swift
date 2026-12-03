@@ -11,6 +11,8 @@ public enum WebDeckEvent: Sendable {
     case levels(WebLevels)
     case ad(Bool)
     case signedIn(Bool)
+    /// Un comando del sistema ricevuto dalla pagina al posto dell'app.
+    case remote(WebRemoteCommand)
 }
 
 /// Quanto ci ha messo l'ultima partenza.
@@ -674,6 +676,9 @@ public final class WebDeck: NSObject {
             changed(name, wanted: w, at: m["at"] as? Double)
         case "meta":
             break
+        case "remote":
+            // niente controllo del brano: il comando è per l'app, qualunque cosa abbia dentro la piastra
+            if let text = m["what"] as? String, let command = WebRemoteCommand(page: text) { emit(.remote(command)) }
         case "error":
             guard token == generation, let w = wanted else { return }
             if case .blocked = state { return }
