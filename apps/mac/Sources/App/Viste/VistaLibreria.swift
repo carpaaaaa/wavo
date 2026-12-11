@@ -6,6 +6,8 @@ struct VistaLibreria: View {
     @Environment(AppModel.self) private var app
 
     @State private var playlist: [Raccolta] = []
+    /// Le righe scelte insieme (⌘-clic, ⇧-clic) per un'azione sola.
+    @State private var selezione = SelezioneBrani()
     @State private var brani: [Track] = []
     @State private var album: [Album] = []
     @State private var artisti: [Artist] = []
@@ -99,6 +101,7 @@ struct VistaLibreria: View {
                 }
             }
             .padding(.horizontal, -RigaBrano.sporgenza)
+            .sceltaMultipla(selezione, brani.map { SelezioneBrani.Voce(id: $0.key, brano: $0) })
         }
     }
 

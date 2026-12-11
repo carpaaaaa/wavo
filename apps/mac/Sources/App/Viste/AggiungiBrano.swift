@@ -167,7 +167,7 @@ struct PulsantePlaylist: View {
 
     private func nuova() {
         aperto = false
-        app.foglio = .nuovaPlaylistCon(brano)
+        app.foglio = .nuovaPlaylistCon([brano])
     }
 }
 
@@ -349,11 +349,15 @@ struct MenuBrano: View {
             }
             if !liste.isEmpty { Divider() }
             // la stessa playlist nuova del selettore: nasce con dentro questo brano
-            Button("New playlist…") { app.foglio = .nuovaPlaylistCon(brano) }
+            Button("New playlist…") { app.foglio = .nuovaPlaylistCon([brano]) }
         }
         Divider()
         Button(piace ? "Unlike" : "Like") { scaffale.alternaPreferito(brano, in: app) }
         Divider()
+        // la radio è di chi ascolta da solo: in una jam la coda è della stanza
+        if app.servizi.jam.stato == nil {
+            Button("Play radio") { app.suonaRadio(brano) }
+        }
         Button("Go to album") {
             if let id = brano.album?.id { app.vai(.album(id)) }
         }

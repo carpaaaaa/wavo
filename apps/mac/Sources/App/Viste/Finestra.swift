@@ -106,7 +106,7 @@ struct Finestra: View {
                 case .modificaProfilo: FoglioModificaProfilo()
                 case .importa: FoglioImporta()
                 case .nuovaPlaylist: FoglioPlaylist(id: nil)
-                case .nuovaPlaylistCon(let brano): FoglioPlaylist(id: nil, brani: [brano])
+                case .nuovaPlaylistCon(let brani): FoglioPlaylist(id: nil, brani: brani)
                 case .modificaPlaylist(let id): FoglioPlaylist(id: id)
                 }
             }
@@ -135,6 +135,7 @@ struct Finestra: View {
         case .annoInMusica: VistaAnnoInMusica()
         case .genere(let genere): VistaGenere(genere: genere).id(genere.id)
         case .stanze: VistaStanze()
+        case .radio(let brano): VistaRadio(seme: brano).id(brano.key)
         }
     }
 }
@@ -180,28 +181,15 @@ struct Binario: View {
             }
             Rectangle().fill(Tema.filo).frame(width: 24, height: 1).padding(.vertical, 6)
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 8) {
+                // il fondo di ognuna sta dentro i suoi 44 punti: lo scorrimento non taglia niente
+                VStack(spacing: 0) {
                     ForEach(app.playlist) { lista in
-                        Button { app.vai(.playlist(lista.id)) } label: {
-                            Copertina(url: lista.copertina, raggio: 10)
-                                .frame(width: 36, height: 36)
-                                .overlay {
-                                    // un filo attorno a quella aperta
-                                    if app.pagina == .playlist(lista.id), !app.testoAperto {
-                                        // concentrico alla copertina: 10 + 3 di distanza
-                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                            .strokeBorder(Tema.inchiostro, lineWidth: 1.5).padding(-3)
-                                    }
-                                }
+                        PlaylistBinario(nome: lista.nome, copertina: lista.copertina,
+                                        aperta: app.pagina == .playlist(lista.id) && !app.testoAperto) {
+                            app.vai(.playlist(lista.id))
                         }
-                        .buttonStyle(Premuto())
-                        .help(lista.nome)
-                        .accessibilityLabel(lista.nome)
                     }
                 }
-                // il filo sta 3 punti fuori dalla copertina: senza questo margine lo scorrimento lo tagliava ai lati e
-                // in cima sulla prima playlist
-                .padding(4)
             }
             Spacer(minLength: 0)
             VoceBinario(icona: "gearshape", etichetta: "Settings", attiva: app.pagina == .impostazioni && !app.testoAperto) {
@@ -234,6 +222,33 @@ struct VoceBinario: View {
         .onHover { sopra = $0 }
         .accessibilityLabel(etichetta)
         .help(etichetta)
+    }
+}
+
+/// Una playlist nella fila a sinistra: la copertina, col piano dietro quando è aperta o sotto il puntatore, come le
+/// pagine sopra. Prima quella aperta aveva un filo chiaro attorno, bocciato da carpa («sto bordo che fa schifo»).
+struct PlaylistBinario: View {
+    let nome: String
+    let copertina: URL?
+    let aperta: Bool
+    let azione: () -> Void
+
+    @State private var sopra = false
+
+    var body: some View {
+        Button(action: azione) {
+            Copertina(url: copertina, raggio: 10)
+                .frame(width: 36, height: 36)
+                .padding(4)
+                // concentrico alla copertina: 10 + 4 di distanza
+                .background(aperta || sopra ? Tema.piano : .clear, in: .rect(cornerRadius: 14, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(Premuto())
+        .onHover { sopra = $0 }
+        .help(nome)
+        .accessibilityLabel(nome)
+        .accessibilityAddTraits(aperta ? .isSelected : [])
     }
 }
 

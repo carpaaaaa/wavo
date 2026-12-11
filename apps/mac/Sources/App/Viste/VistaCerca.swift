@@ -10,6 +10,8 @@ struct VistaCerca: View {
 
     // Si parte dall'ultima ricerca fatta: tornando indietro da un album i risultati sono già lì.
     @State private var risultati: RisultatiRicerca? = Scaffale.comune.ultimaRicerca?.risultati
+    /// Le righe scelte insieme (⌘-clic, ⇧-clic) per un'azione sola.
+    @State private var selezione = SelezioneBrani()
     /// Il testo a cui appartengono i risultati in pagina.
     @State private var cercato = Scaffale.comune.ultimaRicerca?.testo ?? ""
     @State private var inCorso = false
@@ -107,13 +109,15 @@ struct VistaCerca: View {
             TitoloConAzione(titolo: "Songs", azione: brani.count > 6 ? (tuttiIBrani ? "Show less" : "Show all") : nil) {
                 withAnimation(.molla(fermo: fermo)) { tuttiIBrani.toggle() }
             }
+            let visti = tuttiIBrani ? brani : Array(brani.prefix(6))
             VStack(spacing: 2) {
-                ForEach(tuttiIBrani ? brani : Array(brani.prefix(6))) { brano in
+                ForEach(visti) { brano in
                     // senza coda: dopo il brano scelto parte la sua radio (canzoni simili), non il resto dei risultati
                     RigaBrano(brano: brano)
                 }
             }
             .padding(.horizontal, -RigaBrano.sporgenza)
+            .sceltaMultipla(selezione, visti.map { SelezioneBrani.Voce(id: $0.key, brano: $0) })
         }
     }
 

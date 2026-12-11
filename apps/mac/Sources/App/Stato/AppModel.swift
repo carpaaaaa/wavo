@@ -42,13 +42,15 @@ final class AppModel {
         case genere(Genre)
         /// Le stanze pubbliche aperte adesso, dalla musica più vicina ai miei gusti (`VistaStanze`).
         case stanze
+        /// La radio di un brano: lui e poi canzoni simili (`VistaRadio`).
+        case radio(Track)
     }
 
     /// Quello che si apre sopra la finestra come foglio.
     enum Foglio: Identifiable, Hashable {
         case modificaProfilo, importa, nuovaPlaylist, modificaPlaylist(String)
-        /// Una playlist nuova che nasce con dentro un brano (dal selettore «Add to playlist»).
-        case nuovaPlaylistCon(Track)
+        /// Una playlist nuova che nasce con dentro dei brani (dal selettore «Add to playlist», o dal menu di più brani).
+        case nuovaPlaylistCon([Track])
         var id: Self { self }
     }
 
@@ -218,5 +220,47 @@ final class AppModel {
 
     func avanti() {
         if puoAvanti { indice += 1 }
+    }
+
+    // MARK: Radio
+
+    /// Quanti brani simili ha una radio, oltre al brano da cui parte. Sul catalogo vero (8 dic) cinquanta arrivano in
+    /// 1-3 secondi e restano vicini al brano.
+    static let braniRadio = 50
+    /// Le radio già trovate: la pagina riaperta (indietro, avanti) non le richiede.
+    @ObservationIgnored private var radioPronte: [String: [Track]] = [:]
+    @ObservationIgnored private var radioInArrivo: [String: Task<[Track], Never>] = [:]
+
+    /// La radio di un brano: il brano e poi canzoni simili, scelte dal catalogo solo su di lui (non sui gusti). Vuota se
+    /// il catalogo non risponde. Una domanda già partita per lo stesso brano non ne fa partire un'altra.
+    func radio(di seme: Track) async -> [Track] {
+        if let pronta = radioPronte[seme.key] { return pronta }
+        if let inArrivo = radioInArrivo[seme.key] { return await inArrivo.value }
+        let compito = Task { [nucleo] in
+            await nucleo.consigli.more(after: seme, avoiding: [SongIdentity.key(seme)], count: Self.braniRadio)
+        }
+        radioInArrivo[seme.key] = compito
+        let simili = await compito.value
+        radioInArrivo[seme.key] = nil
+        guard !simili.isEmpty else { return [] }
+        let lista = [seme] + simili
+        radioPronte[seme.key] = lista
+        return lista
+    }
+
+    /// «Play radio»: apre la radio del brano e la fa partire subito dal brano stesso; i simili entrano in coda appena
+    /// arrivano (se nel frattempo non è partito altro).
+    func suonaRadio(_ seme: Track) {
+        vai(.radio(seme))
+        if let pronta = radioPronte[seme.key] {
+            lettore.suona(seme, coda: pronta)
+            return
+        }
+        lettore.suona(seme)
+        Task { [weak self] in
+            guard let self else { return }
+            let lista = await self.radio(di: seme)
+            self.lettore.continuaCon(Array(lista.dropFirst()), dopo: seme)
+        }
     }
 }

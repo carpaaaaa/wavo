@@ -26,8 +26,12 @@ struct RigaBrano: View {
     var togli: (() -> Void)? = nil
     /// Per i brani consigliati in fondo a una playlist: il tasto «+» che li aggiunge a quella playlist.
     var aggiungiQui: (() -> Void)? = nil
+    /// Chi è questa riga nella scelta di più brani (`SelezioneBrani`): di base il brano, in una playlist la voce, che
+    /// distingue anche la stessa canzone messa due volte.
+    var idRiga: String? = nil
 
     @Environment(AppModel.self) private var app
+    @Environment(SelezioneBrani.self) private var selezione: SelezioneBrani?
     @Environment(Aspetto.self) private var aspetto
     @Environment(\.colorScheme) private var schema
     @State private var sopra = false
@@ -38,6 +42,8 @@ struct RigaBrano: View {
     private var inCorso: Bool { app.lettore.corrente?.key == brano.key }
     private var piace: Bool { app.lettore.preferiti.contains(brano.key) }
     private var accento: Color { aspetto.accentoTesto(schema) }
+    private var chi: String { idRiga ?? brano.key }
+    private var scelta: Bool { selezione?.contiene(chi) ?? false }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -63,7 +69,7 @@ struct RigaBrano: View {
                 disco.frame(maxWidth: .infinity, alignment: .leading)
             }
             if colonnaPersona {
-                chi.frame(width: 128, alignment: .leading)
+                aggiuntoDa.frame(width: 128, alignment: .leading)
             }
             azioni
             Text((brano.duration ?? 0).comeTempo)
@@ -73,12 +79,22 @@ struct RigaBrano: View {
         }
         .padding(.horizontal, Self.sporgenza)
         .frame(height: copertina ? 52 : 44)
-        .background(sopra ? Tema.piano : .clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .background(scelta ? Tema.scelta : sopra ? Tema.piano : .clear, in: .rect(cornerRadius: 10, style: .continuous))
         .contentShape(.rect)
         .onHover { sopra = $0 }
         .sopraInProva(brano, posto: numero ?? coda.firstIndex(of: brano).map { $0 + 1 }, $sopra)
-        .onTapGesture(count: 2) { suona() }
-        .contextMenu { MenuBrano(brano: brano, suona: suona, togli: togli) }
+        // con ⌘ o ⇧ il doppio clic sceglie, non fa partire
+        .onTapGesture(count: 2) { if selezione == nil || !SelezioneBrani.conTasti { suona() } }
+        // ⌘-clic e ⇧-clic scelgono più righe; il clic semplice lascia la scelta (e resta il primo dei due che fanno partire)
+        .simultaneousGesture(TapGesture().onEnded { selezione?.clic(chi) })
+        .contextMenu {
+            if let selezione, selezione.vale(per: chi) {
+                MenuBrani(selezione: selezione)
+            } else {
+                MenuBrano(brano: brano, suona: suona, togli: togli)
+            }
+        }
+        .accessibilityAddTraits(scelta ? .isSelected : [])
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(brano.title), \(brano.artistLine)")
         .accessibilityAction(named: "Play") { suona() }
@@ -125,6 +141,8 @@ struct RigaBrano: View {
     @ViewBuilder private var disco: some View {
         if let disco = brano.album {
             Button {
+                // con ⌘ o ⇧ il clic sul nome del disco sceglie la riga, non porta via dalla pagina
+                if let selezione, SelezioneBrani.conTasti { selezione.clic(chi); return }
                 if let id = disco.id { app.vai(.album(id)) }
             } label: {
                 Text(disco.title).carattere(12)
@@ -140,7 +158,7 @@ struct RigaBrano: View {
         }
     }
 
-    @ViewBuilder private var chi: some View {
+    @ViewBuilder private var aggiuntoDa: some View {
         if let persona {
             HStack(spacing: 7) {
                 Avatar(url: persona.foto, nome: persona.nome, lato: 20, colore: Color(hex: persona.colore))

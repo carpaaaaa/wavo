@@ -332,6 +332,12 @@ enum Scatto {
             case "artista": modello.vai(.artista(argomento))
             case "persona": modello.vai(.persona(argomento))
             case "anno": modello.vai(.annoInMusica)
+            // la radio del brano che suona negli scatti; con `PROVA_RADIO=1` come da «Play radio», e accanto allo scatto
+            // un .json con la coda di quando lo scatto è fatto
+            case "radio":
+                if let brano = modello.lettore.corrente {
+                    if ambiente["PROVA_RADIO"] != nil { modello.suonaRadio(brano) } else { modello.vai(.radio(brano)) }
+                }
             case "genere":
                 // `genere:<id>:<nome>`, per esempio `genere:132:Pop`
                 let pezzi = argomento.split(separator: ":", maxSplits: 1).map(String.init)
@@ -350,6 +356,13 @@ enum Scatto {
             // il tempo di scaricare le copertine e di finire i movimenti
             // `SCATTO_PAUSA` allunga l'attesa (la Home chiede tutto alla rete: ci mette qualche secondo in più)
             try? await Task.sleep(for: .seconds(Double(ambiente["SCATTO_PAUSA"] ?? "") ?? 4))
+            if ambiente["PROVA_RADIO"] != nil {
+                let coda = modello.lettore.coda
+                let fatti: [String: Any] = ["corrente": modello.lettore.corrente?.title ?? "", "inCoda": coda.count,
+                                            "automatici": modello.lettore.automatici.count,
+                                            "titoli": coda.map { "\($0.title) | \($0.artistLine)" }]
+                try? JSONSerialization.data(withJSONObject: fatti, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: percorso + ".json"))
+            }
             if let contenuto = finestra.contentView, let immagine = contenuto.bitmapImageRepForCachingDisplay(in: contenuto.bounds) {
                 contenuto.cacheDisplay(in: contenuto.bounds, to: immagine)
                 try? immagine.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: percorso))

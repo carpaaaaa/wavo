@@ -10,6 +10,8 @@ struct VistaGenere: View {
     @Environment(\.accessibilityReduceMotion) private var fermo
 
     @State private var letto: Charts?
+    /// Le righe scelte insieme (⌘-clic, ⇧-clic) per un'azione sola.
+    @State private var selezione = SelezioneBrani()
     @State private var mancante: String?
     @State private var tuttiIBrani = false
     @State private var largo: CGFloat = 1156
@@ -84,12 +86,14 @@ struct VistaGenere: View {
             TitoloConAzione(titolo: "Top songs", azione: brani.count > 10 ? (tuttiIBrani ? "Show less" : "Show all") : nil) {
                 withAnimation(.molla(fermo: fermo)) { tuttiIBrani.toggle() }
             }
+            let visti = tuttiIBrani ? brani : Array(brani.prefix(10))
             VStack(spacing: 2) {
-                ForEach(Array((tuttiIBrani ? brani : Array(brani.prefix(10))).enumerated()), id: \.offset) { posto, brano in
-                    RigaBrano(brano: brano, coda: brani, numero: posto + 1)
+                ForEach(Array(visti.enumerated()), id: \.offset) { posto, brano in
+                    RigaBrano(brano: brano, coda: brani, numero: posto + 1, idRiga: "\(posto)")
                 }
             }
             .padding(.horizontal, -RigaBrano.sporgenza)
+            .sceltaMultipla(selezione, visti.enumerated().map { SelezioneBrani.Voce(id: "\($0.offset)", brano: $0.element) })
         }
     }
 

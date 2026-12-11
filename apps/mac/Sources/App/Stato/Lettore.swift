@@ -463,6 +463,24 @@ final class Lettore {
         if posto == qui + 1 { preparaSuccessivo() }
     }
 
+    /// La radio di un brano è arrivata mentre il brano suona già: quello che viene dopo diventa la radio, al posto dei
+    /// brani arrivati da soli. Restano davanti quelli messi in coda a mano. Se nel frattempo è partito altro, o si è in
+    /// una jam, non si tocca niente.
+    func continuaCon(_ brani: [Track], dopo seme: Track) {
+        guard !brani.isEmpty, stanza == nil, let corrente, corrente.key == seme.key, let qui = posizione(di: corrente) else { return }
+        // il rifornimento partito col brano arriverebbe dopo e si metterebbe in mezzo alla radio
+        annullaRifornimento()
+        let fatti = Array(coda.prefix(qui + 1)) + coda.dropFirst(qui + 1).filter { accodati.contains($0.key) }
+        automatici = []
+        if casuale {
+            ordineOriginale = fatti + brani
+            coda = fatti + brani.shuffled()
+        } else {
+            coda = fatti + brani
+        }
+        preparaSuccessivo()
+    }
+
     /// Toglie dalla coda un brano che deve ancora suonare (`posto` conta dai prossimi).
     func togliDaiProssimi(_ posto: Int) {
         // in una jam la coda è della stanza: cambiata qui, al secondo dopo la stanza la rimetterebbe com'era

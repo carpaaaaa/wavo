@@ -29,6 +29,8 @@ struct VistaRaccolta: View {
     @State private var consigliatiVisti: Set<String> = []
     @State private var cercoConsigli = false
     @State private var richiestaConsigli = 0
+    /// Le righe scelte insieme (⌘-clic, ⇧-clic) per un'azione sola.
+    @State private var selezione = SelezioneBrani()
     /// Quanti brani consigliati si mostrano.
     private static let quantiConsigliati = 5
 
@@ -270,7 +272,7 @@ struct VistaRaccolta: View {
                     let riga = RigaBrano(brano: voce.brano, coda: brani, numero: posto + 1, copertina: tipo == .playlist,
                                          artista: tipo == .playlist || voce.brano.artistLine != raccolta.sottotitolo,
                                          album: tipo == .playlist, colonnaPersona: persone, persona: voce.aggiuntoDa,
-                                         quando: voce.aggiuntoIl, togli: raccolta.mia ? { togli(voce) } : nil)
+                                         quando: voce.aggiuntoIl, togli: raccolta.mia ? { togli(voce) } : nil, idRiga: voce.id)
                     if riordina {
                         riga
                             .opacity(trascino.inMano == voce.id ? 0.4 : 1)
@@ -290,6 +292,8 @@ struct VistaRaccolta: View {
                 }
             }
             .padding(.horizontal, -RigaBrano.sporgenza)
+            .sceltaMultipla(selezione, righe.map { SelezioneBrani.Voce(id: $0.element.id, brano: $0.element.brano) },
+                            togli: raccolta.mia ? { togli(voci: $0) } : nil)
         }
     }
 
@@ -417,9 +421,15 @@ struct VistaRaccolta: View {
     }
 
     private func togli(_ voce: VoceRaccolta) {
-        withAnimation(.molla(fermo: fermo)) { voci.removeAll { $0.id == voce.id } }
+        togli(voci: [voce.id])
+    }
+
+    /// Toglie dalla playlist più voci insieme (dal menu di più brani scelti).
+    private func togli(voci ids: [String]) {
+        let via = Set(ids)
+        withAnimation(.molla(fermo: fermo)) { voci.removeAll { via.contains($0.id) } }
         Task {
-            try? await libreria.togli(voci: [voce.id], da: id)
+            try? await libreria.togli(voci: ids, da: id)
             await scaffale.cambiata(app)
         }
     }

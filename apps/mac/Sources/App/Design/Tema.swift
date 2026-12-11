@@ -14,6 +14,8 @@ enum Tema {
     static let inchiostro2 = Color.dinamico(chiaro: 0x5F5E5A, scuro: 0xA5A39E)
     static let inchiostro3 = Color.dinamico(chiaro: 0x9C9A95, scuro: 0x6E6C68)
     static let filo = Color.dinamico(chiaro: 0x131312, scuro: 0xF3F2F0, alfa: 0.09)
+    /// Il fondo delle righe scelte insieme (⌘-clic): più deciso del piano che compare passando sopra.
+    static let scelta = Color.dinamico(chiaro: 0x131312, scuro: 0xF3F2F0, alfa: 0.12)
     /// Il testo scuro che sta sopra i colori tenui (badge, iniziali sugli avatar), in tutti e due i temi.
     static let sopraAccento = Color(hex: 0x161412)
 
