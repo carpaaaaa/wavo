@@ -41,6 +41,42 @@ public sealed class Molla : Easing
     }
 }
 
+/// <summary>
+/// La dissolvenza fra due colori pieni, come la fa il Mac: i colori pesati per la loro opacità. Quella di Avalonia
+/// (<c>BrushTransition</c>) mescola il colore senza pesarlo, e il trasparente di Avalonia è bianco a opacità zero: un
+/// fondo che si accendeva passando sopra una riga passava per un grigio chiaro (80 su un fondo scuro, contro i 37
+/// d'arrivo) prima di posarsi. Un fondo che non è un colore pieno (una sfumatura) cambia di colpo.
+/// </summary>
+public sealed class DissolvenzaColore : InterpolatingTransitionBase<IBrush?>
+{
+    protected override IBrush? Interpolate(double progresso, IBrush? da, IBrush? a) => Mescola(progresso, da, a);
+
+    /// <summary>Il colore a <paramref name="progresso"/> (da 0 a 1) fra <paramref name="da"/> e <paramref name="a"/>.</summary>
+    public static IBrush? Mescola(double progresso, IBrush? da, IBrush? a)
+    {
+        if (progresso >= 1) return a;
+        if (!Pieno(da, out var c1, out var o1) || !Pieno(a, out var c2, out var o2)) return progresso <= 0 ? da : a;
+        if (progresso <= 0) return da;
+        var opacita = o1 + (o2 - o1) * progresso;
+        if (opacita <= 0) return Brushes.Transparent;
+        // ogni canale pesato per la sua opacità: il colore di un trasparente non conta
+        byte Canale(byte x, byte y) => (byte)Math.Clamp(Math.Round((x * o1 + (y * o2 - x * o1) * progresso) / opacita), 0, 255);
+        return new Avalonia.Media.Immutable.ImmutableSolidColorBrush(
+            Color.FromArgb((byte)Math.Round(opacita * 255), Canale(c1.R, c2.R), Canale(c1.G, c2.G), Canale(c1.B, c2.B)));
+    }
+
+    /// <summary>Vero per un colore pieno (o nessun fondo, che vale trasparente): il colore e quanto copre, da 0 a 1.</summary>
+    static bool Pieno(IBrush? pennello, out Color colore, out double opacita)
+    {
+        switch (pennello)
+        {
+            case null: colore = Colors.Transparent; opacita = 0; return true;
+            case ISolidColorBrush pieno: colore = pieno.Color; opacita = pieno.Color.A / 255.0 * pieno.Opacity; return true;
+            default: colore = default; opacita = 0; return false;
+        }
+    }
+}
+
 /// <summary>Gli aiuti per muovere le viste: dissolvenze, entrate, uscite e cambi di contenuto.</summary>
 public static class Movimento
 {
@@ -76,14 +112,14 @@ public static class Movimento
     /// <summary>Il colore del testo cambia con una dissolvenza breve (le scritte che si accendono al passaggio).</summary>
     public static T ColoreMorbido<T>(this T testo, double secondi = 0.18) where T : Avalonia.Controls.TextBlock
     {
-        Aggiungi(testo, new BrushTransition { Property = Avalonia.Controls.TextBlock.ForegroundProperty, Duration = TimeSpan.FromSeconds(secondi), Easing = CurvaBreve });
+        Aggiungi(testo, new DissolvenzaColore { Property = Avalonia.Controls.TextBlock.ForegroundProperty, Duration = TimeSpan.FromSeconds(secondi), Easing = CurvaBreve });
         return testo;
     }
 
     /// <summary>Il fondo di un bordo cambia colore con una dissolvenza breve.</summary>
     public static Border FondoMorbido(this Border bordo, double secondi = 0.18)
     {
-        Aggiungi(bordo, new BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromSeconds(secondi), Easing = CurvaBreve });
+        Aggiungi(bordo, new DissolvenzaColore { Property = Border.BackgroundProperty, Duration = TimeSpan.FromSeconds(secondi), Easing = CurvaBreve });
         return bordo;
     }
 
@@ -104,7 +140,7 @@ public static class Movimento
     /// <summary>Il colore di un'icona cambia con una dissolvenza breve.</summary>
     public static Icona ColoreIconaMorbido(this Icona icona, double secondi = 0.18)
     {
-        Aggiungi(icona, new BrushTransition { Property = Icona.ColoreProperty, Duration = TimeSpan.FromSeconds(secondi), Easing = CurvaBreve });
+        Aggiungi(icona, new DissolvenzaColore { Property = Icona.ColoreProperty, Duration = TimeSpan.FromSeconds(secondi), Easing = CurvaBreve });
         return icona;
     }
 

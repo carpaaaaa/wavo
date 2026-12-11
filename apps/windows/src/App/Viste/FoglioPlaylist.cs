@@ -42,14 +42,17 @@ public sealed class FoglioPlaylist : UserControl
 
     string NomePulito => nome.Trim();
 
-    /// <summary>Per una playlist nuova: il brano da cui è nata (dal selettore «Add to playlist»), che entra appena creata.</summary>
-    readonly PlayerModels.Track? conBrano;
+    /// <summary>
+    /// Per una playlist nuova: i brani da cui è nata (dal selettore «Add to playlist», o dal menu di più brani scelti),
+    /// che entrano appena creata.
+    /// </summary>
+    readonly IReadOnlyList<PlayerModels.Track>? conBrani;
 
-    public FoglioPlaylist(AppModel app, string? id, Action? chiudi = null, PlayerModels.Track? conBrano = null)
+    public FoglioPlaylist(AppModel app, string? id, Action? chiudi = null, IReadOnlyList<PlayerModels.Track>? conBrani = null)
     {
         this.app = app;
         this.id = id;
-        this.conBrano = id is null ? conBrano : null;
+        this.conBrani = id is null && conBrani is { Count: > 0 } ? conBrani : null;
         this.chiudi = chiudi ?? (() => app.Foglio = null);
         Width = 520;
         this.Fondo("Fondo");
@@ -238,9 +241,9 @@ public sealed class FoglioPlaylist : UserControl
                 await libreria.ImpostaCollaboratori(amici.Where(a => scelti.Contains(a.Id)).ToList(), raccolta.Id);
             if (nuovoFile is not null) await libreria.ImpostaCopertina(raccolta.Id, nuovoFile);
             else if (figuraTolta) await libreria.ImpostaCopertina(raccolta.Id, null);
-            if (conBrano is not null && !branoMesso)
+            if (conBrani is not null && !branoMesso)
             {
-                await libreria.Aggiungi([conBrano], raccolta.Id);
+                await libreria.Aggiungi(conBrani, raccolta.Id);
                 branoMesso = true;
             }
             await app.Scaffale.Cambiata();

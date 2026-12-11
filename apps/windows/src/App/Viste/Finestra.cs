@@ -322,6 +322,7 @@ public sealed class Guscio : UserControl
         TipoPagina.Album => new VistaRaccolta(app, TipoRaccolta.Album, pagina.Id!),
         TipoPagina.Artista => new VistaArtista(app, pagina.Id!),
         TipoPagina.Genere => new VistaGenere(app, pagina.Genere!),
+        TipoPagina.Radio => new VistaRadio(app, pagina.Brano!),
         TipoPagina.Impostazioni => new VistaImpostazioni(app),
         TipoPagina.Amici => new VistaAmici(app),
         TipoPagina.Classifica => new VistaClassifica(app),
@@ -373,16 +374,10 @@ public sealed class Binario : UserControl
             alto.Children.Add(Voce(icona, etichetta, app.PaginaAperta == pagina && !app.TestoAperto, () => app.Vai(pagina)));
         alto.Children.Add(Filo(24).Margine(0, 6, 0, 6));
 
-        var liste = Pila(8);
+        // il fondo di ognuna sta dentro i suoi 44 punti: lo scorrimento non taglia niente
+        var liste = Pila(0);
         foreach (var lista in app.Playlist)
-        {
-            var aperta = app.PaginaAperta == Pagina.Playlist(lista.Id) && !app.TestoAperto;
-            var figura = new Panel { Width = 36, Height = 36, Children = { new Copertina(app.Rete, lista.Copertina, 10, pixel: 120) } };
-            // un filo attorno a quella aperta
-            if (aperta) figura.Children.Add(new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1.5), Margin = new Thickness(-3) }
-                .Colore(Border.BorderBrushProperty, "Inchiostro"));
-            liste.Children.Add(Premi(figura, () => app.Vai(Pagina.Playlist(lista.Id)), lista.Nome));
-        }
+            liste.Children.Add(PlaylistBinario(lista, app.PaginaAperta == Pagina.Playlist(lista.Id) && !app.TestoAperto));
         var scorre = new ScrollViewer { Content = liste, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden, Margin = new Thickness(0, 6, 0, 0) };
         var impostazioni = Voce("gearshape", "Settings", app.PaginaAperta == Pagina.Impostazioni && !app.TestoAperto, () => app.Vai(Pagina.Impostazioni));
         // sopra la barra del lettore
@@ -394,6 +389,29 @@ public sealed class Binario : UserControl
         Grid.SetRow(impostazioni, 2);
         griglia.Children.Add(impostazioni);
         Content = griglia;
+    }
+
+    /// <summary>
+    /// Una playlist: la copertina, col piano dietro quando è aperta o sotto il puntatore, come le pagine sopra. Prima
+    /// quella aperta aveva un filo chiaro attorno, bocciato da carpa.
+    /// </summary>
+    Button PlaylistBinario(PlaylistBreve lista, bool aperta)
+    {
+        // concentrico alla copertina: 10 + 4 di distanza
+        var riquadro = new Border
+        {
+            Width = 44, Height = 44, CornerRadius = new CornerRadius(14), Padding = new Thickness(4), Background = Brushes.Transparent,
+            Child = new Copertina(app.Rete, lista.Copertina, 10, pixel: 120),
+        }.FondoMorbido();
+        if (aperta) riquadro.Fondo("Piano");
+        var b = Premi(riquadro, () => app.Vai(Pagina.Playlist(lista.Id)), lista.Nome);
+        b.HorizontalAlignment = HorizontalAlignment.Center;
+        if (!aperta)
+        {
+            b.PointerEntered += (_, _) => riquadro.Fondo("Piano");
+            b.PointerExited += (_, _) => riquadro.Background = Brushes.Transparent;
+        }
+        return b;
     }
 
     static Button Voce(string icona, string etichetta, bool attiva, Action azione)

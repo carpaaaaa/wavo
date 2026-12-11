@@ -676,6 +676,30 @@ public sealed class Lettore : Osservabile
     /// <summary>I brani messi in coda a mano e non ancora partiti: i prossimi aggiunti così vanno dietro a loro.</summary>
     readonly HashSet<string> accodati = [];
 
+    /// <summary>
+    /// La radio di un brano è arrivata mentre il brano suona già: quello che viene dopo diventa la radio, al posto dei
+    /// brani arrivati da soli. Restano davanti quelli messi in coda a mano. Se nel frattempo è partito altro, o si è in
+    /// una jam, non si tocca niente.
+    /// </summary>
+    public void ContinuaCon(IReadOnlyList<Track> brani, Track seme)
+    {
+        if (brani.Count == 0 || Stanza is not null || Corrente is not { } c || c.Key != seme.Key || Qui() is not int qui) return;
+        // il rifornimento partito col brano arriverebbe dopo e si metterebbe in mezzo alla radio
+        AnnullaRifornimento();
+        var fatti = coda.Take(qui + 1).Concat(coda.Skip(qui + 1).Where(b => accodati.Contains(b.Key))).ToList();
+        Automatici.Clear();
+        if (Casuale)
+        {
+            ordineOriginale = [.. fatti, .. brani];
+            var mescolati = brani.ToArray();
+            Random.Shared.Shuffle(mescolati);
+            coda = [.. fatti, .. mescolati];
+        }
+        else coda = [.. fatti, .. brani];
+        CodaCambiata();
+        PreparaSuccessivo();
+    }
+
     /// <summary>Toglie dalla coda un brano che deve ancora suonare (<paramref name="posto"/> conta dai prossimi).</summary>
     public void TogliDaiProssimi(int posto)
     {

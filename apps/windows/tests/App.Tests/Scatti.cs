@@ -67,6 +67,11 @@ public class Scatti
                 var pezzi = argomento.Split(':', 2);
                 app.Vai(Pagina.DelGenere(new Genre(int.Parse(pezzi[0]), pezzi.Length > 1 ? pezzi[1] : "Genre")));
                 break;
+            case "radio":
+                // la radio del brano in corso, coi brani di prova al posto del catalogo
+                app.TrovaRadio ??= (seme, quanti) => Task.FromResult<IReadOnlyList<PlayerModels.Track>>(app.PerTe.Where(b => b.Key != seme.Key).Take(quanti).ToList());
+                if (app.Lettore.Corrente is { } corrente) app.Vai(Pagina.Radio(corrente));
+                break;
             case "pannello":
                 app.Pannello = argomento switch { "jam" => Pannello.Jam, "versioni" => Pannello.Versioni, _ => Pannello.Coda };
                 if (argomento == "versioni") app.Lettore.ProvaAnteprima();
@@ -146,6 +151,7 @@ public class Scatti
     [InlineData("album", "album:10709540")]
     [InlineData("artista", "artista:134790")]
     [InlineData("genere", "genere:132:Pop")]
+    [InlineData("radio", "radio")]
     [InlineData("testo", "testo")]
     [InlineData("suono", "suono")]
     [InlineData("coda", "pannello:coda")]

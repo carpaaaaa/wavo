@@ -92,6 +92,8 @@ public static class Tema
             ["Inchiostro2"] = new SolidColorBrush(Colore(Scegli(Inchiostro2))),
             ["Inchiostro3"] = new SolidColorBrush(Colore(Scegli(Inchiostro3))),
             ["Filo"] = new SolidColorBrush(Colore(Scegli(Inchiostro), AlfaFilo)),
+            // le righe scelte insieme (Ctrl-clic): più deciso del piano che compare passando sopra (Tema.scelta del Mac)
+            ["Scelta"] = new SolidColorBrush(Colore(Scegli(Inchiostro), 0.12)),
             // la scritta d'aiuto dei campi di testo, come quella di sistema del Mac
             ["Segnaposto"] = new SolidColorBrush(scuro ? Colore(0xD3D3D3) : Colore(0x3A3A39)),
             // la pista dell'interruttore spento e del cursore, come i controlli piccoli del Mac

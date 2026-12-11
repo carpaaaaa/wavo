@@ -14,10 +14,13 @@ namespace App.Viste;
 /// <summary>Le liste che le pagine di artista e genere hanno in comune: brani numerati, griglie di dischi e di artisti.</summary>
 static class ElenchiCatalogo
 {
-    public static Control Brani(AppModel app, string titolo, IReadOnlyList<Track> brani, int primi, bool tutti, Action alterna)
+    public static Control Brani(AppModel app, string titolo, IReadOnlyList<Track> brani, int primi, bool tutti, Action alterna, SelezioneBrani? selezione = null)
     {
         var testa = TitoloConAzione(titolo, brani.Count > primi ? (tutti ? "Show less" : "Show all") : null, alterna);
-        var righe = RigaBrano.Colonna((tutti ? brani : brani.Take(primi)).Select((b, i) => (Control)new RigaBrano(app, b, brani, i + 1)));
+        var inVista = (tutti ? brani : brani.Take(primi)).ToList();
+        // le righe si conoscono per posto: una classifica può avere lo stesso brano due volte
+        if (selezione is not null) selezione.Elenco = inVista.Select((b, i) => new SelezioneBrani.Voce($"{i}", b)).ToList();
+        var righe = RigaBrano.Colonna(inVista.Select((b, i) => (Control)new RigaBrano(app, b, brani, i + 1, selezione: selezione, idRiga: $"{i}")));
         return Pila(8, testa, righe);
     }
 
@@ -47,11 +50,13 @@ public sealed class VistaArtista : PaginaCheScorre
     PaginaArtista? pagina;
     string? mancante;
     bool seguito, tuttiIBrani, tuttiIDischi;
+    readonly SelezioneBrani selezione = new();
 
     public VistaArtista(AppModel app, string id) : base(app)
     {
         this.id = id;
         this.Osserva(app.Lettore, Ricostruisci, nameof(Lettore.Corrente), nameof(Lettore.Suonando));
+        selezione.EscDa(this);
         Lavori.Avvia(Leggi);
     }
 
@@ -82,7 +87,7 @@ public sealed class VistaArtista : PaginaCheScorre
         comandi.Margin = new Thickness(0, 22, 0, 0);
         var sezioni = Pila(26);
         sezioni.Margin = new Thickness(0, 24, 0, 0);
-        if (p.Brani.Count > 0) sezioni.Children.Add(ElenchiCatalogo.Brani(App, "Popular", p.Brani, 5, tuttiIBrani, () => { tuttiIBrani = !tuttiIBrani; Ricostruisci(); }));
+        if (p.Brani.Count > 0) sezioni.Children.Add(ElenchiCatalogo.Brani(App, "Popular", p.Brani, 5, tuttiIBrani, () => { tuttiIBrani = !tuttiIBrani; Ricostruisci(); }, selezione));
         if (p.Album.Count > 0) sezioni.Children.Add(Dischi(p.Album));
         if (p.Simili.Count > 0) sezioni.Children.Add(Pila(14, TitoloSezione("Similar"), ElenchiCatalogo.Artisti(App, p.Simili)));
         return Pila(0, testa, comandi, sezioni);
@@ -121,11 +126,13 @@ public sealed class VistaGenere : PaginaCheScorre
     Charts? letto;
     string? mancante;
     bool tuttiIBrani;
+    readonly SelezioneBrani selezione = new();
 
     public VistaGenere(AppModel app, Genre genere) : base(app)
     {
         this.genere = genere;
         this.Osserva(app.Lettore, Ricostruisci, nameof(Lettore.Corrente), nameof(Lettore.Suonando));
+        selezione.EscDa(this);
         Lavori.Avvia(Leggi);
     }
 
@@ -147,7 +154,7 @@ public sealed class VistaGenere : PaginaCheScorre
             comandi.Margin = new Thickness(0, 20, 0, 0);
             var sezioni = Pila(26);
             sezioni.Margin = new Thickness(0, 24, 0, 0);
-            if (l.Tracks.Count > 0) sezioni.Children.Add(ElenchiCatalogo.Brani(App, "Top songs", l.Tracks, 10, tuttiIBrani, () => { tuttiIBrani = !tuttiIBrani; Ricostruisci(); }));
+            if (l.Tracks.Count > 0) sezioni.Children.Add(ElenchiCatalogo.Brani(App, "Top songs", l.Tracks, 10, tuttiIBrani, () => { tuttiIBrani = !tuttiIBrani; Ricostruisci(); }, selezione));
             if (l.Albums.Count > 0)
             {
                 var griglia = new GrigliaSchede { Righe = 2 };

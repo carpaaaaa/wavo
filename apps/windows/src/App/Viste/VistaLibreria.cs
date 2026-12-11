@@ -20,6 +20,7 @@ public sealed class VistaLibreria : PaginaCheScorre
     IReadOnlyList<Album> album = [];
     IReadOnlyList<Artist> artisti = [];
     bool letta;
+    readonly SelezioneBrani selezione = new();
 
     Scaffale Scaffale => App.Scaffale;
 
@@ -27,6 +28,7 @@ public sealed class VistaLibreria : PaginaCheScorre
     {
         this.Osserva(app.Scaffale, () => Lavori.Avvia(Leggi), nameof(Scaffale.Versione), nameof(Scaffale.Cuori));
         this.Osserva(app.Scaffale, Ricostruisci, nameof(Scaffale.SchedaAperta));
+        selezione.EscDa(this);
         Lavori.Avvia(Leggi);
     }
 
@@ -91,8 +93,11 @@ public sealed class VistaLibreria : PaginaCheScorre
         return griglia;
     }
 
-    Control SchedaBrani() => brani.Count == 0 ? Vuota("Songs you like show up here")
-        : RigaBrano.Colonna(brani.Select(b => (Control)new RigaBrano(App, b, brani)));
+    Control SchedaBrani()
+    {
+        selezione.Elenco = brani.Select(b => new SelezioneBrani.Voce(b.Key, b)).ToList();
+        return brani.Count == 0 ? Vuota("Songs you like show up here") : RigaBrano.Colonna(brani.Select(b => (Control)new RigaBrano(App, b, brani, selezione: selezione)));
+    }
 
     Control SchedaAlbum()
     {

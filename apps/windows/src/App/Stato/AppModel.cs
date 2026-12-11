@@ -5,10 +5,13 @@ using PlayerModels;
 
 namespace App.Stato;
 
-public enum TipoPagina { Home, Cerca, Libreria, Amici, Classifica, Profilo, Suono, Impostazioni, Playlist, Album, Artista, Persona, Genere, Stanze }
+public enum TipoPagina { Home, Cerca, Libreria, Amici, Classifica, Profilo, Suono, Impostazioni, Playlist, Album, Artista, Persona, Genere, Stanze, Radio }
 
-/// <summary>Dove siamo. Le pagine con un argomento: playlist, album, artista e persona per id o handle, il genere.</summary>
-public sealed record Pagina(TipoPagina Tipo, string? Id = null, Genre? Genere = null)
+/// <summary>
+/// Dove siamo. Le pagine con un argomento: playlist, album, artista e persona per id o handle, il genere, il brano di
+/// una radio.
+/// </summary>
+public sealed record Pagina(TipoPagina Tipo, string? Id = null, Genre? Genere = null, Track? Brano = null)
 {
     public static readonly Pagina Home = new(TipoPagina.Home);
     public static readonly Pagina Cerca = new(TipoPagina.Cerca);
@@ -25,6 +28,11 @@ public sealed record Pagina(TipoPagina Tipo, string? Id = null, Genre? Genere = 
     public static Pagina Artista(string id) => new(TipoPagina.Artista, id);
     public static Pagina Persona(string handle) => new(TipoPagina.Persona, handle);
     public static Pagina DelGenere(Genre genere) => new(TipoPagina.Genere, genere.Id.ToString(), genere);
+    /// <summary>La radio di un brano: lui e poi canzoni simili (<c>VistaRadio</c>). Due radio sono la stessa se il brano è lo stesso.</summary>
+    public static Pagina Radio(Track brano) => new(TipoPagina.Radio, brano.Key, Brano: brano);
+
+    public bool Equals(Pagina? altra) => altra is not null && Tipo == altra.Tipo && Id == altra.Id && Equals(Genere, altra.Genere);
+    public override int GetHashCode() => HashCode.Combine(Tipo, Id, Genere);
 }
 
 /// <summary>Quello che si apre sopra la finestra come foglio.</summary>
@@ -34,10 +42,10 @@ public sealed record Foglio(string Tipo, string? Id = null)
     public static readonly Foglio Importa = new("importa");
     public static readonly Foglio NuovaPlaylist = new("nuovaPlaylist");
     public static Foglio ModificaPlaylist(string id) => new("modificaPlaylist", id);
-    /// <summary>Una playlist nuova che nasce con dentro questo brano (dal selettore «Add to playlist»).</summary>
-    public static Foglio NuovaPlaylistCon(PlayerModels.Track brano) => new("nuovaPlaylist") { Brano = brano };
-    /// <summary>Il brano che la playlist nuova deve contenere subito.</summary>
-    public PlayerModels.Track? Brano { get; init; }
+    /// <summary>Una playlist nuova che nasce con dentro dei brani (dal selettore «Add to playlist», o dal menu di più brani).</summary>
+    public static Foglio NuovaPlaylistCon(params IReadOnlyList<PlayerModels.Track> brani) => new("nuovaPlaylist") { Brani = brani };
+    /// <summary>I brani che la playlist nuova deve contenere subito.</summary>
+    public IReadOnlyList<PlayerModels.Track>? Brani { get; init; }
 }
 
 /// <summary>Una domanda prima di un gesto che non si può disfare (<c>.alert</c> sul Mac): titolo, spiegazione, il tasto che fa.</summary>
@@ -191,6 +199,8 @@ public sealed class AppModel : Osservabile
             var gusti = Taste.TopArtists(Cronologia.Ascolti, limit: 6).Select(w => w.Artist).ToList();
             return nucleo.Consigli.MoreAsync(dopo, evitando, quanti, gusti, recenti);
         };
+        // la radio di un brano: canzoni simili scelte solo su di lui, non sui gusti
+        TrovaRadio = (seme, quanti) => nucleo.Consigli.MoreAsync(seme, new HashSet<string> { SongIdentity.Key(seme) }, quanti, [], new HashSet<string>());
         // le sorgenti vere stanno nel lettore; l'importazione scrive nella libreria di questa app
         Servizi.Impostazioni = new ImpostazioniVere(Lettore, Servizi.Impostazioni, this);
         Lettore.Cartella = Path.Combine(cartella, "Sorgenti");
@@ -278,6 +288,63 @@ public sealed class AppModel : Osservabile
         if (Preferenze.Testo("eqPerUscita") is not { } testo) return null;
         try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, EQSettings>>(testo, PlayerModels.Json.Options); }
         catch (Exception) { return null; }
+    }
+
+    // MARK: Radio
+
+    /// <summary>
+    /// Quanti brani simili ha una radio, oltre al brano da cui parte. Sul catalogo vero (8 dic) cinquanta arrivano in 1-3
+    /// secondi e restano vicini al brano.
+    /// </summary>
+    public const int BraniRadio = 50;
+    /// <summary>Chi trova le canzoni simili per la radio: il catalogo vero dopo <see cref="Accendi"/>, nelle prove uno finto.</summary>
+    public Func<Track, int, Task<IReadOnlyList<Track>>>? TrovaRadio { get; set; }
+    /// <summary>Le radio già trovate: la pagina riaperta (indietro, avanti) non le richiede.</summary>
+    readonly Dictionary<string, IReadOnlyList<Track>> radioPronte = [];
+    readonly Dictionary<string, Task<IReadOnlyList<Track>>> radioInArrivo = [];
+
+    /// <summary>
+    /// La radio di un brano: il brano e poi canzoni simili. Vuota se il catalogo non risponde (o non c'è chi le trova).
+    /// Una domanda già partita per lo stesso brano non ne fa partire un'altra.
+    /// </summary>
+    public async Task<IReadOnlyList<Track>> Radio(Track seme)
+    {
+        if (radioPronte.TryGetValue(seme.Key, out var pronta)) return pronta;
+        if (!radioInArrivo.TryGetValue(seme.Key, out var compito))
+        {
+            if (TrovaRadio is not { } trova) return [];
+            compito = ChiediRadio(trova, seme);
+            radioInArrivo[seme.Key] = compito;
+        }
+        return await compito;
+    }
+
+    async Task<IReadOnlyList<Track>> ChiediRadio(Func<Track, int, Task<IReadOnlyList<Track>>> trova, Track seme)
+    {
+        IReadOnlyList<Track> simili;
+        try { simili = await trova(seme, BraniRadio); }
+        catch (Exception) { simili = []; }
+        radioInArrivo.Remove(seme.Key);
+        if (simili.Count == 0) return [];
+        IReadOnlyList<Track> lista = [seme, .. simili.Where(b => b.Key != seme.Key)];
+        radioPronte[seme.Key] = lista;
+        return lista;
+    }
+
+    /// <summary>
+    /// «Play radio»: apre la radio del brano e la fa partire subito dal brano stesso; i simili entrano in coda appena
+    /// arrivano (se nel frattempo non è partito altro).
+    /// </summary>
+    public void SuonaRadio(Track seme)
+    {
+        Vai(Pagina.Radio(seme));
+        if (radioPronte.TryGetValue(seme.Key, out var pronta)) { Lettore.Suona(seme, pronta); return; }
+        Lettore.Suona(seme);
+        Lavori.Avvia(async () =>
+        {
+            var lista = await Radio(seme);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => Lettore.ContinuaCon(lista.Skip(1).ToList(), seme));
+        });
     }
 
     public void Vai(Pagina nuova)

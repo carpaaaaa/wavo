@@ -24,6 +24,7 @@ public sealed class VistaCerca : PaginaCheScorre
     bool inCorso;
     bool tuttiIBrani;
     CancellationTokenSource? ricerca;
+    readonly SelezioneBrani selezione = new();
 
     string TestoCercato => App.Ricerca.Trim();
 
@@ -33,6 +34,7 @@ public sealed class VistaCerca : PaginaCheScorre
         cercato = app.Scaffale.UltimaRicerca?.Testo ?? "";
         this.Osserva(app, () => Cerca(TestoCercato), nameof(AppModel.Ricerca));
         Lavori.Avvia(app.Scaffale.Prepara);
+        selezione.EscDa(this);
         Cerca(TestoCercato);
     }
 
@@ -95,7 +97,9 @@ public sealed class VistaCerca : PaginaCheScorre
     {
         var titolo = TitoloConAzione("Songs", brani.Count > 6 ? (tuttiIBrani ? "Show less" : "Show all") : null, () => { tuttiIBrani = !tuttiIBrani; Ricostruisci(); });
         // senza coda: dopo il brano scelto parte la sua radio (canzoni simili), non il resto dei risultati
-        var righe = RigaBrano.Colonna((tuttiIBrani ? brani : brani.Take(6)).Select(b => (Control)new RigaBrano(App, b)));
+        var inVista = (tuttiIBrani ? brani : brani.Take(6)).ToList();
+        selezione.Elenco = inVista.Select(b => new SelezioneBrani.Voce(b.Key, b)).ToList();
+        var righe = RigaBrano.Colonna(inVista.Select(b => (Control)new RigaBrano(App, b, selezione: selezione)));
         return Pila(8, titolo, righe);
     }
 

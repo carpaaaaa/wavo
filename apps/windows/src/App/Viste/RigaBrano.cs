@@ -13,6 +13,7 @@ namespace App.Viste;
 
 /// <summary>
 /// Un brano in una lista. Due clic lo fanno partire, con la lista intorno come coda; il tasto destro apre il menu.
+/// Con una <see cref="SelezioneBrani"/>, Ctrl-clic e Maiusc-clic la scelgono insieme ad altre (vedi SceltaBrani.cs).
 ///
 /// La riga sporge di 10 punti a destra e a sinistra del contenuto: così numeri, copertine e durate stanno sulla stessa
 /// linea dei titoli della pagina, e il fondo che compare passando sopra ha aria intorno. Chi la usa mette le righe in
@@ -33,6 +34,9 @@ public sealed class RigaBrano : Border
     readonly Action? togli;
     /// <summary>Per i brani consigliati in fondo a una playlist: il tasto «+» che li aggiunge a quella playlist.</summary>
     readonly Action? aggiungiQui;
+    readonly SelezioneBrani? selezione;
+    /// <summary>Come la conosce la selezione: l'id della voce nella playlist, o il brano.</summary>
+    readonly string chi;
     readonly Panel segnoPosto = new() { Width = 24 };
     readonly Panel tastoCopertina = new();
     PulsanteIcona cuore = null!;
@@ -42,11 +46,13 @@ public sealed class RigaBrano : Border
 
     bool InCorso => app.Lettore.Corrente?.Key == brano.Key;
     bool Piace => app.Lettore.Preferiti.Contains(brano.Key);
+    bool Scelta => selezione?.Contiene(chi) == true;
 
     public RigaBrano(AppModel app, Track brano, IReadOnlyList<Track>? coda = null, int? numero = null, bool copertina = true, bool artista = true,
                      bool album = true, bool colonnaPersona = false, Persona? persona = null, DateTimeOffset? quando = null, Action? togli = null,
-                     Action? aggiungiQui = null)
+                     Action? aggiungiQui = null, SelezioneBrani? selezione = null, string? idRiga = null)
     {
+        this.selezione = selezione; chi = idRiga ?? brano.Key;
         this.app = app; this.brano = brano; this.coda = coda ?? []; this.numero = numero; this.copertina = copertina;
         this.artista = artista; this.album = album; this.colonnaPersona = colonnaPersona; this.persona = persona; this.quando = quando; this.togli = togli; this.aggiungiQui = aggiungiQui;
         Padding = new Thickness(Sporgenza, 0);
@@ -62,7 +68,29 @@ public sealed class RigaBrano : Border
         this.FondoMorbido();
         PointerEntered += (_, _) => Sopra(true);
         PointerExited += (_, _) => Sopra(false);
-        DoubleTapped += (_, _) => Suona();
+        // con Ctrl o Maiusc il doppio clic sceglie, non fa partire
+        DoubleTapped += (_, e) => { if (selezione is null || e.KeyModifiers == KeyModifiers.None) Suona(); };
+        if (selezione is not null)
+        {
+            // Ctrl e Maiusc valgono su tutta la riga, anche sopra il nome del disco (un link) e i tasti: il clic si prende
+            // prima di loro, così non porta via dalla pagina. Conta anche il secondo di due clic svelti: due Ctrl-clic sulla
+            // stessa riga la scelgono e la tolgono.
+            AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Meta)) == 0) return;
+                selezione.Clic(chi, e.KeyModifiers);
+                e.Handled = true;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            // il clic semplice sulla riga (non sui suoi tasti, che lo tengono per sé) lascia la scelta; il secondo di un
+            // doppio clic fa partire il brano e basta
+            PointerPressed += (_, e) =>
+            {
+                if (e.ClickCount == 1 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) selezione.Clic(chi, e.KeyModifiers);
+            };
+            // la selezione vive quanto la pagina, la riga si rifà spesso: si ascoltano solo finché sono in vista
+            AttachedToVisualTree += (_, _) => { selezione.Cambiata += Accendi; Accendi(); };
+            DetachedFromVisualTree += (_, _) => selezione.Cambiata -= Accendi;
+        }
         Avalonia.Automation.AutomationProperties.SetName(this, $"{brano.Title}, {brano.ArtistLine}");
     }
 
@@ -123,11 +151,19 @@ public sealed class RigaBrano : Border
         anticipo?.Dispose();
         anticipo = dentro ? Avalonia.Threading.DispatcherTimer.RunOnce(() => { if (sopra) app.Lettore.Anticipa(brano); }, TimeSpan.FromMilliseconds(250)) : null;
         var acceso = dentro || tastoPlaylist.Aperto;
-        if (acceso) this.Fondo("Piano"); else Background = Brushes.Transparent;
+        Accendi();
         cuore.Opacity = Piace || acceso ? 1 : 0;
         tastoCoda.Visibile = acceso;
         tastoPlaylist.Visibile = acceso;
         Segno();
+    }
+
+    /// <summary>Il fondo: più deciso se la riga è scelta, leggero sotto il puntatore, niente altrimenti.</summary>
+    void Accendi()
+    {
+        if (Scelta) this.Fondo("Scelta");
+        else if (sopra || tastoPlaylist.Aperto) this.Fondo("Piano");
+        else Background = Brushes.Transparent;
     }
 
     /// <summary>Davanti alla riga: il numero, le barrette se è il brano in corso, il tasto per ascoltare passando sopra.</summary>
@@ -186,7 +222,7 @@ public sealed class RigaBrano : Border
         return posto;
     }
 
-    ContextMenu Menu(Action? togli) => MenuBrano.Nuovo(app, brano, Suona, togli);
+    ContextMenu Menu(Action? togli) => MenuBrano.Nuovo(app, brano, Suona, togli, selezione, chi);
 
     void Suona() => app.Lettore.Suona(brano, coda);
 

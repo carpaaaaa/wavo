@@ -27,6 +27,8 @@ public sealed class VistaRaccolta : PaginaCheScorre
     /// <summary>Per un album: se sta nella libreria.</summary>
     bool salvato;
     ContentControl elenco = new();
+    /// <summary>I brani scelti con Ctrl-clic e Maiusc-clic, per aggiungerli o toglierli tutti insieme.</summary>
+    readonly SelezioneBrani selezione = new();
     /// <summary>I brani consigliati in fondo a una mia playlist, quelli già mostrati (il ricaricamento non li ripete) e se se ne cercano.</summary>
     IReadOnlyList<Track> consigliati = [];
     readonly HashSet<string> consigliatiVisti = [];
@@ -45,6 +47,7 @@ public sealed class VistaRaccolta : PaginaCheScorre
         // una playlist si rilegge quando la libreria cambia; un album resta quello
         if (tipo == TipoRaccolta.Playlist) this.Osserva(app.Scaffale, () => Lavori.Avvia(Leggi), nameof(Scaffale.Versione));
         this.Osserva(app.Lettore, Ricostruisci, nameof(Lettore.Corrente), nameof(Lettore.Suonando));
+        selezione.EscDa(this);
         Lavori.Avvia(Leggi);
     }
 
@@ -78,7 +81,8 @@ public sealed class VistaRaccolta : PaginaCheScorre
         if (raccolta is not { } r) return new Panel();
         var comandi = Comandi(r);
         comandi.Margin = new Thickness(0, 22, 0, 0);
-        elenco = new ContentControl { Content = Elenco(r), Margin = new Thickness(0, 14, 0, 0) };
+        // il ContentControl ritaglia ai suoi bordi: le righe sporgono di 10 ai lati e il fondo acceso restava tagliato
+        elenco = new ContentControl { Content = Elenco(r), Margin = new Thickness(0, 14, 0, 0), ClipToBounds = false };
         return Pila(0, Intestazione(r), comandi, elenco, Consigli());
     }
 
@@ -275,9 +279,12 @@ public sealed class VistaRaccolta : PaginaCheScorre
         if (voci.Count == 0) return Nota(r.Mia ? "Still empty. Search for a song and add it from its menu" : "Nothing here yet");
         if (righe.Count == 0) return Nota($"Nothing matching “{cercato}”");
         var brani = Brani;
+        // si sceglie fra le righe che si vedono, nel loro ordine
+        selezione.Elenco = righe.Select(x => new SelezioneBrani.Voce(x.v.Id, x.v.Brano)).ToList();
+        selezione.Togli = r.Mia ? Togli : null;
         return RigaBrano.Colonna(righe.Select(x => (Control)new RigaBrano(App, x.v.Brano, brani, x.i + 1, copertina: tipo == TipoRaccolta.Playlist,
             artista: tipo == TipoRaccolta.Playlist || x.v.Brano.ArtistLine != r.Sottotitolo, album: tipo == TipoRaccolta.Playlist, colonnaPersona: persone,
-            persona: x.v.AggiuntoDa, quando: x.v.AggiuntoIl, togli: r.Mia ? () => Togli(x.v) : null)));
+            persona: x.v.AggiuntoDa, quando: x.v.AggiuntoIl, togli: r.Mia ? () => Togli([x.v.Id]) : null, selezione: selezione, idRiga: x.v.Id)));
     }
 
     static Control Nota(string testo)
@@ -321,13 +328,15 @@ public sealed class VistaRaccolta : PaginaCheScorre
         });
     }
 
-    void Togli(VoceRaccolta voce)
+    /// <summary>Toglie dalla playlist le voci con questi id: una dal menu del brano, più d'una dal menu dei brani scelti.</summary>
+    void Togli(IReadOnlyList<string> ids)
     {
-        voci.RemoveAll(v => v.Id == voce.Id);
+        var via = ids.ToHashSet();
+        voci.RemoveAll(v => via.Contains(v.Id));
         Ricostruisci();
         Lavori.Avvia(async () =>
         {
-            await App.Servizi.Libreria.Togli([voce.Id], id);
+            await App.Servizi.Libreria.Togli(ids, id);
             await App.Scaffale.Cambiata();
         });
     }

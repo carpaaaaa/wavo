@@ -72,7 +72,7 @@ public class PlaylistSenzaDoppioni
         app.Servizi.Libreria = libreria;
         var brano = new Track { Key = "isrc:TEST00000009", Title = "Uno", Artists = [new ArtistRef("Artista")], DurationMs = 180_000 };
         var chiuso = false;
-        var foglio = new FoglioPlaylist(app, id: null, chiudi: () => chiuso = true, conBrano: brano);
+        var foglio = new FoglioPlaylist(app, id: null, chiudi: () => chiuso = true, conBrani: [brano]);
         var finestra = new Window { Width = 700, Height = 800, Content = foglio };
         finestra.Show();
         // il nome si scrive nella casella, come farebbe una persona

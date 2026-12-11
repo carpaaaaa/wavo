@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using App.Stato;
+using App.Viste;
 using PlayerModels;
 using static App.Design.Ui;
 
@@ -264,15 +265,21 @@ public sealed class SceltaPlaylist : UserControl
 
 /// <summary>
 /// Le voci del menu di un brano, uguali sulle righe e sulle schede: ascoltare, metterlo in coda o in una playlist, il
-/// cuore, andare al disco o all'artista. Le playlist si leggono quando il menu si apre: così la spunta è aggiornata.
+/// cuore, una radio che parte da lì, andare al disco o all'artista. Le playlist si leggono quando il menu si apre: così
+/// la spunta è aggiornata. Se la riga è fra più brani scelti, il menu vale per tutti (<see cref="MenuBrani"/>).
 /// </summary>
 public static class MenuBrano
 {
-    public static ContextMenu Nuovo(AppModel app, Track brano, Action suona, Action? togli = null)
+    public static ContextMenu Nuovo(AppModel app, Track brano, Action suona, Action? togli = null, SelezioneBrani? selezione = null, string? chi = null)
     {
         var menu = new ContextMenu();
-        menu.Opening += (_, _) => Riempi(menu, app, brano, suona, togli);
-        Riempi(menu, app, brano, suona, togli);
+        void Prepara()
+        {
+            if (selezione is not null && selezione.Vale(chi ?? brano.Key)) MenuBrani.Riempi(menu, app, selezione);
+            else Riempi(menu, app, brano, suona, togli);
+        }
+        menu.Opening += (_, _) => Prepara();
+        Prepara();
         return menu;
     }
 
@@ -304,6 +311,8 @@ public static class MenuBrano
         menu.Items.Add(new Separator());
         menu.Items.Add(Voce(piace ? "Unlike" : "Like", () => app.Scaffale.AlternaPreferito(brano)));
         menu.Items.Add(new Separator());
+        // in una jam la coda è della stanza: la radio no
+        if (app.Servizi.Jam.Stato is null) menu.Items.Add(Voce("Play radio", () => app.SuonaRadio(brano)));
         menu.Items.Add(Voce("Go to album", () => { if (brano.Album?.Id is { } id) app.Vai(Pagina.Album(id)); }, brano.Album?.Id is not null));
         menu.Items.Add(Voce("Go to artist", () => { if (brano.Artists.FirstOrDefault()?.Id is { } id) app.Vai(Pagina.Artista(id)); }, brano.Artists.FirstOrDefault()?.Id is not null));
         if (togli is not null)
