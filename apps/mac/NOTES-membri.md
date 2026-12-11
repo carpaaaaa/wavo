@@ -12,10 +12,10 @@ Due regole, dalla seconda scelta di carpa del 30 novembre 2026 («le stanze pubb
 paga 5 al mese; chi paga 5 al mese ha la personalizzazione del profilo»):
 
 - **Personalizzazione del profilo** (bordo, temi dell'anello, immagine dietro la scheda): chi ha il badge `member`
-  (qualsiasi livello, finché la membership dura) o il badge `founder`. Gli altri badge (`supporter`, `founder_friend`,
-  `contributor`, ...) no. È `Profilo.membro`.
+  (qualsiasi livello, finché la membership dura) o i badge `founder` e `founder_friend` (nelle app «GOAT», dall'11
+  dicembre 2026). Gli altri badge (`supporter`, `contributor`, ...) no. È `Profilo.membro`.
 - **Stanze pubbliche** (titolo, riga, «Show in Rooms for you»): qualsiasi sostegno, cioè `supporter` (una donazione
-  qualsiasi, per sempre), `member`, `founder` o `contributor`. Chi è membro le ha sempre. È `Profilo.stanzePubbliche`.
+  qualsiasi, per sempre), `member`, `founder`, `founder_friend` o `contributor`. Chi è membro le ha sempre. È `Profilo.stanzePubbliche`.
 - Il mio diritto: `perks: { member, rooms }` di `GET /v1/me` e di `PATCH /v1/me`. Sta ACCANTO a `user`, non dentro. Se
   manca tutto `perks` (server di prima, che non conosce i bonus) il mio profilo vale come NON membro e senza stanze per
   tutto quello che scrive sul server: foglio coi lucchetti, pannello della jam senza titolo, anche con i badge giusti.

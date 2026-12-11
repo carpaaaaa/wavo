@@ -22,7 +22,7 @@ struct Badge: Identifiable, Hashable {
     var aspetto: Aspetto {
         switch id {
         case "founder": .init(nome: "Founder", spiegazione: "Started the app")
-        case "founder_friend": .init(nome: "Founder's friend", spiegazione: "Here from day one")
+        case "founder_friend": .init(nome: "GOAT", spiegazione: "Greatest of all time")
         case "supporter": .init(nome: "Supporter", spiegazione: "Bought the project a coffee")
         case "member": .init(nome: "Member" + (livello.map { ", tier \($0)" } ?? ""), spiegazione: "Supports the project every month")
         case "contributor": .init(nome: "Contributor", spiegazione: "Helped build the app")
@@ -190,10 +190,11 @@ struct Profilo: Hashable {
     /// Vero se l'immagine sta dietro tutta la scheda («Whole card»): c'è un'immagine e chi ha il profilo è membro.
     var schedaIntera: Bool { membro && sfondo != nil }
 
-    /// Vero se i badge danno i bonus dei membri (member o founder): per i profili degli altri e per i dati di prova.
-    static func membro(_ badge: [Badge]) -> Bool { badge.contains { $0.id == "member" || $0.id == "founder" } }
+    /// Vero se i badge danno i bonus dei membri (member, founder o founder_friend, cioè GOAT): per i profili degli altri
+    /// e per i dati di prova.
+    static func membro(_ badge: [Badge]) -> Bool { badge.contains { ["member", "founder", "founder_friend"].contains($0.id) } }
     /// Vero se i badge aprono le stanze pubbliche: qualsiasi sostegno (per i dati di prova; `Perks.roomBadges` sul server).
-    static func stanzePubbliche(_ badge: [Badge]) -> Bool { badge.contains { ["supporter", "member", "founder", "contributor"].contains($0.id) } }
+    static func stanzePubbliche(_ badge: [Badge]) -> Bool { badge.contains { ["supporter", "member", "founder", "founder_friend", "contributor"].contains($0.id) } }
 }
 
 /// Il mio profilo: la scheda, la stagione in corso, la vetrina e le playlist pubbliche.

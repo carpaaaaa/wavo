@@ -154,9 +154,10 @@ public struct ProfilePlate: Codable, Hashable, Sendable {
 }
 
 /// I bonus dell'account, in due regole (dal 30 novembre 2026):
-/// - `member`, la personalizzazione del profilo: la membership di Buy Me a Coffee (qualsiasi livello) o il badge founder;
+/// - `member`, la personalizzazione del profilo: la membership di Buy Me a Coffee (qualsiasi livello) o i badge founder e
+///   founder_friend («GOAT», tutto sbloccato gratis dall'11 dicembre 2026);
 /// - `rooms`, le stanze pubbliche (titolo, riga, «Rooms for you»): qualsiasi sostegno, cioè supporter (una donazione
-///   qualsiasi), member, founder o contributor.
+///   qualsiasi), member, founder, founder_friend o contributor.
 public struct Perks: Codable, Hashable, Sendable {
     public var member: Bool
     public var rooms: Bool
@@ -174,9 +175,9 @@ public struct Perks: Codable, Hashable, Sendable {
     }
 
     /// I badge che danno i bonus dei membri; ne basta uno. Per i profili degli altri il client decide da qui.
-    public static let badges: Set<BadgeID> = [.member, .founder]
+    public static let badges: Set<BadgeID> = [.member, .founder, .founderFriend]
     /// I badge che aprono le stanze pubbliche; ne basta uno.
-    public static let roomBadges: Set<BadgeID> = [.supporter, .member, .founder, .contributor]
+    public static let roomBadges: Set<BadgeID> = [.supporter, .member, .founder, .founderFriend, .contributor]
 
     /// Il diritto letto dai badge, quando il server non dice `perks` (i profili degli altri, un server di prima).
     public static func fromBadges(_ owned: [Badge]) -> Perks {
@@ -452,7 +453,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         createdAt = try c.decode(ServerTime.self, forKey: .createdAt)
     }
 
-    /// Vero se dai badge risulta il diritto ai bonus dei membri (member o founder).
+    /// Vero se dai badge risulta il diritto ai bonus dei membri (member, founder o founder_friend).
     public var hasMemberPerks: Bool { Perks.fromBadges(badges).member }
 
     /// Lo stesso utente com'è dentro agli elenchi.

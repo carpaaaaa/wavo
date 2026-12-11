@@ -44,7 +44,8 @@ import PlayerModels
         func badge(_ id: BadgeID) -> Badge { Badge(id: id, awardedAt: ServerTime(milliseconds: 0)) }
         #expect(Perks.fromBadges([badge(.member)]).member)
         #expect(Perks.fromBadges([badge(.founder)]).member)
-        #expect(!Perks.fromBadges([badge(.supporter), badge(.founderFriend), badge(.earlySupporter)]).member)
+        #expect(Perks.fromBadges([badge(.founderFriend)]).member)
+        #expect(!Perks.fromBadges([badge(.supporter), badge(.earlySupporter)]).member)
         #expect(!Perks.fromBadges([]).member)
         // `perks` del server vince sui badge: un membro scaduto ha ancora il badge? lo decide il server
         let json = ##"{"perks":{"member":false},"counts":{},"handle_changes_left":0,"user":{"id":"u","handle":"x","created_at":0,"privacy":{},"badges":[{"id":"member","awarded_at":0,"tier":1}]}}"##
@@ -55,11 +56,14 @@ import PlayerModels
 
     @Test func stanzePubblicheConQualsiasiSostegno() throws {
         func badge(_ id: BadgeID) -> Badge { Badge(id: id, awardedAt: ServerTime(milliseconds: 0)) }
-        // dai badge: supporter e contributor aprono le stanze, non il profilo; founder_friend niente
+        // dai badge: supporter e contributor aprono le stanze, non il profilo; founder_friend («GOAT») tutto; early_supporter niente
         #expect(Perks.fromBadges([badge(.supporter)]) == Perks(member: false, rooms: true))
         #expect(Perks.fromBadges([badge(.contributor)]) == Perks(member: false, rooms: true))
         #expect(Perks.fromBadges([badge(.member)]) == Perks(member: true, rooms: true))
-        #expect(Perks.fromBadges([badge(.founderFriend), badge(.earlySupporter)]) == Perks(member: false, rooms: false))
+        #expect(Perks.fromBadges([badge(.founderFriend)]) == Perks(member: true, rooms: true))
+        #expect(Perks.fromBadges([badge(.earlySupporter)]) == Perks(member: false, rooms: false))
+        #expect(AvatarDecoration.gems.isUnlocked(by: [badge(.founderFriend)]))
+        #expect(AvatarDecoration.orbit.isUnlocked(by: [badge(.founderFriend)]))
         // dal server: un donatore
         func me(_ perks: String, badges: String = "[]") throws -> Me {
             let json = ##"{"perks":\##(perks),"counts":{},"handle_changes_left":0,"user":{"id":"u","handle":"x","created_at":0,"privacy":{},"badges":\##(badges)}}"##

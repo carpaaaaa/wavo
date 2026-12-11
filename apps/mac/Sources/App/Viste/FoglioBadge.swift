@@ -340,7 +340,7 @@ struct FoglioBadge: View {
     static func comeOttenerlo(_ id: String) -> String {
         switch id {
         case "founder": "Given to the person who started the app."
-        case "founder_friend": "Given by the founder to the friends who were there from day one."
+        case "founder_friend": "Given by the founder to a few friends. It unlocks every profile perk and public rooms."
         case "early_supporter": "For the first 100 people who joined."
         case "supporter": "Buy the project a coffee to support it. It opens public rooms."
         case "member": "Support the project every month: public rooms and profile themes. Higher tiers give more."

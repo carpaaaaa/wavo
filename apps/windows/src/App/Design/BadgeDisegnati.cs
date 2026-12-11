@@ -571,11 +571,32 @@ static class Fa
         ]),
     ];
 
-    public static Nodo[] FounderFriend() =>
-    [
-        Muove(Moto.Giro, 10, 13.5, [Forma(Stella(10, 13.5, 8.6), Rosa)]),
-        Muove(Moto.Brilla(0.6, 0.1, false), 18.6, 5.4, [Forma(Stella(18.6, 5.4, 4.4), Tinta(0xD9558F))]),
-    ];
+    /// <summary>
+    /// GOAT (id founder_friend): la capra Rosa della tavola del badge GOAT (scelta di carpa, 11 dicembre 2026). Testa di
+    /// fronte nel rosa del badge di prima, corna d'oro, barbetta e la stellina di prima. Passandoci sopra scuote la testa
+    /// e la stella brilla.
+    /// </summary>
+    public static Nodo[] FounderFriend()
+    {
+        var corno = Sfuma(0xFFE39A, 0xDE9C2A);
+        static Geometry Narice(double cx) => new EllipseGeometry(new Rect(cx - 0.45, 16.04, 0.9, 0.72));
+        return
+        [
+            Muove(Moto.Cenno, 12, 20, [
+                Forma(P("M9.6 7.2C9 5.1 7.6 3.8 5.6 3.4c1.1 1.1 1.8 2.6 2.1 4.6z"), corno),
+                Forma(P("M14.4 7.2c.6-2.1 2-3.4 4-3.8-1.1 1.1-1.8 2.6-2.1 4.6z"), corno),
+                Forma(P("M7.8 9.6C6 8.9 3.9 9.3 2.4 10.8c1.7 1.1 3.8 1.1 5.6.2z"), Tinta(0xE56CA2)),
+                Forma(P("M16.2 9.6c1.8-.7 3.9-.3 5.4 1.2-1.7 1.1-3.8 1.1-5.6.2z"), Tinta(0xE56CA2)),
+                Forma(P("M10.7 18.2c.2 1.8.7 3.2 1.3 4 .6-.8 1.1-2.2 1.3-4z"), Tinta(0xD9558F)),
+                Forma(P("M7.3 8.8c0-1.9 2-2.7 4.7-2.7s4.7.8 4.7 2.7c0 3.6-1.2 6.6-2.3 8.5-.6 1.1-1.4 1.6-2.4 1.6s-1.8-.5-2.4-1.6c-1.1-1.9-2.3-4.9-2.3-8.5z"), Rosa),
+                Forma(Rett(8.9, 10.8, 1.9, 1, 0.5), Tinta(0x5B1D3B)),
+                Forma(Rett(13.2, 10.8, 1.9, 1, 0.5), Tinta(0x5B1D3B)),
+                Forma(Narice(11.1), Tinta(0xA83A6C)),
+                Forma(Narice(12.9), Tinta(0xA83A6C)),
+            ]),
+            Muove(Moto.Brilla(0.6, 0.1, false), 21.2, 6.4, [Forma(Stella(21.2, 6.4, 2), Tinta(0xD9558F))]),
+        ];
+    }
 
     public static Nodo[] EarlySupporter() =>
     [

@@ -347,7 +347,7 @@ public sealed class FoglioBadge : UserControl
     public static string ComeOttenerlo(string id) => id switch
     {
         "founder" => "Given to the person who started the app.",
-        "founder_friend" => "Given by the founder to the friends who were there from day one.",
+        "founder_friend" => "Given by the founder to a few friends. It unlocks every profile perk and public rooms.",
         "early_supporter" => "For the first 100 people who joined.",
         "supporter" => "Buy the project a coffee to support it.",
         "member" => "Support the project every month. Higher tiers give more.",

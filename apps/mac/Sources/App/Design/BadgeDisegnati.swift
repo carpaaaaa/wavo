@@ -643,10 +643,26 @@ private enum Fa {
         ])]
     }
 
+    /// GOAT (id founder_friend): la capra Rosa della tavola del badge GOAT (scelta di carpa, 11 dicembre 2026). Testa di
+    /// fronte nel rosa del badge di prima, corna d'oro, barbetta e la stellina di prima. Passandoci sopra scuote la testa
+    /// e la stella brilla.
     static func founderFriend() -> [Nodo] {
-        [
-            muove(.giro, 10, 13.5, [forma(stella(10, 13.5, 8.6), rosa)]),
-            muove(.brilla(0.6, ritardo: 0.1, tiene: false), 18.6, 5.4, [forma(stella(18.6, 5.4, 4.4), tinta(0xD9558F))]),
+        let corno = sfuma(0xFFE39A, 0xDE9C2A)
+        let narice = { (cx: CGFloat) in Path(ellipseIn: CGRect(x: cx - 0.45, y: 16.04, width: 0.9, height: 0.72)) }
+        return [
+            muove(.cenno, 12, 20, [
+                forma(p("M9.6 7.2C9 5.1 7.6 3.8 5.6 3.4c1.1 1.1 1.8 2.6 2.1 4.6z"), corno),
+                forma(p("M14.4 7.2c.6-2.1 2-3.4 4-3.8-1.1 1.1-1.8 2.6-2.1 4.6z"), corno),
+                forma(p("M7.8 9.6C6 8.9 3.9 9.3 2.4 10.8c1.7 1.1 3.8 1.1 5.6.2z"), tinta(0xE56CA2)),
+                forma(p("M16.2 9.6c1.8-.7 3.9-.3 5.4 1.2-1.7 1.1-3.8 1.1-5.6.2z"), tinta(0xE56CA2)),
+                forma(p("M10.7 18.2c.2 1.8.7 3.2 1.3 4 .6-.8 1.1-2.2 1.3-4z"), tinta(0xD9558F)),
+                forma(p("M7.3 8.8c0-1.9 2-2.7 4.7-2.7s4.7.8 4.7 2.7c0 3.6-1.2 6.6-2.3 8.5-.6 1.1-1.4 1.6-2.4 1.6s-1.8-.5-2.4-1.6c-1.1-1.9-2.3-4.9-2.3-8.5z"), rosa),
+                forma(rett(8.9, 10.8, 1.9, 1, 0.5), tinta(0x5B1D3B)),
+                forma(rett(13.2, 10.8, 1.9, 1, 0.5), tinta(0x5B1D3B)),
+                forma(narice(11.1), tinta(0xA83A6C)),
+                forma(narice(12.9), tinta(0xA83A6C)),
+            ]),
+            muove(.brilla(0.6, ritardo: 0.1, tiene: false), 21.2, 6.4, [forma(stella(21.2, 6.4, 2), tinta(0xD9558F))]),
         ]
     }
 

@@ -12,7 +12,7 @@ public sealed record Badge(string Id, string? Stagione = null, int? Posto = null
     public (string Nome, string Spiegazione) Aspetto => Id switch
     {
         "founder" => ("Founder", "Started the app"),
-        "founder_friend" => ("Founder's friend", "Here from day one"),
+        "founder_friend" => ("GOAT", "Greatest of all time"),
         "supporter" => ("Supporter", "Bought the project a coffee"),
         "member" => ("Member" + (Livello is int l ? $", tier {l}" : ""), "Supports the project every month"),
         "contributor" => ("Contributor", "Helped build the app"),

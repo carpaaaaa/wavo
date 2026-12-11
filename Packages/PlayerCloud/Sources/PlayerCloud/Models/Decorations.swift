@@ -34,8 +34,8 @@ public struct AvatarDecoration: OpenValue {
         case .spectrum: [Need(.minutes1k), Need(.minutes10k), Need(.minutes100k)]
         case .laurel: [Need(.seasonChampion), Need(.seasonPodium), Need(.seasonTop10)]
         case .crown: [Need(.seasonChampion)]
-        case .gems: [Need(.supporter), Need(.member)]
-        case .orbit: [Need(.member, minimumTier: 2)]
+        case .gems: [Need(.supporter), Need(.member), Need(.founderFriend)]
+        case .orbit: [Need(.member, minimumTier: 2), Need(.founderFriend)]
         default: []
         }
     }

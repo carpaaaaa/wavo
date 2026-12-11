@@ -407,7 +407,9 @@ struct FoglioModificaProfilo: View {
     /// Sotto i bonus: per chi li ha da dove vengono, per chi non li ha come averli (Buy Me a Coffee).
     @ViewBuilder private var notaMembri: some View {
         if bozza.membro {
-            Text(bozza.badgeOttenuti.contains { $0.id == "founder" } ? "Unlocked: you're a founder." : "Unlocked with your membership. Thank you.")
+            Text(bozza.badgeOttenuti.contains { $0.id == "founder" } ? "Unlocked: you're a founder."
+                 : bozza.badgeOttenuti.contains { $0.id == "founder_friend" } ? "Unlocked: you're a GOAT."
+                 : "Unlocked with your membership. Thank you.")
                 .carattere(12.5, .semi).foregroundStyle(CartellinoMembri.oro)
         } else {
             HStack(alignment: .center, spacing: 10) {

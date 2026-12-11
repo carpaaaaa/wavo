@@ -454,10 +454,11 @@ public sealed class ServerSociale(Server server) : IServizioSociale
         return profilo;
     }
 
-    /// <summary>L'aspetto della mia voce, dal mio profilo: il banner solo se ho i bonus (badge <c>member</c> o <c>founder</c>).</summary>
+    /// <summary>L'aspetto della mia voce, dal mio profilo: il banner solo se ho i bonus (badge <c>member</c>, <c>founder</c> o
+    /// <c>founder_friend</c>, cioè GOAT).</summary>
     ProfiloApp? AspettoMio(PrivateUser utente)
     {
-        var membro = utente.Badges.Any(b => b.Id == BadgeId.Member || b.Id == BadgeId.Founder);
+        var membro = utente.Badges.Any(b => b.Id == BadgeId.Member || b.Id == BadgeId.Founder || b.Id == BadgeId.FounderFriend);
         return AspettoVoce(utente.Compact, new LeaderboardLook
         {
             AvatarRing = utente.AvatarRing, NameEffect = utente.NameEffect, Theme = utente.Theme, Banner = utente.Banner, Member = membro,

@@ -44,13 +44,13 @@ extension AvatarDecoration {
     /// Cosa serve per sbloccarla, a parole; nullo se è per tutti.
     var requisito: String? {
         switch self {
-        case .seal: "Founder, contributor or first hundred badge"
+        case .seal: "Founder, GOAT, contributor or first hundred badge"
         case .rays: "A streak badge, from 7 days in a row"
         case .spectrum: "A listening badge, from 1,000 minutes"
         case .laurel: "A leaderboard badge"
         case .crown: "First place on the monthly leaderboard"
-        case .gems: "Supporter or member badge"
-        case .orbit: "Member badge, tier 2 or 3"
+        case .gems: "Supporter, member or GOAT badge"
+        case .orbit: "Member badge, tier 2 or 3, or GOAT badge"
         default: isFree ? nil : "A badge you don't have yet"
         }
     }

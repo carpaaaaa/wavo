@@ -376,9 +376,9 @@ public sealed record Me
 }
 
 /// <summary>
-/// I bonus dell'account, in due regole (dal 30 novembre 2026): <c>member</c>, la personalizzazione del profilo (membership o
-/// founder); <c>rooms</c>, le stanze pubbliche (titolo, riga, «Rooms for you»): qualsiasi sostegno, cioè supporter (una
-/// donazione qualsiasi), member, founder o contributor. Un server di prima manda solo <c>member</c>: allora vale quello.
+/// I bonus dell'account, in due regole (dal 30 novembre 2026): <c>member</c>, la personalizzazione del profilo (membership,
+/// founder o founder_friend, cioè GOAT, dall'11 dicembre 2026); <c>rooms</c>, le stanze pubbliche (titolo, riga, «Rooms for
+/// you»): qualsiasi sostegno, cioè supporter (una donazione qualsiasi), member, founder, founder_friend o contributor. Un server di prima manda solo <c>member</c>: allora vale quello.
 /// </summary>
 public sealed record Perks
 {
