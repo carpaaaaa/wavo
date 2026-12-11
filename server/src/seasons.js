@@ -81,7 +81,7 @@ async function closeSeason(db, season) {
 // ---------- Lettura ----------
 
 // L'aspetto di chi sta in classifica, come sul suo profilo: la foto con l'anello e la decorazione, il nome col suo
-// carattere e il suo effetto. Solo per chi ha i bonus dei membri (src/perks.js: member non scaduto, o founder) i temi
+// carattere e il suo effetto. Solo per chi ha i bonus dei membri (src/perks.js: member non scaduto, founder o founder_friend) i temi
 // dell'anello e del bordo e il banner, che nella classifica fa da sfondo alla sua scheda. Le regole sono quelle del
 // profilo (src/users.js) con le stesse funzioni, sui badge di oggi: li legge la stessa riga, con una sottoquery, così
 // cento voci restano una richiesta sola. Solo indirizzi: le immagini le scarica chi le mostra.

@@ -48,7 +48,7 @@ const refusedAsSupportersOnly = (res, label) => {
 
 // ---------- Il diritto ----------
 
-test('perks in GET /v1/me: member per member di qualsiasi livello o founder; rooms anche per supporter e contributor', async () => {
+test('perks in GET /v1/me: member per member di qualsiasi livello, founder o founder_friend; rooms anche per supporter e contributor', async () => {
   const plain = await w.account('senza.bonus');
   assert.deepEqual((await me(plain)).perks, { member: false, rooms: false });
 
@@ -67,11 +67,13 @@ test('perks in GET /v1/me: member per member di qualsiasi livello o founder; roo
     await giveBadge(w, other, id);
     assert.deepEqual((await me(other)).perks, { member: false, rooms: true }, `${id}: le stanze sì, il profilo no`);
   }
-  for (const id of ['founder_friend', 'early_supporter']) {
-    const other = await w.account(`solo.${id.replace('_', '.')}`);
-    await giveBadge(w, other, id);
-    assert.deepEqual((await me(other)).perks, { member: false, rooms: false }, `${id} da solo non basta`);
-  }
+  // founder_friend («GOAT» nelle app) apre tutto come founder: scelta di carpa dell'11 dicembre 2026.
+  const goat = await w.account('solo.founder.friend');
+  await giveBadge(w, goat, 'founder_friend');
+  assert.deepEqual((await me(goat)).perks, { member: true, rooms: true }, 'founder_friend ha tutto');
+  const early = await w.account('solo.early.supporter');
+  await giveBadge(w, early, 'early_supporter');
+  assert.deepEqual((await me(early)).perks, { member: false, rooms: false }, 'early_supporter da solo non basta');
 
   // Un member disdetto vale fino alla fine del periodo pagato: passata quella, niente bonus.
   const leaving = await w.account('disdetto');
@@ -105,11 +107,19 @@ test('plate: senza diritto 403 members_only e niente cambia; forma sbagliata 400
   assert.equal(cleared.status, 200, 'toglierlo non chiede il diritto');
   assert.equal(cleared.body.user.plate, null);
 
-  for (const id of ['supporter', 'founder_friend']) {
-    const other = await w.account(`bordo.${id.replace('_', '.')}`);
-    await giveBadge(w, other, id);
-    refusedAsMembersOnly(await patch(other, { plate: { style: 'gold' } }), id);
+  const supporter = await w.account('bordo.supporter');
+  await giveBadge(w, supporter, 'supporter');
+  refusedAsMembersOnly(await patch(supporter, { plate: { style: 'gold' } }), 'supporter');
+  // founder_friend sì, con tutti gli stili riservati, e si vede anche da fuori.
+  const goat = await w.account('bordo.founder.friend');
+  await giveBadge(w, goat, 'founder_friend');
+  for (const style of ['gold', 'shadow', 'neon']) {
+    const res = await patch(goat, { plate: { style }, avatar_ring: { color: '#F71735', style } });
+    assert.equal(res.status, 200, `founder_friend ${style}: ${res.text}`);
+    assert.deepEqual(res.body.user.plate, { style });
+    assert.equal(res.body.user.avatar_ring.style, style);
   }
+  assert.deepEqual((await seenBy(anna, goat)).plate, { style: 'neon' });
 });
 
 test('plate: con member o founder si salva e si vede nelle due viste; quando member scade sparisce, e torna col diritto', async () => {
@@ -315,11 +325,12 @@ test('background: caricarla è dei membri (403 senza, niente salvato); senza dir
   assert.equal((await w.db.prepare('SELECT count(*) AS n FROM media WHERE user_id = ?1').bind(anna.id).first()).n, 0);
   // card si salva (non è riservato) ma senza diritto non esce.
   assert.equal((await patch(anna, { card: { opacity: 0.5, blur: 10 } })).body.user.card, null);
-  for (const id of ['supporter', 'founder_friend']) {
-    const other = await w.account(`sfondo.${id.replace('_', '.')}`);
-    await giveBadge(w, other, id);
-    assert.equal((await put('/v1/me/background', other.token, png())).status, 403, id);
-  }
+  const supporter = await w.account('sfondo.supporter');
+  await giveBadge(w, supporter, 'supporter');
+  assert.equal((await put('/v1/me/background', supporter.token, png())).status, 403, 'supporter');
+  const goat = await w.account('sfondo.founder.friend');
+  await giveBadge(w, goat, 'founder_friend');
+  assert.equal((await put('/v1/me/background', goat.token, png())).status, 200, 'founder_friend sì');
 
   // Col badge member: si carica e si vede, col suo card.
   await giveBadge(w, anna, 'member', { tier: 2 });
@@ -364,9 +375,15 @@ test('POST /v1/jams: titolo, descrizione e pubblica vengono con qualsiasi sosteg
   refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { public: true, title: 'Serata' }, anna.token), 'pubblica');
   refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { public: true }, anna.token), 'pubblica senza titolo, senza diritto');
   // Un badge che non è un sostegno non basta.
+  const early = await w.account('stanza.primi.cento');
+  await giveBadge(w, early, 'early_supporter');
+  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { title: 'Serata', public: true }, early.token), 'early_supporter');
+  // founder_friend («GOAT») sì: ha tutto, come founder.
   const friend = await w.account('stanza.amico.fondatore');
   await giveBadge(w, friend, 'founder_friend');
-  refusedAsSupportersOnly(await w.call('POST', '/v1/jams', { title: 'Serata', public: true }, friend.token), 'founder_friend');
+  const goatRoom = await w.call('POST', '/v1/jams', { title: 'Serata', public: true }, friend.token);
+  assert.equal(goatRoom.status, 201, goatRoom.text);
+  assert.equal(goatRoom.body.public, true);
   assert.equal(await w.db.prepare('SELECT 1 AS x FROM jams WHERE host_id = ?1').bind(anna.id).first(), null, 'nessuna stanza aperta');
   const plain = await w.call('POST', '/v1/jams', { title: '  ', description: '', public: false }, anna.token);
   assert.equal(plain.status, 201, plain.text);
@@ -640,15 +657,15 @@ test('GET /v1/jams: senza più il diritto la stanza pubblica dell’ospite esce 
   await renewMember(wl, anna);
   assert.deepEqual((await listOf(viewer)).map((r) => r.code), [brunoRoom, annaRoom]);
 
-  // Chi ha donato una volta (supporter) o ha il badge contributor sta fra le pubbliche; founder_friend no.
+  // Chi ha donato una volta (supporter), ha il badge contributor o founder_friend sta fra le pubbliche; early_supporter no.
   const listed = [];
-  for (const id of ['supporter', 'contributor', 'founder_friend']) {
+  for (const id of ['supporter', 'contributor', 'founder_friend', 'early_supporter']) {
     const other = await wl.account(`diritto.${id.replace('_', '.')}`);
     await giveBadge(wl, other, id);
     const res = await wl.call('POST', '/v1/jams', {}, other.token);
     stamp += 1000;
     await wl.db.prepare(`UPDATE jams SET title = 'Di un sostegno', public = 1, created_at = ?2 WHERE code = ?1`).bind(res.body.code, stamp).run();
-    if (id !== 'founder_friend') listed.unshift(res.body.code);
+    if (id !== 'early_supporter') listed.unshift(res.body.code);
   }
   assert.deepEqual((await listOf(viewer)).map((r) => r.code), [...listed, brunoRoom, annaRoom]);
 });

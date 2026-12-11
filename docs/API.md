@@ -186,10 +186,11 @@ Profile fields (each one optional in `PATCH`; `null` clears the ones that can be
 There are two rules, since 30 November 2026.
 
 - **Profile customization** belongs to members: whoever has, among the badges their profile shows, `member` (any
-  tier, while the membership lasts: a cancelled one counts until the end of the paid period) or `founder`. Other
-  badges (`supporter`, `founder_friend`, `contributor`, ...) do not give it.
-- **Public rooms** come with any support: `supporter` (any donation, kept forever), `member`, `founder` or the manual
-  `contributor` badge. Whoever has the member perks always has this one too.
+  tier, while the membership lasts: a cancelled one counts until the end of the paid period), `founder` or
+  `founder_friend` (shown as «GOAT» in the apps, since 11 December 2026). Other badges (`supporter`, `contributor`,
+  ...) do not give it.
+- **Public rooms** come with any support: `supporter` (any donation, kept forever), `member`, `founder`,
+  `founder_friend` or the manual `contributor` badge. Whoever has the member perks always has this one too.
 
 `GET /v1/me` (and `PATCH /v1/me`) carry `perks: { member: true | false, rooms: true | false }` next to `user`, so a
 client shows each reserved choice only to who has it. A server from before 30 November 2026 sends only `member`, and
@@ -236,8 +237,8 @@ profile, for the owner and for everyone else, and comes back if the badge does.
 | `spectrum` | `minutes_1k` or higher (`minutes_10k`, `minutes_100k`) |
 | `laurel` | any season badge (`season_champion`, `season_podium`, `season_top10`) |
 | `crown` | `season_champion` |
-| `gems` | `supporter` or `member` |
-| `orbit` | `member` of tier 2 or 3 |
+| `gems` | `supporter`, `member` or `founder_friend` |
+| `orbit` | `member` of tier 2 or 3, or `founder_friend` |
 
 ### Links
 
@@ -615,7 +616,7 @@ The server knows only badge ids. Names and descriptions are the client's job. Pr
 
 | Id | How it is earned |
 |---|---|
-| `founder`, `founder_friend`, `contributor` | given and removed by admins only. `founder` gives the member perks; `founder` and `contributor` give public rooms |
+| `founder`, `founder_friend`, `contributor` | given and removed by admins only. `founder` and `founder_friend` (shown as «GOAT») give the member perks and public rooms; `contributor` gives public rooms |
 | `member` | active membership, with `tier` 1, 2 or 3. Removed when the membership ends. Gives the member perks and public rooms (see Member perks) |
 | `supporter` | supported the project at least once. Permanent. Gives public rooms (see Member perks) |
 | `early_supporter` | one of the first 100 accounts to verify their email |

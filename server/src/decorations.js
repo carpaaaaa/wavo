@@ -21,8 +21,8 @@ export const DECORATIONS = [
   { id: 'spectrum', needs: ['minutes_1k', 'minutes_10k', 'minutes_100k'] },
   { id: 'laurel', needs: ['season_champion', 'season_podium', 'season_top10'] },
   { id: 'crown', needs: ['season_champion'] },
-  { id: 'gems', needs: ['supporter', 'member'] },
-  { id: 'orbit', needs: ['member:2'] },
+  { id: 'gems', needs: ['supporter', 'member', 'founder_friend'] },
+  { id: 'orbit', needs: ['member:2', 'founder_friend'] }, // founder_friend («GOAT»): tutto sbloccato, 11 dic 2026
 ];
 
 const BY_ID = new Map(DECORATIONS.map((d) => [d.id, d]));

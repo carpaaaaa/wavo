@@ -34,6 +34,10 @@ test('decorazioni: il catalogo ha id unici e regole fatte di badge che esistono'
   assert.equal(isUnlocked(orbit, [{ id: 'member', tier: 2 }]), true);
   assert.equal(isUnlocked(orbit, [{ id: 'member', tier: 3 }]), true);
   assert.equal(isUnlocked(orbit, [{ id: 'supporter' }]), false);
+  // founder_friend («GOAT») apre tutte quelle dei sostenitori, senza livello.
+  const gems = DECORATIONS.find((d) => d.id === 'gems');
+  assert.equal(isUnlocked(orbit, [{ id: 'founder_friend' }]), true, 'GOAT apre orbit');
+  assert.equal(isUnlocked(gems, [{ id: 'founder_friend' }]), true, 'GOAT apre gems');
   assert.deepEqual(visibleRing({ color: '#000000', style: 'solid', decoration: 'crown' }, []), { color: '#000000', style: 'solid' });
   assert.deepEqual(visibleRing({ color: '#000000', style: 'solid', decoration: 'crown' }, null), { color: '#000000', style: 'solid', decoration: 'crown' });
   assert.equal(visibleRing(null, []), null);
@@ -75,6 +79,20 @@ test('decorazioni: un id che non esiste è 400, uno non sbloccato 403, e il rifi
   const all = await patch(anna, { bio: 'nuova', avatar_ring: { color: '#112233', style: 'solid', decoration: 'crown' } });
   assert.equal(all.status, 403);
   assert.equal((await me(anna)).user.bio, '');
+});
+
+test('decorazioni: founder_friend («GOAT») da solo apre gems e orbit, e si vedono anche da fuori', async () => {
+  const goat = await w.account('capra');
+  const bruno = await w.account('guarda.capra');
+  const set = (decoration) => patch(goat, { avatar_ring: { color: '#F71735', style: 'none', decoration } });
+  assert.equal((await set('gems')).status, 403, 'senza badge no');
+  await giveBadge(goat, 'founder_friend');
+  for (const decoration of ['gems', 'orbit', 'seal']) {
+    const res = await set(decoration);
+    assert.equal(res.status, 200, `${decoration}: ${res.text}`);
+    assert.equal((await seenBy(bruno, goat)).avatar_ring.decoration, decoration);
+  }
+  assert.equal((await set('crown')).status, 403, 'i traguardi restano da guadagnare');
 });
 
 test('decorazioni: i badge le aprono, il livello di member conta, e quando il badge va via la decorazione non si vede più', async () => {
