@@ -31,6 +31,12 @@ public static class Preferenze
         }
     }
 
+    /// <summary>Per le prove che hanno usato un file: da adesso di nuovo solo in memoria, vuote.</summary>
+    internal static void SoloInMemoria()
+    {
+        lock (chiave) { file = null; valori = new(); }
+    }
+
     public static bool? Vero(string nome)
     {
         lock (chiave) return valori[nome] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
@@ -41,7 +47,14 @@ public static class Preferenze
         lock (chiave) return valori[nome] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     }
 
+    public static double? Numero(string nome)
+    {
+        lock (chiave) return valori[nome] is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? d : null;
+    }
+
     public static void Imposta(string nome, bool valore) => Scrivi(nome, JsonValue.Create(valore));
+
+    public static void Imposta(string nome, double valore) => Scrivi(nome, JsonValue.Create(valore));
 
     public static void Imposta(string nome, string? valore) => Scrivi(nome, valore is null ? null : JsonValue.Create(valore));
 

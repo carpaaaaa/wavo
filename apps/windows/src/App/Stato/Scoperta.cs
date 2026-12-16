@@ -73,6 +73,59 @@ public sealed class Scoperta : Osservabile
     public static readonly Genre[] GeneriDiBase = [new(132, "Pop"), new(116, "Rap/Hip Hop"), new(152, "Rock"), new(113, "Dance")];
 
     /// <summary>
+    /// Chi legge i brani in evidenza (le prove ne danno uno finto). Senza, si chiedono al server in uso
+    /// (<see cref="AppModel.ServerInUso"/>): niente coi dati di prova, nelle prove e prima che l'app parta davvero.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<Track>>>? LeggiInEvidenza { get; set; }
+    /// <summary>Quanto la Home aspetta, al massimo, i brani in evidenza: poi la fila resta quella delle classifiche.</summary>
+    public TimeSpan AttesaInEvidenza { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// I brani caricati sul server dell'app (<c>GET /v1/featured</c>), da mettere in cima a «Popular right now». Vuoti
+    /// coi dati di prova, senza server o se il server non risponde entro <see cref="AttesaInEvidenza"/>.
+    /// </summary>
+    async Task<IReadOnlyList<Track>> InEvidenza(AppModel app)
+    {
+#if DEBUG
+        // per gli scatti: un brano in evidenza finto, senza server
+        if (Environment.GetEnvironmentVariable("PROVA_EVIDENZA") == "1")
+            return [new Track { Key = "wv:aaaaaaaaaaaaaaaa", Title = $"Featured on {Marchio.Nome}", Artists = [new ArtistRef(Marchio.Nome)], DurationMs = 141_000 }];
+#endif
+        var leggi = LeggiInEvidenza;
+        if (leggi is null && app.ServerInUso is { } server) leggi = fine => server.Client.FeaturedTracksAsync(fine);
+        if (leggi is null) return [];
+        return await EntroIlLimite(leggi, AttesaInEvidenza);
+    }
+
+    /// <summary>Quello che <paramref name="leggi"/> rende entro <paramref name="limite"/>; vuoto se ci mette di più o se dà errore.</summary>
+    internal static async Task<IReadOnlyList<Track>> EntroIlLimite(Func<CancellationToken, Task<IReadOnlyList<Track>>> leggi, TimeSpan limite)
+    {
+        using var fine = new CancellationTokenSource(limite);
+        Task<IReadOnlyList<Track>>? lettura = null;
+        try
+        {
+            lettura = leggi(fine.Token);
+            return await lettura.WaitAsync(fine.Token);
+        }
+        catch (Exception)
+        {
+            // una risposta che arriva tardi e va male non deve restare un errore che nessuno guarda
+            _ = lettura?.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// «Popular right now»: prima i brani in evidenza, poi fino a 16 brani della classifica che non sono già fra quelli
+    /// (stessa chiave). Senza brani in evidenza è la classifica di sempre.
+    /// </summary>
+    internal static IReadOnlyList<Track> Popolari(IReadOnlyList<Track> inEvidenza, IReadOnlyList<Track>? classifica)
+    {
+        var chiavi = inEvidenza.Select(b => b.Key).ToHashSet();
+        return inEvidenza.Concat((classifica ?? []).Where(b => !chiavi.Contains(b.Key)).Take(16)).ToList();
+    }
+
+    /// <summary>
     /// Legge cosa ha già ascoltato chi usa l'app e costruisce la Home. Una Home appena fatta (meno di dieci minuti e
     /// senza ascolti nuovi) si lascia com'è; altrimenti si rifà, tenendo le sezioni vecchie finché arrivano le nuove.
     /// </summary>
@@ -100,8 +153,9 @@ public sealed class Scoperta : Osservabile
             var libreria = app.Servizi.Libreria;
             var freddo = app.Cronologia.Ultime(1).Count == 0;
 
-            // le classifiche e l'elenco dei generi non dipendono da chi ascolta: partono subito
+            // le classifiche, i brani in evidenza e l'elenco dei generi non dipendono da chi ascolta: partono subito
             var classifiche = Prova(scoperta.Charts());
+            var evidenza = InEvidenza(app);
             var elenco = Prova<IReadOnlyList<Genre>>(scoperta.Genres());
 
             // i gusti: cosa ha ascoltato, i cuori, gli artisti seguiti, gli album salvati
@@ -120,12 +174,13 @@ public sealed class Scoperta : Osservabile
 
             // 1. le classifiche: bastano per riempire la pagina a chi comincia adesso
             var globali = await classifiche;
+            // i brani caricati sul server dell'app vanno per primi nella fila delle classifiche (partiti insieme, di
+            // solito sono già qui); anche se le classifiche non arrivano
+            var primi = await evidenza;
             if (Fermato()) return;
-            if (globali is not null)
-            {
-                if (globali.Tracks.Count > 0) MettiNuova(new SezioneHome("popolari", freddo ? 10 : 100, "Popular right now", new SezioneHome.Brani(globali.Tracks.Take(16).ToList())));
-                if (globali.Albums.Count > 0) MettiNuova(new SezioneHome("dischi", 110, "Popular albums", new SezioneHome.Dischi(globali.Albums.Take(12).ToList())));
-            }
+            var fila = Popolari(primi, globali?.Tracks);
+            if (fila.Count > 0) MettiNuova(new SezioneHome("popolari", freddo ? 10 : 100, "Popular right now", new SezioneHome.Brani(fila)));
+            if (globali is { Albums.Count: > 0 }) MettiNuova(new SezioneHome("dischi", 110, "Popular albums", new SezioneHome.Dischi(globali.Albums.Take(12).ToList())));
             if (Fermato()) return;
 
             // 2. quello che è fatto sui gusti, tutto insieme

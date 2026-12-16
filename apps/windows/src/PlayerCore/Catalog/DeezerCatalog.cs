@@ -145,6 +145,10 @@ public sealed class DeezerCatalog : CatalogProvider
         Tracks(await FetchAsync<DZList<DZTrack>>($"/artist/{Number(id)}/radio", cancellationToken,
             ("limit", Num(Math.Max(1, Math.Min(limit, 100))))).ConfigureAwait(false));
 
+    public override async Task<IReadOnlyList<Track>> StationTracksAsync(int id, int limit, CancellationToken cancellationToken = default) =>
+        Tracks(await FetchAsync<DZList<DZTrack>>($"/radio/{id}/tracks", cancellationToken,
+            ("limit", Num(Math.Max(1, Math.Min(limit, 100))))).ConfigureAwait(false));
+
     public override async Task<Track?> RefreshAsync(Track track, CancellationToken cancellationToken = default)
     {
         var reference = track.Refs.TryGetValue(Id, out var r) ? r : (track.Key.StartsWith("dz:", StringComparison.Ordinal) ? track.Key[3..] : null);

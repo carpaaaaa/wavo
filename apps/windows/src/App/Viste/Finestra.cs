@@ -329,6 +329,7 @@ public sealed class Guscio : UserControl
         TipoPagina.Profilo => new VistaProfilo(app),
         TipoPagina.Persona => new VistaPersona(app, pagina.Id!),
         TipoPagina.Stanze => new VistaStanze(app),
+        TipoPagina.Stazioni => new VistaStazioni(app),
         _ => new InArrivo("Settings"),
     };
 }
@@ -353,7 +354,10 @@ public sealed class Binario : UserControl
     static readonly (Pagina Pagina, string Icona, string Etichetta)[] Voci =
     [
         (Pagina.Home, "house", "Home"), (Pagina.Cerca, "magnifyingglass", "Search"), (Pagina.Libreria, "rectangle.stack", "Library"),
-        (Pagina.Amici, "person.2", "Friends"), (Pagina.Classifica, "trophy", "Leaderboard"),
+        (Pagina.Amici, "person.2", "Friends"),
+        // le stazioni: una radio vera, non le onde (quelle sono delle stanze)
+        (Pagina.Stazioni, "radio", "Radio"),
+        (Pagina.Classifica, "trophy", "Leaderboard"),
     ];
 
     public Binario(AppModel app)

@@ -279,6 +279,24 @@ public sealed class SourceResolver
     async Task<Resolution> WorkAsync(Track track)
     {
         var key = track.Key;
+        // un brano che una sorgente dice suo si chiede solo a lei (se è accesa): le altre lo cercherebbero per titolo e
+        // al massimo troverebbero un'altra canzone
+        List<IPlaybackSource> all;
+        HashSet<string> off;
+        lock (gate)
+        {
+            all = sources.ToList();
+            off = new HashSet<string>(disabled);
+        }
+        if (all.FirstOrDefault(s => s.Claims(track)) is { } owner)
+        {
+            if (off.Contains(owner.Id)) return new Resolution { Attempts = [new Attempt(owner.Id, Outcome.Skipped)] };
+            var (outcome, playable) = await AskAsync(owner, track, null).ConfigureAwait(false);
+            var only = new List<Attempt> { new(owner.Id, outcome) };
+            if (playable is not null) return Found(playable, owner, track, false, only);
+            return new Resolution { Attempts = only };
+        }
+
         var order = EnabledInOrder();
         var attempts = new List<Attempt>();
         var tried = new HashSet<string>();

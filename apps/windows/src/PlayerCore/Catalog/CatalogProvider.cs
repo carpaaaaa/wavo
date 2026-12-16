@@ -156,6 +156,8 @@ public interface ICatalogProvider
     Task<IReadOnlyList<Genre>> GenresOfAlbumAsync(string id, CancellationToken cancellationToken = default);
     /// <summary>La «radio» di un artista: brani suoi e di artisti vicini, già mescolati. Vuoto dove il catalogo non la ha.</summary>
     Task<IReadOnlyList<Track>> ArtistRadioAsync(string id, int limit, CancellationToken cancellationToken = default);
+    /// <summary>I brani di una stazione del catalogo (una radio a tema, un mood): a ogni domanda una scelta diversa. Nel Swift: <c>stationTracks(id:limit:)</c>.</summary>
+    Task<IReadOnlyList<Track>> StationTracksAsync(int id, int limit, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Un catalogo con le risposte di serie del protocollo Swift: chi lo estende scrive solo quello che sa fare.</summary>
@@ -185,6 +187,8 @@ public abstract class CatalogProvider : ICatalogProvider
     public virtual Task<IReadOnlyList<Genre>> GenresOfAlbumAsync(string id, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Genre>>([]);
     public virtual Task<IReadOnlyList<Track>> ArtistRadioAsync(string id, int limit, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Track>>([]);
+    public virtual Task<IReadOnlyList<Track>> StationTracksAsync(int id, int limit, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Track>>([]);
 
     /// <summary>L'identificativo senza il prefisso del catalogo.</summary>

@@ -33,6 +33,8 @@ public sealed class VistaRaccolta : PaginaCheScorre
     IReadOnlyList<Track> consigliati = [];
     readonly HashSet<string> consigliatiVisti = [];
     bool cercoConsigli;
+    /// <summary>La ricerca in corso è un «Refresh»: solo allora le righe di prima si velano (dopo un «+» restano piene).</summary>
+    bool ricaricoConsigli;
     int richiestaConsigli;
     /// <summary>Quanti brani consigliati si mostrano.</summary>
     public const int QuantiConsigliati = 5;
@@ -103,6 +105,8 @@ public sealed class VistaRaccolta : PaginaCheScorre
             ? Testo("Looking for songs", 13, Peso.Medio, "Inchiostro2").Margine(0, 18, 0, 8)
             : RigaBrano.Colonna(consigliati.Select(b => (Control)new RigaBrano(App, b, consigliati, copertina: true, artista: true, album: true,
                                                                                aggiungiQui: () => AggiungiConsigliato(b))));
+        // durante «Refresh» le righe di prima restano, velate, finché arrivano le nuove
+        if (consigliati.Count > 0 && ricaricoConsigli) corpo.Opacity = 0.45;
         var pila = Pila(12, testa, corpo);
         pila.Margin = new Thickness(0, 36, 0, 0);
         return pila;
@@ -118,10 +122,13 @@ public sealed class VistaRaccolta : PaginaCheScorre
         if (!PuoAvereConsigli || App.Lettore.TrovaAltri is not { } trova) return;
         var mia = ++richiestaConsigli;
         var inPlaylist = voci.Select(v => SongIdentity.Key(v.Brano)).ToHashSet();
-        var tengo = nuovi ? [] : consigliati.Where(b => !inPlaylist.Contains(SongIdentity.Key(b))).ToList();
+        var prima = consigliati.Where(b => !inPlaylist.Contains(SongIdentity.Key(b))).ToList();
+        var tengo = nuovi ? [] : prima;
         // già al completo: una ricerca rimasta a metà non conta più, quindi si toglie anche l'attesa
-        if (tengo.Count >= QuantiConsigliati) { await Dispatcher.UIThread.InvokeAsync(() => { consigliati = tengo.Take(QuantiConsigliati).ToList(); cercoConsigli = false; Ricostruisci(); }); return; }
-        await Dispatcher.UIThread.InvokeAsync(() => { cercoConsigli = true; if (nuovi) consigliati = []; Ricostruisci(); });
+        if (tengo.Count >= QuantiConsigliati) { await Dispatcher.UIThread.InvokeAsync(() => { consigliati = tengo.Take(QuantiConsigliati).ToList(); cercoConsigli = false; ricaricoConsigli = false; Ricostruisci(); }); return; }
+        // Le righe di prima non si tolgono mentre si cerca: la sezione è in fondo alla pagina, e accorciarla faceva
+        // scattare la pagina in su a ogni «Refresh».
+        await Dispatcher.UIThread.InvokeAsync(() => { cercoConsigli = true; ricaricoConsigli = nuovi; Ricostruisci(); });
         var evitare = new HashSet<string>(inPlaylist);
         evitare.UnionWith(consigliatiVisti);
         evitare.UnionWith(tengo.Select(SongIdentity.Key));
@@ -132,10 +139,13 @@ public sealed class VistaRaccolta : PaginaCheScorre
         {
             // nel frattempo può essere partita un'altra ricerca, o la playlist può essere cambiata: vale solo l'ultima
             if (mia != richiestaConsigli) return;
-            var tutti = tengo.Concat(trovati).DistinctBy(SongIdentity.Key).Take(QuantiConsigliati).ToList();
+            // se ne arrivano meno di cinque (o nessuno), quelli di prima completano il conto: la sezione non si accorcia
+            var riserva = nuovi ? prima : [];
+            var tutti = tengo.Concat(trovati).Concat(riserva).DistinctBy(SongIdentity.Key).Take(QuantiConsigliati).ToList();
             consigliati = tutti;
             foreach (var b in trovati) consigliatiVisti.Add(SongIdentity.Key(b));
             cercoConsigli = false;
+            ricaricoConsigli = false;
             Ricostruisci();
         });
     }

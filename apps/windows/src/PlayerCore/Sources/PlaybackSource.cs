@@ -39,6 +39,12 @@ public interface IPlaybackSource
 
     /// <summary>L'audio dato un riferimento salvato; <c>null</c> se non vale più. Nel Swift: <c>playable(reference:track:)</c>.</summary>
     Task<Playable?> PlayableAsync(string reference, Track track, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Vero se il brano è suo e di nessun altro (i brani caricati sul server dell'app, per esempio): il risolutore lo
+    /// chiede solo a lei, qualunque sia l'ordine scelto, invece di farlo cercare per titolo alle altre.
+    /// </summary>
+    bool Claims(Track track);
 }
 
 /// <summary>Una sorgente col comportamento di serie del protocollo Swift: niente catalogo, niente riferimenti.</summary>
@@ -57,6 +63,8 @@ public abstract class PlaybackSource : IPlaybackSource
 
     public virtual Task<Playable?> PlayableAsync(string reference, Track track, CancellationToken cancellationToken = default) =>
         Task.FromResult<Playable?>(null);
+
+    public virtual bool Claims(Track track) => false;
 }
 
 internal static class SourceMatch

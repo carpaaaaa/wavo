@@ -5,7 +5,7 @@ using PlayerModels;
 
 namespace App.Stato;
 
-public enum TipoPagina { Home, Cerca, Libreria, Amici, Classifica, Profilo, Suono, Impostazioni, Playlist, Album, Artista, Persona, Genere, Stanze, Radio }
+public enum TipoPagina { Home, Cerca, Libreria, Amici, Classifica, Profilo, Suono, Impostazioni, Playlist, Album, Artista, Persona, Genere, Stanze, Radio, Stazioni }
 
 /// <summary>
 /// Dove siamo. Le pagine con un argomento: playlist, album, artista e persona per id o handle, il genere, il brano di
@@ -23,6 +23,8 @@ public sealed record Pagina(TipoPagina Tipo, string? Id = null, Genre? Genere = 
     public static readonly Pagina Impostazioni = new(TipoPagina.Impostazioni);
     /// <summary>Rooms: le stanze pubbliche aperte adesso, in una griglia.</summary>
     public static readonly Pagina Stanze = new(TipoPagina.Stanze);
+    /// <summary>La pagina Radio: «Your station» e le stazioni a tema, prima quelle più vicine ai miei gusti (<c>VistaStazioni</c>).</summary>
+    public static readonly Pagina Stazioni = new(TipoPagina.Stazioni);
     public static Pagina Playlist(string id) => new(TipoPagina.Playlist, id);
     public static Pagina Album(string id) => new(TipoPagina.Album, id);
     public static Pagina Artista(string id) => new(TipoPagina.Artista, id);
@@ -118,6 +120,8 @@ public sealed class AppModel : Osservabile
     public Cronologia Cronologia { get; } = new();
     /// <summary>Le sezioni della Home.</summary>
     public Scoperta Scoperta { get; } = new();
+    /// <summary>Le stazioni della pagina Radio.</summary>
+    public Stazioni Stazioni { get; } = new();
     public Scaffale Scaffale { get; }
     /// <summary>Catalogo, testi e sorgenti veri: ci sono solo dopo <see cref="Accendi"/>.</summary>
     public Nucleo? Nucleo { get; private set; }
@@ -194,10 +198,14 @@ public sealed class AppModel : Osservabile
         // la riproduzione automatica: quando la coda sta finendo il lettore chiede altri brani, scelti sui gusti e su
         // quello che suona, mai una canzone già sentita. La cronologia resta qui.
         Cronologia.TrovaGeneri = id => nucleo.Consigli.GenresOfAlbumAsync(id);
-        Lettore.TrovaAltri = (dopo, evitando, recenti, quanti) =>
+        // una radio della pagina Radio non si ferma su un brano che non si trova: passa al prossimo
+        Lettore.SaltaSeIntrovabile = Stazioni.DaSaltare;
+        Lettore.TrovaAltri = async (dopo, evitando, recenti, quanti) =>
         {
+            // una stazione della pagina Radio continua coi suoi brani, poi con gli artisti suoi: resta nel suo genere
+            if (await Stazioni.Altri(dopo, evitando, quanti) is { Count: > 0 } altri) return altri;
             var gusti = Taste.TopArtists(Cronologia.Ascolti, limit: 6).Select(w => w.Artist).ToList();
-            return nucleo.Consigli.MoreAsync(dopo, evitando, quanti, gusti, recenti);
+            return await nucleo.Consigli.MoreAsync(dopo, evitando, quanti, gusti, recenti);
         };
         // la radio di un brano: canzoni simili scelte solo su di lui, non sui gusti
         TrovaRadio = (seme, quanti) => nucleo.Consigli.MoreAsync(seme, new HashSet<string> { SongIdentity.Key(seme) }, quanti, [], new HashSet<string>());
@@ -227,6 +235,7 @@ public sealed class AppModel : Osservabile
         Lettore.TrovaVersioni = null;
         Lettore.PerFinta = false;
         Lettore.Continua = Preferenze.Vero("continuaConSimili") ?? true;
+        Lettore.RicordaVolume();
         Suono.PropertyChanged += (_, _) => AggiornaSuono();
 
         PresenzaDiscord.Comune.Avvia();

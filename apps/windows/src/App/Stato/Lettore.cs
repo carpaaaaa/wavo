@@ -70,10 +70,22 @@ public sealed class Lettore : Osservabile
         // un brano che non si trova si può cercare fra le versioni del sito
         private set { if (Imposta(ref avviso, value)) Avvisa(nameof(PuoCercareVersioni)); }
     }
+    /// <summary>Resta quello lasciato all'ultima uscita (<see cref="RicordaVolume"/>): prima ogni avvio ripartiva dal massimo.</summary>
     public double Volume
     {
         get => volume;
-        set { if (Imposta(ref volume, Math.Clamp(value, 0, 1))) ApplicaVolume(); }
+        set
+        {
+            if (!Imposta(ref volume, Math.Clamp(value, 0, 1))) return;
+            ApplicaVolume();
+            Preferenze.Imposta("volume", volume);
+        }
+    }
+
+    /// <summary>Rimette il volume lasciato all'ultima uscita. All'avvio, dopo <see cref="Preferenze.Usa"/>.</summary>
+    public void RicordaVolume()
+    {
+        if (Preferenze.Numero("volume") is { } salvato) Volume = salvato;
     }
     /// <summary>Da dove arriva il brano in corso (il nome della sorgente).</summary>
     public string? SorgenteCorrente { get => sorgenteCorrente; private set => Imposta(ref sorgenteCorrente, value); }
@@ -168,6 +180,11 @@ public sealed class Lettore : Osservabile
     /// (<c>SongIdentity</c>), gli artisti appena sentiti, quanti ne servono. Senza, la coda finisce com'era.
     /// </summary>
     public Func<Track, IReadOnlySet<string>, IReadOnlySet<string>, int, Task<IReadOnlyList<Track>>>? TrovaAltri { get; set; }
+    /// <summary>
+    /// Chi dice se un brano che non si trova va saltato da solo (lo imposta l'app: i brani di una radio della pagina
+    /// Radio). Quelli arrivati col rifornimento si saltano sempre.
+    /// </summary>
+    public Func<Track, bool>? SaltaSeIntrovabile { get; set; }
     /// <summary>Chi vuole sapere di ogni brano ascoltato davvero (almeno una trentina di secondi): la cronologia.</summary>
     public Action<Track>? HaSuonato { get; set; }
     /// <summary>Le canzoni sentite negli ultimi avvii, da non rimettere neanche adesso (le dà la cronologia).</summary>
@@ -990,8 +1007,8 @@ public sealed class Lettore : Osservabile
         risolutore.ForgetErrors(brano);
         // il lettore web appena acceso deve aprire il sito: a freddo (primo avvio, PC occupato) ci mette più dei quindici
         // secondi che ha la ricerca, e il brano risultava «non trovato». Si aspetta qui, col brano in caricamento, poi la
-        // ricerca parte col suo tempo intero.
-        await AspettaIlSito();
+        // ricerca parte col suo tempo intero. I brani caricati sul server dell'app non passano dal sito: non aspettano.
+        if (!brano.Key.StartsWith(HostedSource.KeyPrefix, StringComparison.Ordinal)) await AspettaIlSito();
         if (mia != richiesta || Corrente?.Key != brano.Key) return;
         var inizio = DateTimeOffset.UtcNow;
         SourceResolver.Resolution risposta;
@@ -1006,7 +1023,7 @@ public sealed class Lettore : Osservabile
         if (risposta.Playable is not { } trovato || !SiPuoSuonare(trovato))
         {
             InCaricamento = false;
-            if (Automatici.Contains(brano.Key) && Stanza is null) { ScartaAutomatico(brano); return; }
+            if ((Automatici.Contains(brano.Key) || SaltaSeIntrovabile?.Invoke(brano) == true) && Stanza is null) { ScartaAutomatico(brano); return; }
             // il sito che non risponde non è un brano che non c'è: si dice com'è, e premere play riprova
             AvvisoBrano = SitoNonRisponde(risposta) ? NonRaggiungibile : NonTrovato;
             RaccontaOra();
@@ -1124,9 +1141,13 @@ public sealed class Lettore : Osservabile
 
     static string? Album(Track brano) => brano.Album?.Id ?? brano.Album?.Title;
 
-    /// <summary>Vero se l'audio trovato si può dare a un motore: https, o un file di una sorgente di file scelti qui.</summary>
+    /// <summary>
+    /// Vero se l'audio trovato si può dare a un motore: https, o un file di una sorgente di file scelti qui. I brani
+    /// caricati sul server dell'app vengono dal suo indirizzo, che in prova può essere http (un server locale).
+    /// </summary>
     bool SiPuoSuonare(Playable trovato) =>
-        trovato.Url.IsFile ? !trovato.Url.IsUnc && SorgentiDiFile.Contains(trovato.SourceId) : RemoteAddress.IsAllowed(trovato.Url);
+        trovato.Url.IsFile ? !trovato.Url.IsUnc && SorgentiDiFile.Contains(trovato.SourceId)
+            : RemoteAddress.IsAllowed(trovato.Url) || (trovato.SourceId == HostedSource.SourceId && Server.SiApreNelBrowser(trovato.Url));
 
     static EngineItem VoceFile(Track brano, Playable trovato) =>
         new(brano.Key, trovato.Url, trovato.Headers, trovato.DurationMs is int ms ? ms / 1000.0 : brano.Duration,
@@ -1165,7 +1186,9 @@ public sealed class Lettore : Osservabile
     {
         if (risolutore is not null) return risolutore;
         contesto ??= SynchronizationContext.Current;
-        var sorgenti = new List<IPlaybackSource>();
+        // i brani caricati sul server dell'app (`wv:`): li suona solo questa, dal server delle impostazioni, qualunque sia
+        // l'ordine scelto. C'è anche senza il lettore web.
+        var sorgenti = new List<IPlaybackSource> { new HostedSource(Server.Indirizzo, Marchio.Nome) };
         // per provare il motore dei file: senza il lettore web rispondono solo le sorgenti aperte
         if (CreaMotoreWeb is { } crea && Environment.GetEnvironmentVariable("SENZA_WEB") != "1")
         {

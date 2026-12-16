@@ -52,6 +52,7 @@ public class Scatti
             case "libreria": app.Vai(Pagina.Libreria); break;
             case "profilo": app.Vai(Pagina.Profilo); break;
             case "amici": app.Vai(Pagina.Amici); break;
+            case "stazioni": app.Vai(Pagina.Stazioni); break;
             case "impostazioni": app.Vai(Pagina.Impostazioni); break;
             case "sceltaHandle":
                 // la pagina del primo @nome, come la vede chi è appena entrato con Google o Discord
@@ -152,6 +153,7 @@ public class Scatti
     [InlineData("artista", "artista:134790")]
     [InlineData("genere", "genere:132:Pop")]
     [InlineData("radio", "radio")]
+    [InlineData("stazioni", "stazioni")]
     [InlineData("testo", "testo")]
     [InlineData("suono", "suono")]
     [InlineData("coda", "pannello:coda")]

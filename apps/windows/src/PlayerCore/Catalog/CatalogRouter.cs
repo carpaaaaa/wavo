@@ -82,6 +82,10 @@ public sealed class CatalogRouter(ICatalogProvider primary, ICatalogProvider? se
     public override Task<IReadOnlyList<Track>> ArtistRadioAsync(string id, int limit, CancellationToken cancellationToken = default) =>
         AttemptAsync(Owners(id), p => p.ArtistRadioAsync(id, limit, cancellationToken), cancellationToken);
 
+    /// <summary>Le stazioni hanno i numeri del catalogo da cui vengono (oggi quello con prefisso <c>dz</c>).</summary>
+    public override Task<IReadOnlyList<Track>> StationTracksAsync(int id, int limit, CancellationToken cancellationToken = default) =>
+        AttemptAsync(Owners($"dz:{id}"), p => p.StationTracksAsync(id, limit, cancellationToken), cancellationToken);
+
     /// <summary>Il brano riletto da chi lo conosce: prima il catalogo di cui porta il riferimento, poi gli altri.</summary>
     public override async Task<Track?> RefreshAsync(Track track, CancellationToken cancellationToken = default)
     {

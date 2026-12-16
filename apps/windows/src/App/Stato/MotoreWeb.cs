@@ -400,5 +400,6 @@ public sealed class SorgenteWeb(YouTubeMusicSource sito) : IPlaybackSource
     public Task<IReadOnlyList<Track>> SearchAsync(string query, int limit, CancellationToken cancellationToken = default) => sito.SearchAsync(query, limit, cancellationToken);
     public string? Reference(Playable playable) => sito.Reference(playable);
     public Task<Playable?> PlayableAsync(string reference, Track track, CancellationToken cancellationToken = default) => sito.PlayableAsync(reference, track);
+    public bool Claims(Track track) => false;
 }
 #endif
