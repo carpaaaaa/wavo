@@ -19,6 +19,31 @@ namespace App.Tests;
 /// </summary>
 public class SceltaERadio
 {
+    /// <summary>Un brano inventato, col disco che ha un identificativo (così il suo nome nella riga è un link).</summary>
+    static Track Inventato(string gruppo, int n) => new()
+    {
+        Key = $"prova:{gruppo}{n}", Title = $"{gruppo} {n}", Artists = [new ArtistRef($"Artista {n % 5}")],
+        Album = new AlbumRef($"Disco {n % 4}", $"disco{n % 4}"), DurationMs = 180_000 + n * 1_000,
+    };
+
+    /// <summary>
+    /// La finestra di <see cref="Scatti.Prepara"/> con dati tutti inventati, uguali ovunque: «Per te» di 32 brani e,
+    /// se chiesta, aperta una playlist nuova di 8. Le classifiche del mondo di prova arrivano dalle registrazioni, che
+    /// stanno solo sul Mac di chi le ha fatte: su GitHub mancano, «Per te» e le playlist restano vuote e le prove
+    /// cadevano alla prima riga cercata.
+    /// </summary>
+    static (Finestra Finestra, AppModel App) Prepara(bool playlist) => Scatti.Prepara("home", true, async app =>
+    {
+        app.PerTe = [.. Enumerable.Range(0, 32).Select(n => Inventato("Per te", n))];
+        // l'autoplay non pesca dalle registrazioni: le prove che lo vogliono gli danno i loro brani
+        app.Lettore.TrovaAltri = (s, evitare, recenti, quanti) => Task.FromResult<IReadOnlyList<Track>>([]);
+        app.Lettore.Suona(app.PerTe[0], app.PerTe);
+        if (!playlist) return;
+        var lista = await app.Servizi.Libreria.Crea("buonumore");
+        await app.Servizi.Libreria.Aggiungi([.. Enumerable.Range(0, 8).Select(n => Inventato("In lista", n))], lista.Id);
+        app.Vai(Pagina.Playlist(lista.Id));
+    });
+
     static List<RigaBrano> Righe(Window finestra) => finestra.GetVisualDescendants().OfType<RigaBrano>().ToList();
 
     static Point Centro(Window finestra, Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), finestra)!.Value;
@@ -63,7 +88,7 @@ public class SceltaERadio
     [AvaloniaFact]
     public void CtrlClicSceglieMaiuscPrendeQuelleInMezzoClicSempliceEdEscLasciano()
     {
-        var (finestra, _) = Scatti.Prepara("playlist:buonumore", true);
+        var (finestra, _) = Prepara(playlist: true);
         Assert.True(Righe(finestra).Count >= 6);
         Assert.Empty(Scelte(finestra));
         Clic(finestra, Righe(finestra)[1], RawInputModifiers.Control);
@@ -92,7 +117,7 @@ public class SceltaERadio
     [AvaloniaFact]
     public void CtrlEMaiuscSulNomeDelDiscoScelgonoLaRigaENonApronoIlDisco()
     {
-        var (finestra, app) = Scatti.Prepara("playlist:buonumore", true);
+        var (finestra, app) = Prepara(playlist: true);
         var pagina = app.PaginaAperta;
         // al centro della riga c'è il nome del disco, che col clic semplice porta alla sua pagina
         var link = Righe(finestra)[4].GetVisualDescendants().OfType<Button>()
@@ -123,7 +148,7 @@ public class SceltaERadio
     [AvaloniaFact]
     public void ColDestroSuUnaRigaSceltaIlMenuValePerTutteSuUnaNonSceltaPerIlBranoSolo()
     {
-        var (finestra, app) = Scatti.Prepara("playlist:buonumore", true);
+        var (finestra, app) = Prepara(playlist: true);
         // in corso un brano fuori dalla playlist, da solo: i prossimi sono solo quelli messi in coda da qui
         app.Lettore.Suona(new Track { Key = "prova:solo", Title = "Da solo", Artists = [new ArtistRef("Artista")], DurationMs = 180_000 });
         Scatti.Aspetta();
@@ -182,7 +207,7 @@ public class SceltaERadio
     [AvaloniaFact]
     public void PlayRadioApreLaPaginaEMetteDopoIlBranoLeCanzoniSimili()
     {
-        var (finestra, app) = Scatti.Prepara("home", true);
+        var (finestra, app) = Prepara(playlist: false);
         var seme = app.PerTe[3];
         var simili = app.PerTe.Where(b => b.Key != seme.Key).Take(12).ToList();
         var chieste = 0;
@@ -208,7 +233,7 @@ public class SceltaERadio
     [AvaloniaFact]
     public void IBraniMessiInCodaMentreLaRadioArrivaLeRestanoDavanti()
     {
-        var (finestra, app) = Scatti.Prepara("home", true);
+        var (finestra, app) = Prepara(playlist: false);
         var seme = app.PerTe[3];
         var amano = app.PerTe[10];
         var simili = app.PerTe.Where(b => b.Key != seme.Key && b.Key != amano.Key).Take(5).ToList();
@@ -246,7 +271,7 @@ public class SceltaERadio
         Movimento.Fermo = false;
         try
         {
-            var (finestra, _) = Scatti.Prepara("playlist:buonumore", true);
+            var (finestra, _) = Prepara(playlist: true);
             var riga = Righe(finestra)[1];
             Assert.Null(riga.Background is ISolidColorBrush { Color.A: > 0 } ? riga.Background : null);
             finestra.MouseMove(Centro(finestra, riga));
