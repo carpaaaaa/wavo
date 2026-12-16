@@ -20,6 +20,7 @@ import * as notifications from './notifications.js';
 import * as stats from './stats.js';
 import * as seasons from './seasons.js';
 import * as admin from './admin.js';
+import * as featured from './featured.js';
 import * as discord from './discord.js';
 import * as google from './google.js';
 import * as pages from './pages.js';
@@ -94,6 +95,9 @@ async function route(request, env, execCtx) {
   await rateLimit(env.RL_IP, ip);
   // Le immagini: pubbliche, in cache per un anno.
   if (a === 'media' && n === 3) return only(method, 'GET', () => media.getMedia(c, b));
+  // I brani in evidenza caricati su Wavo (src/featured.js): la lista e il loro audio, senza accesso.
+  if (a === 'featured' && n === 2) return only(method, 'GET', () => featured.listFeatured(c));
+  if (a === 'tracks' && n === 4 && x === 'audio') return featured.getAudio(c, b);
   // La pagina pubblica di un «Year in music» aperto a tutti (src/recaps.js): senza accesso, solo il limite per rete.
   if (a === 'recap' && n === 3) return only(method, 'GET', () => recaps.publicRecapPage(c, b));
 

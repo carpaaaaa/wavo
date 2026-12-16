@@ -4,7 +4,7 @@
 
 import { appName } from './brand.js';
 
-const UPDATED = 'December 3, 2026';
+const UPDATED = 'December 16, 2026';
 const CONTACT = 'support@charstudio.app';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -46,7 +46,7 @@ const privacy = (name) => ({
 <h2>Signing in with Google or Discord</h2>
 <p>If you choose it, we receive your name, email address, whether the email is verified, and an account id. We use them only to sign you in and to fill in your name. We do not get access to anything else in your Google or Discord account.</p>
 <h2>Music</h2>
-<p>Songs play on your device from third-party music services. Your audio never passes through our server.</p>
+<p>Most songs play on your device from third-party music services, and that audio never passes through our server. A few songs uploaded to ${esc(name)} itself (shown first in Popular right now) stream from our server on Cloudflare; asking for them sends nothing about you beyond the request itself.</p>
 <h2>Where it lives</h2>
 <p>The server, the database and your images run on Cloudflare. Verification codes are sent by email through Cloudflare. To stop abuse, your network address is kept for up to a day next to failed sign-in and sign-up attempts, then deleted. A small sample of requests is kept in Cloudflare's logs for up to a week to fix problems; these logs can include the address and the page asked for.</p>
 <h2>Your choices</h2>
@@ -66,7 +66,7 @@ const terms = (name) => ({
 <h2>Be decent</h2>
 <p>Names, profiles, playlists and jams are seen by others. No harassment, hate, impersonation, spam or illegal content. We may remove content or close accounts that break these rules.</p>
 <h2>Music and other services</h2>
-<p>Music comes from third-party services, and their terms apply when you use them. ${esc(name)} does not host music.</p>
+<p>Most music comes from third-party services, and their terms apply when you use them. ${esc(name)} hosts only the few songs uploaded to it, shown first in Popular right now.</p>
 <h2>No warranty</h2>
 <p>${esc(name)} is provided as is, without warranties of any kind. We do our best to keep it running, but it may change, pause or stop.</p>
 <h2>Changes</h2>

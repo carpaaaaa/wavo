@@ -477,3 +477,22 @@ CREATE TABLE IF NOT EXISTS recaps (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+-- Brani in evidenza (src/featured.js): canzoni caricate su Wavo che le app mettono in cima a «Popular right now».
+-- Si aggiungono con scripts/brano-in-evidenza.mjs, mai dalle app. Audio e copertina sono oggetti R2 (chiavi come
+-- quelle delle immagini); la copertina si legge da /v1/media, l'audio da /v1/tracks/<id>/audio.
+-- rank: il posto nella fila (1 il primo); NULL = non più in evidenza ma ancora ascoltabile.
+CREATE TABLE IF NOT EXISTS featured_tracks (
+  id          TEXT PRIMARY KEY,               -- 16 caratteri [a-z2-7]; la key del brano è wv:<id>
+  title       TEXT NOT NULL,
+  artists     TEXT NOT NULL,                  -- JSON [{ "name": "…" }]
+  album       TEXT,
+  duration_ms INTEGER NOT NULL,
+  explicit    INTEGER NOT NULL DEFAULT 0,
+  audio_key   TEXT NOT NULL,
+  audio_type  TEXT NOT NULL,                  -- audio/mp4 o audio/mpeg
+  cover_key   TEXT,
+  rank        INTEGER,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS featured_tracks_rank ON featured_tracks (rank);

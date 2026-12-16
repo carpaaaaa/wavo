@@ -665,7 +665,7 @@ always answer `200 { ok: true }`, with `ignored` when nothing was done.
 
 ## Tracks
 
-The server has no catalogue. A track is a small snapshot the client sends and gets back unchanged:
+The server has no catalogue (apart from the few featured tracks below). A track is a small snapshot the client sends and gets back unchanged:
 
 ```json
 {
@@ -681,6 +681,21 @@ The server has no catalogue. A track is a small snapshot the client sends and ge
 
 The server checks only what it needs: `key` (1 to 200 characters), `title` for a track, `duration_ms` (a number,
 when present) and the size (`400 snapshot_too_large`). Album and artist snapshots need only `key`.
+
+## Featured
+
+Songs uploaded to Wavo itself, which the apps put first in «Popular right now». They are added by whoever runs the
+server (`server/scripts/brano-in-evidenza.mjs`), never from the apps. No sign-in needed for either route.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/featured` | `{ tracks }`, up to 10 snapshots in order. Cached for 5 minutes |
+| GET, HEAD | `/v1/tracks/:id/audio` | the audio (`audio/mp4` or `audio/mpeg`). Honours `Range` (`206`, `416`); cached for a day |
+
+- A featured track's key is `wv:<id>` (16 characters, `a-z2-7`) and `refs.wavo` is the same id: the app builds the
+  audio address from the id and its own server, never from a link inside the snapshot.
+- `artwork` is a full address. `explicit` is always there.
+- A track taken out of the list stays playable from playlists and likes until it is deleted.
 
 ## Library
 

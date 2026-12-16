@@ -7,8 +7,9 @@ Wavo is a music player built around four ideas.
    they can be exported or moved at any time.
 2. **Sources are interchangeable.** Where the audio comes from is a plugin with one small job: given a track, say
    whether you can play it. The player, the lyrics, the equaliser, friends and rooms do not care which one answered.
-3. **One small server, no audio.** Accounts, profiles, friends, shared listening and playlists live on a server
-   every client talks to. Audio never passes through it.
+3. **One small server, almost no audio.** Accounts, profiles, friends, shared listening and playlists live on a server
+   every client talks to. The only audio it serves is the few featured tracks uploaded to Wavo itself
+   (`server/src/featured.js`); everything else never passes through it.
 4. **One behaviour on every platform.** Everything that must sound or behave the same everywhere (equaliser
    curves, loudness targets, the room protocol, the look) is written down as data in `spec/` and `docs/`, so a new
    client can be written without reading another client's code.
