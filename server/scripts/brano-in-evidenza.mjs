@@ -15,8 +15,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,15 +59,10 @@ function randomKey(length) {
   return [...randomBytes(length)].map((b) => alphabet[b % 32]).join('');
 }
 
+// --command, non --file: online un file fa stampare a wrangler l'avanzamento prima del JSON e rende solo i totali, senza
+// le righe. Gli argomenti vanno a npx senza shell, quindi il testo arriva com'è.
 function sql(text) {
-  const dir = mkdtempSync(join(tmpdir(), 'brano-'));
-  const file = join(dir, 'q.sql');
-  writeFileSync(file, text);
-  try {
-    return JSON.parse(wrangler('d1', 'execute', 'player', ...where, '--json', '--file', file));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  return JSON.parse(wrangler('d1', 'execute', 'player', ...where, '--json', '--command', text));
 }
 
 const quote = (value) => (value == null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`);
