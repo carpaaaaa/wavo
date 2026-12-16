@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import ImageIO
 import PlayerCloud
 import SwiftUI
@@ -15,9 +19,16 @@ extension EnvironmentValues {
 extension Color {
     /// Il colore come numero `RRGGBB`, per salvarlo.
     var esadecimale: UInt32 {
+        #if os(macOS)
         guard let c = NSColor(self).usingColorSpace(.sRGB) else { return Tema.accentoBase }
         let r = UInt32((c.redComponent * 255).rounded()), g = UInt32((c.greenComponent * 255).rounded()), b = UInt32((c.blueComponent * 255).rounded())
         return (min(255, r) << 16) | (min(255, g) << 8) | min(255, b)
+        #else
+        var rosso: CGFloat = 0, verde: CGFloat = 0, blu: CGFloat = 0, alfa: CGFloat = 0
+        guard UIColor(self).getRed(&rosso, green: &verde, blue: &blu, alpha: &alfa) else { return Tema.accentoBase }
+        let canale = { (v: CGFloat) in UInt32(max(0, min(255, (v * 255).rounded()))) }
+        return (canale(rosso) << 16) | (canale(verde) << 8) | canale(blu)
+        #endif
     }
 }
 

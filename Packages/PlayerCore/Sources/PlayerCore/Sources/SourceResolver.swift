@@ -188,6 +188,18 @@ public actor SourceResolver {
 
     private func work(_ track: Track) async -> Resolution {
         let key = track.key
+        // un brano che una sorgente dice suo si chiede solo a lei (se è accesa): le altre lo cercherebbero per titolo e
+        // al massimo troverebbero un'altra canzone
+        if let owner = sources.first(where: { $0.claims(track) }) {
+            guard !disabled.contains(owner.id) else {
+                return Resolution(playable: nil, sourceID: nil, sourceName: nil, isPreview: false, fromMemory: false,
+                                  attempts: [Attempt(sourceID: owner.id, outcome: .skipped)])
+            }
+            let (outcome, playable) = await ask(owner, track, reference: nil)
+            let attempts = [Attempt(sourceID: owner.id, outcome: outcome)]
+            if let playable { return found(playable, by: owner, track: track, fromMemory: false, attempts: attempts) }
+            return Resolution(playable: nil, sourceID: nil, sourceName: nil, isPreview: false, fromMemory: false, attempts: attempts)
+        }
         let order = enabledInOrder()
         var attempts: [Attempt] = []
         var tried = Set<String>()

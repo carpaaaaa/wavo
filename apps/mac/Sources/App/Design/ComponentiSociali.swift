@@ -70,6 +70,8 @@ struct Campo: View {
     /// Il colore della pillola: il piano sul fondo della pagina, il fondo dentro una tessera.
     var fondo: Color = Tema.piano
     var altezza: CGFloat = 38
+    /// La grandezza del testo: 13 nelle lastre del Mac, più grande nei fogli del telefono.
+    var misura: CGFloat = 13
     var invio: () -> Void = {}
 
     @Environment(Aspetto.self) private var aspetto
@@ -78,13 +80,13 @@ struct Campo: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if let icona { Icona(icona, misura: 13).foregroundStyle(Tema.inchiostro3) }
+            if let icona { Icona(icona, misura: misura).foregroundStyle(Tema.inchiostro3) }
             if let prefisso { Text(prefisso).carattere(13, .semi).foregroundStyle(Tema.inchiostro3).padding(.trailing, -8) }
             Group {
                 if sicuro { SecureField(titolo, text: $testo) } else { TextField(titolo, text: $testo) }
             }
             .textFieldStyle(.plain)
-            .carattere(13)
+            .carattere(misura)
             .foregroundStyle(Tema.inchiostro)
             .focused($fuoco)
             .onSubmit(invio)

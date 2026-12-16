@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerModels
 import SwiftUI
 
@@ -65,10 +69,11 @@ struct RigaBrano: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if album {
+            // su iPhone le colonne di album e di chi l'ha aggiunto lascerebbero al titolo poche lettere
+            if album, !Piattaforma.telefono {
                 disco.frame(maxWidth: .infinity, alignment: .leading)
             }
-            if colonnaPersona {
+            if colonnaPersona, !Piattaforma.telefono {
                 aggiuntoDa.frame(width: 128, alignment: .leading)
             }
             azioni
@@ -83,10 +88,7 @@ struct RigaBrano: View {
         .contentShape(.rect)
         .onHover { sopra = $0 }
         .sopraInProva(brano, posto: numero ?? coda.firstIndex(of: brano).map { $0 + 1 }, $sopra)
-        // con ⌘ o ⇧ il doppio clic sceglie, non fa partire
-        .onTapGesture(count: 2) { if selezione == nil || !SelezioneBrani.conTasti { suona() } }
-        // ⌘-clic e ⇧-clic scelgono più righe; il clic semplice lascia la scelta (e resta il primo dei due che fanno partire)
-        .simultaneousGesture(TapGesture().onEnded { selezione?.clic(chi) })
+        .tocchi(suona: { if selezione == nil || !SelezioneBrani.conTasti { suona() } }, scegli: { selezione?.clic(chi) })
         .contextMenu {
             if let selezione, selezione.vale(per: chi) {
                 MenuBrani(selezione: selezione)
@@ -174,6 +176,15 @@ struct RigaBrano: View {
     /// loro, così le colonne non si spostano quando compaiono.
     private var azioni: some View {
         HStack(spacing: 0) {
+            #if os(iOS)
+            // su iPhone non si passa sopra con il puntatore: coda e playlist stanno nel menu della pressione lunga,
+            // e il cuore si vede solo se il brano piace (vuoto non occupa posto)
+            if piace {
+                PulsanteIcona(nome: "heart.fill", etichetta: "Unlike", misura: 13, colore: accento) {
+                    Scaffale.comune.alternaPreferito(brano, in: app)
+                }
+            }
+            #else
             PulsanteCoda(brano: brano, visibile: sopra)
             PulsantePlaylist(brano: brano, aperto: $sceltaAperta, visibile: sopra)
             PulsanteIcona(nome: piace ? "heart.fill" : "heart", etichetta: piace ? "Unlike" : "Like",
@@ -181,6 +192,7 @@ struct RigaBrano: View {
                 Scaffale.comune.alternaPreferito(brano, in: app)
             }
             .opacity(piace || sopra ? 1 : 0)
+            #endif
             // il «+» dei consigliati sta sempre in vista: è il motivo per cui la riga è lì
             if let aggiungiQui {
                 PulsanteIcona(nome: "plus", etichetta: "Add to this playlist", misura: 14, colore: Tema.inchiostro, azione: aggiungiQui)
@@ -270,5 +282,18 @@ struct RigaInArrivo: View {
         .padding(.horizontal, RigaBrano.sporgenza)
         .frame(height: 52)
         .accessibilityHidden(true)
+    }
+}
+
+private extension View {
+    /// Come si fa partire una riga. Sul Mac col doppio clic (con ⌘ o ⇧ sceglie, non fa partire), e il clic semplice
+    /// lascia la scelta di più righe; su iPhone basta un tocco, come in ogni elenco del telefono.
+    @ViewBuilder func tocchi(suona: @escaping () -> Void, scegli: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        onTapGesture(perform: suona)
+        #else
+        onTapGesture(count: 2, perform: suona)
+            .simultaneousGesture(TapGesture().onEnded(scegli))
+        #endif
     }
 }

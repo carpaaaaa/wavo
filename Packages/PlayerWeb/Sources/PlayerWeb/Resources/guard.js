@@ -65,7 +65,21 @@
         seekforward: function (d) { tell('skip:' + step(d)); },
         seekbackward: function (d) { tell('skip:' + (-step(d))); }
       };
-      Object.keys(mine).forEach(function (action) { try { setHandler(action, mine[action]); } catch (e) {} });
+      // Sull'iPhone, se la pagina risponde ai salti, il Centro di Controllo e il blocco schermo mostrano i salti di
+      // 15 secondi al posto di brano precedente e successivo: lì i salti non si offrono.
+      if (window.__wavoSenzaSalti) {
+        delete mine.seekforward;
+        delete mine.seekbackward;
+      }
+      var register = function () { Object.keys(mine).forEach(function (action) { try { setHandler(action, mine[action]); } catch (e) {} }); };
+      register();
+      // WebKit passa al sistema le mani della pagina solo se un elemento audio è già vivo: quelle date qui, prima del
+      // sito, le perde, e il sistema riceve i comandi di serie (salti di 15 secondi, niente brano precedente e successivo;
+      // visto nel registro di mediaremoted il 15 dic). Sull'iPhone si ridanno quando un elemento carica o parte, anche
+      // quando WebKit rifà da capo la sua lista.
+      if (window.__wavoSenzaSalti) {
+        ['loadedmetadata', 'play', 'playing'].forEach(function (type) { document.addEventListener(type, register, true); });
+      }
       Object.defineProperty(media, 'setActionHandler', { value: function () {}, writable: true, configurable: true });
     }
   } catch (e) {}

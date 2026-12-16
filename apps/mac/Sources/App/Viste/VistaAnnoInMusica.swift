@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerCloud
 import PlayerCore
 import SwiftUI
@@ -35,13 +39,14 @@ struct VistaAnnoInMusica: View {
 
     private var stile: SchedaAnno.Stile { stileScelto ?? (schema == .dark ? .scuro : .chiaro) }
     /// Quanto si riduce la scheda di 1080 per 1440 per stare nella pagina.
-    private let scala: CGFloat = 0.44
+    private let scala: CGFloat = Piattaforma.telefono ? 0.32 : 0.44
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 44) {
+            Colonne(spazio: 44) {
                 comandi
-                    .frame(width: 400, alignment: .leading)
+                    .larghezzaMac(400, alignment: .leading)
+            } seconda: {
                 if let riassunto, !riassunto.isEmpty {
                     anteprima(AnnoTesti.dati(riassunto))
                 } else {
@@ -196,7 +201,8 @@ struct VistaAnnoInMusica: View {
             Text(AnnoTesti.vuoto(riassunto, ascoltato: !app.cronologia.ultime(1).isEmpty || !app.diario.libro.isEmpty))
                 .carattere(13).foregroundStyle(Tema.inchiostro2).multilineTextAlignment(.center)
         }
-        .frame(width: 440, height: 300)
+        .frame(maxWidth: 440)
+        .frame(height: 300)
         .background(Tema.piano, in: .rect(cornerRadius: 24, style: .continuous))
     }
 
@@ -214,6 +220,9 @@ struct VistaAnnoInMusica: View {
     private func salva(_ dati: SchedaAnno.Dati) {
         guard let png = EsportaScheda.png(dati, stile: stile, accento: app.aspetto.accentoHex) else { avviso = "The image couldn't be made. Try again."; return }
         avviso = nil
+        #if os(iOS)
+        SceltaFoto.comune.condividi(png, nome: "\(Marchio.nome) year in music.png")
+        #else
         let pannello = NSSavePanel()
         pannello.allowedContentTypes = [.png]
         pannello.canCreateDirectories = true
@@ -222,6 +231,7 @@ struct VistaAnnoInMusica: View {
             guard await pannello.begin() == .OK, let url = pannello.url else { return }
             do { try png.write(to: url, options: .atomic) } catch { avviso = "The image couldn't be saved here." }
         }
+        #endif
     }
 
     private func copia(_ dati: SchedaAnno.Dati) {

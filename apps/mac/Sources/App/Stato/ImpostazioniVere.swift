@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import PlayerImport
 import PlayerModels
@@ -13,7 +17,12 @@ final class ImpostazioniVere: ServizioImpostazioni {
     private let dentro: any ServizioImpostazioni
     /// Vero quando l'ultima anteprima è quella finta dei fogli di prova: allora anche l'importazione resta lì.
     private var provaInCorso = false
+    #if os(macOS)
     private var finestraAccesso: NSWindow?
+    #else
+    /// Su iPhone l'accesso a YouTube sta in un foglio (apps/ios, `FoglioWeb`).
+    private var finestraAccesso: FoglioWeb?
+    #endif
     private var attesaAccesso: CheckedContinuation<Void, Error>?
     private var chiusura: NSObjectProtocol?
 
@@ -161,6 +170,7 @@ final class ImpostazioniVere: ServizioImpostazioni {
     }
 
     private func apriAccesso(_ account: WebAccount) {
+        #if os(macOS)
         if let finestraAccesso { finestraAccesso.makeKeyAndOrderFront(nil); return }
         let pagina = account.makeSignInView()
         let finestra = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680),
@@ -182,6 +192,16 @@ final class ImpostazioniVere: ServizioImpostazioni {
                 self.attesaAccesso = nil
             }
         }
+        #else
+        guard finestraAccesso == nil else { return }
+        // chi chiude il foglio senza entrare ferma l'attesa dell'importazione
+        finestraAccesso = FoglioWeb(vista: account.makeSignInView(), titolo: "Sign in to YouTube") { [weak self] in
+            guard let self else { return }
+            self.finestraAccesso = nil
+            self.attesaAccesso?.resume(throwing: CancellationError())
+            self.attesaAccesso = nil
+        }
+        #endif
         // a accesso fatto la finestra si chiude da sola
         account.onChange = { [weak self] dentro in
             guard dentro else { return }

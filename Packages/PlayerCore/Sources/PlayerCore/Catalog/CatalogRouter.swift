@@ -91,6 +91,11 @@ public struct CatalogRouter: CatalogProvider {
         try await attempt(owners(of: id)) { try await $0.artistRadio(id: id, limit: limit) }
     }
 
+    /// Le stazioni hanno i numeri del catalogo da cui vengono (oggi quello con prefisso `dz`).
+    public func stationTracks(id: Int, limit: Int) async throws -> [Track] {
+        try await attempt(owners(of: "dz:\(id)")) { try await $0.stationTracks(id: id, limit: limit) }
+    }
+
     /// Il brano riletto da chi lo conosce: prima il catalogo di cui porta il riferimento, poi gli altri.
     public func refresh(_ track: Track) async throws -> Track? {
         let all = owners(of: nil)

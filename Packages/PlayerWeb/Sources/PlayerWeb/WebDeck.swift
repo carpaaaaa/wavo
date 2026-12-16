@@ -147,6 +147,8 @@ public final class WebDeck: NSObject {
         webView.uiDelegate = self
         #if os(macOS)
         host = WebHost(view: webView, size: configuration.viewSize)
+        #else
+        WebParking.park(webView)
         #endif
     }
 
@@ -163,13 +165,15 @@ public final class WebDeck: NSObject {
         continuations.removeAll()
         #if os(macOS)
         host?.close(); host = nil
+        #else
+        webView.removeFromSuperview()
         #endif
     }
 
     // MARK: Gli script
 
     nonisolated static func resource(_ name: String) -> String {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "Resources"),
+        guard let url = Bundle.module.url(forResource: name, withExtension: "js"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
         return text
     }
@@ -180,6 +184,13 @@ public final class WebDeck: NSObject {
         func add(_ source: String, in world: WKContentWorld) {
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         }
+        #if os(iOS)
+        // prima di tutto il resto, prima del sito: la pagina sempre in primo piano e il solo audio (vedi i due file)
+        add(Self.resource("ios-visibile"), in: .page)
+        add(Self.resource("ios-solo-audio"), in: .page)
+        // niente salti di 15 secondi nel Centro di Controllo e sul blocco schermo: lì vanno brano precedente e successivo (guard.js)
+        add("window.__wavoSenzaSalti = true;", in: .page)
+        #endif
         add(Self.resource("guard"), in: .page)
         if configuration.blockAds {
             for script in WebAds.userScripts(world: Self.world) { controller.addUserScript(script) }
@@ -239,6 +250,14 @@ public final class WebDeck: NSObject {
     @discardableResult
     public func warmUp() async -> Bool {
         await ensureSite()
+    }
+
+    /// Da qui i messaggi della pagina sul brano che c'era non contano più. Serve a chi carica il brano dopo nella stessa
+    /// piastra (iPhone, `Settings.singleDeck`): `load` lo fa da sé, ma un passo dopo, e in quel passo un «finito» o un
+    /// tempo del brano vecchio verrebbero presi per quelli del nuovo.
+    public func forget() {
+        generation += 1
+        watchTask?.cancel()
     }
 
     /// Carica un brano. Con `autoplay` torna quando suona; senza, quando è fermo e pronto a partire subito

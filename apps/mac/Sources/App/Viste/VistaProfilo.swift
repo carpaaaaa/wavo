@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerCloud
 import PlayerModels
 import SwiftUI
@@ -247,13 +251,17 @@ struct PaginaProfilo<Azioni: View>: View {
     @State private var poiPersonalizza = false
     /// Il Year in music che la persona ha condiviso, se lo posso vedere (Viste/SezioneAnnoCondiviso.swift).
     @State private var annoCondiviso: Recap?
+    /// Quanto è larga la pagina, per la scheda su iPhone: si misura lo scorrimento, non quello che c'è dentro.
+    @State private var largo: CGFloat = 402
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 24) {
-                SchedaProfilo(profilo: profilo, larghezza: 330, apriBadge: { badgeAperto = $0 }) { azioni }
+            Colonne(spazio: 24) {
+                // su iPhone la scheda è larga quanto la pagina (sul Mac sta in una colonna di 330)
+                SchedaProfilo(profilo: profilo, larghezza: Piattaforma.telefono ? largo - 2 * Tema.margine : 330, apriBadge: { badgeAperto = $0 }) { azioni }
                     // il cartellino dei badge può sporgere: la scheda sta sopra alla colonna accanto
                     .zIndex(1)
+            } seconda: {
                 VStack(alignment: .leading, spacing: 24) {
                     if profilo.amicizia != .io { SezioneCompatibilita(profilo: profilo) }
                     stagione
@@ -269,6 +277,7 @@ struct PaginaProfilo<Azioni: View>: View {
             .padding(.bottom, Tema.sottoLettore)
         }
         .scrollIndicators(.never)
+        .misuraLarghezza($largo)
         .task(id: profilo.handle) {
             annoCondiviso = nil
             annoCondiviso = await SezioneAnnoCondiviso.leggi(profilo, app)
@@ -291,26 +300,42 @@ struct PaginaProfilo<Azioni: View>: View {
     }
 
     private var stagione: some View {
-        HStack(spacing: 0) {
-            if let posto = profilo.postoStagione {
-                numero(posto.ordinale, "this month")
-                Rectangle().fill(Tema.filo).frame(width: 1, height: 34)
+        Group {
+            if Piattaforma.telefono {
+                // su iPhone i numeri prendono tutta la riga e i pulsanti vanno sotto
+                VStack(spacing: 14) {
+                    HStack(spacing: 0) { numeriStagione }
+                    HStack(spacing: 8) { pilloleStagione }
+                }
+            } else {
+                HStack(spacing: 0) {
+                    numeriStagione
+                    Spacer(minLength: 12)
+                    HStack(spacing: 8) { pilloleStagione }
+                        .padding(.trailing, 16)
+                }
             }
-            numero("\(profilo.oreStagione) h", "listened")
-            // i giorni di fila degli altri il server non li dice: meglio niente che uno zero inventato
-            if profilo.giorniNoti {
-                Rectangle().fill(Tema.filo).frame(width: 1, height: 34)
-                numero("\(profilo.giorniDiFila)", profilo.giorniDiFila == 1 ? "day in a row" : "days in a row")
-            }
-            Spacer(minLength: 12)
-            HStack(spacing: 8) {
-                if profilo.amicizia == .io { Pillola(titolo: "Year in music", quieta: true) { app.vai(.annoInMusica) } }
-                Pillola(titolo: "Leaderboard", quieta: true) { app.vai(.classifica) }
-            }
-            .padding(.trailing, 16)
         }
         .padding(.vertical, 14)
         .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
+    }
+
+    @ViewBuilder private var numeriStagione: some View {
+        if let posto = profilo.postoStagione {
+            numero(posto.ordinale, "this month")
+            Rectangle().fill(Tema.filo).frame(width: 1, height: 34)
+        }
+        numero("\(profilo.oreStagione) h", "listened")
+        // i giorni di fila degli altri il server non li dice: meglio niente che uno zero inventato
+        if profilo.giorniNoti {
+            Rectangle().fill(Tema.filo).frame(width: 1, height: 34)
+            numero("\(profilo.giorniDiFila)", profilo.giorniDiFila == 1 ? "day in a row" : "days in a row")
+        }
+    }
+
+    @ViewBuilder private var pilloleStagione: some View {
+        if profilo.amicizia == .io { Pillola(titolo: "Year in music", quieta: true) { app.vai(.annoInMusica) } }
+        Pillola(titolo: "Leaderboard", quieta: true) { app.vai(.classifica) }
     }
 
     private func numero(_ valore: String, _ sotto: String) -> some View {
@@ -319,7 +344,7 @@ struct PaginaProfilo<Azioni: View>: View {
             Text(sotto).carattere(12).foregroundStyle(Tema.inchiostro2)
         }
         .multilineTextAlignment(.center)
-        .frame(width: 150)
+        .larghezzaMac(150)
         .accessibilityElement(children: .combine)
     }
 
@@ -346,7 +371,7 @@ struct PaginaProfilo<Azioni: View>: View {
     private var playlist: some View {
         VStack(alignment: .leading, spacing: 12) {
             TitoloSezione("Playlists")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            LazyVGrid(columns: Piattaforma.griglia(3, telefono: 2), spacing: 8) {
                 ForEach(profilo.playlist) { lista in
                     TesseraLista(nome: lista.nome, copertina: lista.copertina) { app.vai(.playlist(lista.id)) }
                 }

@@ -173,7 +173,7 @@ struct FoglioSeguaci: View {
             }
             .scrollIndicators(.never)
         }
-        .frame(width: 420, height: 540)
+        .misuraMac(420, 540)
         .background(Tema.fondo)
         .task { await carica() }
     }

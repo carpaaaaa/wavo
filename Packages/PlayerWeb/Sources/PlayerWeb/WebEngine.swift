@@ -34,11 +34,14 @@ public final class WebEngine {
         /// (al posto di `sound.normalizationGainDB`, che resta per i brani di cui la pagina non dice niente).
         public var loudnessTargetLUFS: Double?
         public var blockAds: Bool
+        /// Una piastra sola per suonare (vedi `WebEngine.singleDeckByDefault`): vero di serie su iPhone e iPad.
+        /// Sul Mac si accende solo nelle prove (`webcheck --engine-single`).
+        public var singleDeck: Bool
 
         public init(crossfadeSeconds: Double = 0, smartCrossfade: Bool = true, sound: WebSoundSettings = WebSoundSettings(),
-                    loudnessTargetLUFS: Double? = nil, blockAds: Bool = true) {
+                    loudnessTargetLUFS: Double? = nil, blockAds: Bool = true, singleDeck: Bool = WebEngine.singleDeckByDefault) {
             self.crossfadeSeconds = crossfadeSeconds; self.smartCrossfade = smartCrossfade; self.sound = sound
-            self.loudnessTargetLUFS = loudnessTargetLUFS; self.blockAds = blockAds
+            self.loudnessTargetLUFS = loudnessTargetLUFS; self.blockAds = blockAds; self.singleDeck = singleDeck
         }
 
         var crossfade: Double { min(12, max(0, crossfadeSeconds.isFinite ? crossfadeSeconds : 0)) }
@@ -47,7 +50,16 @@ public final class WebEngine {
     // MARK: Stato che l'interfaccia guarda
 
     public private(set) var state: WebDeckState = .idle {
-        didSet { if state != oldValue { onStateChange?(state) } }
+        didSet {
+            guard state != oldValue else { return }
+            #if os(iOS)
+            switch state {
+            case .loading, .buffering, .playing, .adPlaying: WebKeepAlive.shared.start(.web)
+            default: WebKeepAlive.shared.stopSoon(.web)
+            }
+            #endif
+            onStateChange?(state)
+        }
     }
     public private(set) var current: WebItem?
     public private(set) var prepared: WebItem?
@@ -116,6 +128,8 @@ public final class WebEngine {
     @ObservationIgnored private var endNotified = false
     /// Appena scambiate le piastre: finché la nuova non parte, il suo «ferma» non è una pausa da mostrare.
     @ObservationIgnored private var awaitingStart = false
+    /// Quanti caricamenti nella stessa piastra (`startOnActiveDeck`): risponde solo l'ultimo.
+    @ObservationIgnored private var singleLoads = 0
     @ObservationIgnored private var pendingReport: (report: WebTransitionReport, askedAt: TimeInterval, oldEnded: TimeInterval?)?
 
     private struct Outgoing { let deck: WebDeck; let item: WebItem?; let startedAt: TimeInterval; var timeout: Task<Void, Never>? }
@@ -123,6 +137,17 @@ public final class WebEngine {
 
     /// Quanto prima della fine si carica il brano dopo, oltre alla dissolvenza.
     static let prepareLead: TimeInterval = 12
+
+    /// Su iPhone e iPad suona sempre la stessa piastra: il brano dopo si carica nella sua pagina quando questo è finito.
+    /// iOS non lascia suonare due media insieme: appena la seconda piastra carica il brano dopo (la pagina lo fa partire
+    /// un attimo da sola) il sistema manda «pausa» a quella che suona, e la musica si fermava a 12 secondi dalla fine
+    /// (provato l'11 dic 2026). Niente dissolvenza e niente brano pronto in anticipo: fra un brano e l'altro passa circa
+    /// un secondo. L'altra piastra serve solo per la ricerca.
+    #if os(iOS)
+    public nonisolated static let singleDeckByDefault = true
+    #else
+    public nonisolated static let singleDeckByDefault = false
+    #endif
 
     private var active: WebDeck { decks[activeIndex] }
     private var standby: WebDeck { decks[1 - activeIndex] }
@@ -201,6 +226,10 @@ public final class WebEngine {
         preparation = item == nil ? .none : .waiting
         startWhenReady = false
         if item != nil { askedForNext = true }
+        if state == .ended, let item, settings.singleDeck {
+            startOnActiveDeck(item, kind: .gapless)
+            return
+        }
         if state == .ended, item != nil {
             // il brano di prima è già finito: questo parte appena è pronto
             startWhenReady = true
@@ -237,6 +266,10 @@ public final class WebEngine {
     /// Passa subito al brano preparato, se c'è.
     public func skipToPrepared() {
         guard let next = prepared else { return }
+        if settings.singleDeck {
+            startOnActiveDeck(next, kind: .skip)
+            return
+        }
         endOutgoing(notify: false)
         let old = active, oldItem = current
         let wasReady = preparation == .ready
@@ -422,6 +455,8 @@ public final class WebEngine {
             if remaining <= Self.prepareLead + settings.crossfade + 10 { askForNext() }
             return
         }
+        // una piastra sola: il brano dopo aspetta la fine di questo (`trackEnded`)
+        if settings.singleDeck { return }
         let fade = crossfadeForNext
         if preparation == .waiting, remaining <= Self.prepareLead + fade { loadStandby() }
         if fade > 0, preparation == .ready, state == .playing, remaining <= fade, remaining > 0.3 {
@@ -476,6 +511,10 @@ public final class WebEngine {
     /// Senza dissolvenza: il brano dopo parte quando questo è finito.
     private func trackEnded() {
         let old = current
+        if settings.singleDeck, let next = prepared {
+            startOnActiveDeck(next, kind: .gapless)
+            return
+        }
         guard prepared != nil else {
             state = .ended
             notifyEnded(old)
@@ -496,6 +535,38 @@ public final class WebEngine {
         case .failed, .none:
             state = .ended
             notifyEnded(old)
+        }
+    }
+
+    /// Una piastra sola (`Settings.singleDeck`): il brano dopo si carica nella pagina che ha appena suonato e parte appena c'è.
+    private func startOnActiveDeck(_ next: WebItem, kind: WebTransitionReport.Kind) {
+        endOutgoing(notify: false)
+        let deck = active, oldItem = current
+        let asked = WebClock.now()
+        let wasEnded = state == .ended
+        prepared = nil; preparation = .none; startWhenReady = false
+        current = next
+        duration = next.durationHint ?? 0
+        anchor = WebPosition(position: 0, duration: duration, rate: 0, hostTime: WebClock.now())
+        askedForNext = false; awaitingStart = false
+        state = .loading
+        pendingReport = (WebTransitionReport(kind: kind, fadeSeconds: 0), asked, kind == .gapless ? deck.lastEndedStamp : nil)
+        deck.setGain(1)
+        applySound(to: deck)
+        // come `startPrepared`: prima il passaggio, poi la fine del brano di prima (se non l'ha già detta chi era fermo)
+        onTransition?(oldItem, next)
+        if kind == .gapless, !wasEnded { notifyEnded(oldItem) }
+        endNotified = false
+        deck.forget()
+        singleLoads += 1
+        let thisLoad = singleLoads
+        Task {
+            let result = await deck.load(videoID: next.videoID, startAt: 0, autoplay: true)
+            // lo stesso brano due volte (ripeti, o un salto sullo stesso) non distingue i caricamenti: conta il numero
+            guard thisLoad == self.singleLoads, self.current == next, deck === self.active else { return }
+            self.state = result
+            if result == .playing { self.finishReport() }
+            self.askForNext()
         }
     }
 

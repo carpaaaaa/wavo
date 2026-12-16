@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerCore
 import SwiftUI
 
@@ -193,9 +197,13 @@ enum EsportaScheda {
         renderer.scale = 1
         renderer.proposedSize = ProposedViewSize(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
         guard let cg = renderer.cgImage else { return nil }
+        #if os(iOS)
+        return UIImage(cgImage: cg, scale: 1, orientation: .up).pngData()
+        #else
         let bitmap = NSBitmapImageRep(cgImage: cg)
         // 1080 per 1440 punti, 72 punti per pollice: un pixel per punto
         bitmap.size = NSSize(width: SchedaAnno.larghezza, height: SchedaAnno.altezza)
         return bitmap.representation(using: .png, properties: [:])
+        #endif
     }
 }

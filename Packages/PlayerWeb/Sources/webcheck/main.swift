@@ -14,6 +14,7 @@
 //     --then <id>                 poi un secondo brano dentro la pagina, pausa, salto e fine del brano
 //     --block-ads                 con gli script della pubblicità
 //   webcheck --deck               una piastra della libreria: carica, pausa, salto, prepara, fine, fermo
+//   webcheck --engine-single      lo stesso con una piastra sola, come su iPhone
 //   webcheck --engine             il motore intero: i comandi delle pagine attorno ai passaggi (EngineCheck.swift)
 //   webcheck --engine-fail        il motore intero: un brano preparato che si rompe dopo la fine di quello prima
 //     --cold                      solo il tempo di un caricamento a freddo
@@ -655,6 +656,11 @@ DispatchQueue.main.asyncAfter(deadline: .now() + (arguments.contains("--engine")
 Task { @MainActor in
     if arguments.contains("--engine-fail") {
         probe.facts = await EngineCheck.runFailure(videos: [option("--video") ?? "BSTsnWoslP4", "xQQxllqJXLc"])
+        finish(0)
+    }
+    if arguments.contains("--engine-single") {
+        // lo stesso giro con una piastra sola, come su iPhone: niente dissolvenza, il brano dopo nella stessa pagina
+        probe.facts = await EngineCheck.run(videos: [option("--video") ?? "BSTsnWoslP4", "xQQxllqJXLc", "BaxnrepwXck", "Kr4EQDVETuA", "fJ9rUzIMcZQ"], singleDeck: true)
         finish(0)
     }
     if arguments.contains("--engine") {

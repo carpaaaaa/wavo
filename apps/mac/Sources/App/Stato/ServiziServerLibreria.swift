@@ -10,18 +10,138 @@ final class ServerLibreria: ServizioLibreria {
     private var client: APIClient { server.client }
 
     /// Le playlist lette coi loro brani: l'elenco del server non li porta, le tessere sì (copertina e «suona»).
-    /// Si rileggono solo quando `updated_at` cambia.
-    private var lette: [String: (aggiornata: ServerTime, pagina: PlaylistPage)] = [:]
+    /// Si rileggono solo quando `updated_at` cambia. Ogni cambiamento finisce anche nella copia su disco.
+    private var lette: [String: (aggiornata: ServerTime, pagina: PlaylistPage)] = [:] { didSet { salvaPlaylistPoi() } }
+    /// L'ultimo elenco delle mie playlist, nell'ordine del server.
+    private var elenco: [Playlist]? { didSet { salvaPlaylistPoi() } }
     /// Le chiavi col cuore sul server all'ultima lettura. A ogni lettura il lettore riceve quelle nuove (messe da un
     /// altro dispositivo o da un'importazione) e perde quelle sparite: le pagine che confrontano i due elenchi
     /// (Scaffale.allineaPreferiti) toglierebbero dalla libreria quello che il lettore non sa ancora.
     private var cuoriServer: Set<String>?
 
+    /// Una specie della libreria (cuori, album, artisti) com'era all'ultima lettura dal server: le voci per chiave,
+    /// da dove ripartire con `since` e quando si è riletto tutto l'ultima volta.
+    struct Specchio: Codable, Sendable {
+        var voci: [String: LibraryEntry]
+        var since: ServerTime?
+        var completaIl: Date
+    }
+    private struct CopiaLibreria: Codable, Sendable { var specchi: [String: Specchio] }
+    private struct CopiaPlaylist: Codable, Sendable { var elenco: [Playlist]; var pagine: [PlaylistPage] }
+
+    private var specchi: [LibraryKind: Specchio] = [:] { didSet { salvaLibreriaPoi() } }
+    /// Le scritture fatte da qui, per specie: una lettura partita prima di una scrittura non vale come lettura nuova.
+    private var scritture: [LibraryKind: Int] = [:]
+    /// La lettura in corso per specie: chi chiede mentre è in viaggio aspetta quella (all'avvio Libreria, Radio e
+    /// `sincronizza` chiedono i cuori quasi insieme), se nel frattempo non si è scritto niente.
+    private var inViaggio: [LibraryKind: (scrittura: Int, compito: Task<[LibraryEntry], Error>)] = [:]
+    /// Di chi sono le copie in memoria, e la loro lettura dal disco.
+    private var account: String?
+    private var copieLette: Task<Void, Never>?
+    /// Falso mentre le copie si leggono dal disco: intanto non si scrive niente (una copia vuota passerebbe sopra quella vera).
+    private var copiePronte = false
+    private var salvataggi: Set<String> = []
+
     init(server: Server) { self.server = server }
 
     func dimentica() {
+        if let account { CopieLocali.cancella(account: account) }
+        account = nil
+        copieLette = nil
+        copiePronte = false
         lette = [:]
+        elenco = nil
+        specchi = [:]
+        inViaggio = [:]
         cuoriServer = nil
+    }
+
+    // MARK: Copie sull'apparecchio
+
+    /// Apre le copie su disco dell'account (una volta): dopo, le pagine hanno subito le playlist e la libreria di
+    /// ieri, e il server manda solo quello che è cambiato. Quello che è già arrivato dalla rete non si copre.
+    func apriCopie(_ id: String) async {
+        if account == id { await copieLette?.value; return }
+        account = id
+        copiePronte = false
+        lette = [:]
+        elenco = nil
+        specchi = [:]
+        inViaggio = [:]
+        cuoriServer = nil
+        let compito = Task { @MainActor [weak self] in
+            async let libreria = CopieLocali.leggi(CopiaLibreria.self, "libreria", account: id)
+            async let liste = CopieLocali.leggi(CopiaPlaylist.self, "playlist", account: id)
+            let (copiaLibreria, copiaListe) = await (libreria, liste)
+            guard let self, self.account == id else { return }
+            for (specie, specchio) in copiaLibreria?.specchi ?? [:] where self.specchi[LibraryKind(rawValue: specie)] == nil {
+                self.specchi[LibraryKind(rawValue: specie)] = specchio
+            }
+            if let copiaListe {
+                if self.elenco == nil { self.elenco = copiaListe.elenco }
+                for pagina in copiaListe.pagine where self.lette[pagina.playlist.id] == nil {
+                    self.lette[pagina.playlist.id] = (pagina.playlist.updatedAt, pagina)
+                }
+            }
+            self.copiePronte = true
+        }
+        copieLette = compito
+        await compito.value
+    }
+
+    /// I cuori della copia nel lettore, finché il server non risponde: il cuore pieno si vede subito, anche senza rete.
+    /// Diventano anche il «prima» dei confronti, così all'arrivo del server passa solo la differenza.
+    func seminaCuori() {
+        guard let app = server.app, app.lettore.preferiti.isEmpty, cuoriServer == nil, let specchio = specchi[.track] else { return }
+        let chiavi = Set(ordinate(specchio).compactMap(\.track).map(\.key))
+        app.lettore.preferiti = chiavi
+        cuoriServer = chiavi
+    }
+
+    /// Una copia da mostrare (mai da usare per scrivere): le mie playlist come all'ultima lettura.
+    func copiaPlaylist() -> [Raccolta]? {
+        guard let elenco else { return nil }
+        let amici = server.sociale.amiciInMemoria
+        return elenco.map { lista in raccolta(lette[lista.id]?.pagina ?? PlaylistPage(playlist: lista, items: [], nextCursor: nil), amici) }
+    }
+
+    /// Una playlist come all'ultima lettura, se la si è già aperta (o è fra le mie).
+    func copia(playlist id: String) -> Raccolta? {
+        guard let pagina = lette[id]?.pagina else { return nil }
+        return raccolta(pagina, server.sociale.amiciInMemoria)
+    }
+
+    /// I gusti come all'ultima lettura (cuori, album salvati, artisti seguiti): per la Home, che non deve aspettare la
+    /// rete per sapere cosa mi piace.
+    func copiaGusti() -> (preferiti: [Track], album: [Album], artisti: [Artist])? {
+        // tutte e tre, o nessuna: con i soli cuori (appena entrati) la Home si farebbe senza artisti e dischi
+        guard specchi[.track] != nil, specchi[.album] != nil, specchi[.artist] != nil else { return nil }
+        return (specchi[.track].map { ordinate($0).compactMap(\.track) } ?? [],
+                specchi[.album].map { ordinate($0).compactMap(\.album).map(Self.album) } ?? [],
+                specchi[.artist].map { ordinate($0).compactMap(\.artist).map(Self.artista) } ?? [])
+    }
+
+    /// Le scritture su disco si raccolgono: tante modifiche di fila diventano una scrittura sola, mezzo secondo dopo.
+    private func salvaPlaylistPoi() { salvaPoi("playlist") }
+    private func salvaLibreriaPoi() { salvaPoi("libreria") }
+    private func salvaPoi(_ nome: String) {
+        guard account != nil, copiePronte, salvataggi.insert(nome).inserted else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self else { return }
+            // il nome si toglie sempre, anche se nel frattempo si è usciti: se no le copie non si scriverebbero più
+            self.salvataggi.remove(nome)
+            guard let account = self.account, self.copiePronte else { return }
+            if nome == "playlist" {
+                guard let elenco = self.elenco else { return }
+                let mie = Set(elenco.map(\.id))
+                CopieLocali.scrivi(CopiaPlaylist(elenco: elenco, pagine: self.lette.values.map(\.pagina).filter { mie.contains($0.playlist.id) }),
+                                   "playlist", account: account)
+            } else {
+                CopieLocali.scrivi(CopiaLibreria(specchi: Dictionary(uniqueKeysWithValues: self.specchi.map { ($0.key.rawValue, $0.value) })),
+                                   "libreria", account: account)
+            }
+        }
     }
 
     /// La figura di una playlist già letta: la copertina scelta o quella del primo brano.
@@ -33,8 +153,17 @@ final class ServerLibreria: ServizioLibreria {
     // MARK: Playlist
 
     func playlist() async throws -> [Raccolta] {
+        await copieLette?.value
+        let chi = account
         let client = self.client
-        let elenco = try await alServer { try await Pagination.collect { try await client.playlists(cursor: $0) } }
+        let elenco: [Playlist]
+        do {
+            elenco = try await alServer { try await Pagination.collect { try await client.playlists(cursor: $0) } }
+        } catch {
+            // senza rete: le playlist di ieri, invece di niente
+            if Self.passeggero(error), let copia = copiaPlaylist() { return copia }
+            throw error
+        }
         let daLeggere = elenco.filter { lette[$0.id]?.aggiornata != $0.updatedAt }.map(\.id)
         // al massimo 4 insieme: con tante playlist (dopo un import) tutte in una volta passavano il limite di richieste
         // davanti al server, e la barra restava a metà
@@ -51,10 +180,13 @@ final class ServerLibreria: ServizioLibreria {
             }
             return tutte
         }
+        // nel frattempo è entrato un altro account: quello che è tornato non è suo
+        guard chi == account else { throw CancellationError() }
         for pagina in pagine { lette[pagina.playlist.id] = (pagina.playlist.updatedAt, pagina) }
         let viste = Set(elenco.map(\.id))
         lette = lette.filter { viste.contains($0.key) }
-        let amici = (try? await server.sociale.amici()) ?? []
+        self.elenco = elenco
+        let amici = await server.sociale.amiciRecenti()
         return elenco.map { lista in
             guard let pagina = lette[lista.id]?.pagina else { return raccolta(PlaylistPage(playlist: lista, items: [], nextCursor: nil), amici) }
             return raccolta(pagina, amici)
@@ -62,17 +194,24 @@ final class ServerLibreria: ServizioLibreria {
     }
 
     func playlist(_ id: String) async throws -> Raccolta {
+        await copieLette?.value
+        let chi = account
         let client = self.client
         let pagina: PlaylistPage
         do {
             pagina = try await client.fullPlaylist(id: id)
         } catch APIError.notFound {
+            lette[id] = nil
+            elenco?.removeAll { $0.id == id }
             throw Avviso("This playlist is gone")
         } catch {
+            // senza rete (o col server che non risponde): com'era all'ultima lettura. Un «non puoi vederla» resta un errore.
+            if Self.passeggero(error), let copia = copia(playlist: id) { return copia }
             throw Testi.avviso(error)
         }
+        guard chi == account else { throw CancellationError() }
         lette[id] = (pagina.playlist.updatedAt, pagina)
-        let amici = (try? await server.sociale.amici()) ?? []
+        let amici = await server.sociale.amiciRecenti()
         return raccolta(pagina, amici)
     }
 
@@ -209,7 +348,11 @@ final class ServerLibreria: ServizioLibreria {
             try await alServer { try await client.deletePlaylistCover(id: id) }
             return nil
         }
-        let immagine = try Converti.immagine(file)
+        let originale = try Converti.immagine(file)
+        // rimpicciolita e in JPEG fuori dal thread principale: una foto da 48 megapixel chiede un attimo
+        let immagine = await Task.detached(priority: .userInitiated) {
+            CopertinaLeggera.prepara(originale.dati, tipo: originale.tipo)
+        }.value
         guard immagine.dati.count <= 4 * 1024 * 1024 else { throw Avviso("The cover can be up to 4 MB.") }
         let caricata = try await alServer { try await client.uploadPlaylistCover(id: id, data: immagine.dati, contentType: immagine.tipo) }
         return client.mediaURL(caricata)
@@ -247,17 +390,96 @@ final class ServerLibreria: ServizioLibreria {
 
     // MARK: Libreria
 
+    /// Le voci di una specie come le ha il server adesso, le più recenti prima. Il server manda solo quello che è cambiato
+    /// dall'ultima lettura (`since`, le cose tolte comprese); una volta al giorno si rilegge tutto. Senza rete l'errore
+    /// resta: chi deve mostrare qualcosa lo stesso usa le copie (`copiaGusti`).
     private func voci(_ tipo: LibraryKind) async throws -> [LibraryEntry] {
+        await copieLette?.value
+        // si legge finché nessuna scrittura cade durante la lettura: così il risultato la comprende sempre
+        while true {
+            let scrittura = scritture[tipo, default: 0]
+            let compito: Task<[LibraryEntry], Error>
+            if let viaggio = inViaggio[tipo], viaggio.scrittura == scrittura {
+                compito = viaggio.compito
+            } else {
+                compito = Task { @MainActor in try await self.rileggi(tipo) }
+                inViaggio[tipo] = (scrittura, compito)
+            }
+            let risultato: [LibraryEntry]
+            do {
+                risultato = try await compito.value
+            } catch {
+                if inViaggio[tipo]?.compito == compito { inViaggio[tipo] = nil }
+                throw error
+            }
+            if inViaggio[tipo]?.compito == compito { inViaggio[tipo] = nil }
+            if scritture[tipo, default: 0] == scrittura { return risultato }
+        }
+    }
+
+    private func rileggi(_ tipo: LibraryKind) async throws -> [LibraryEntry] {
         let client = self.client
-        // il server le dà in ordine di modifica: le pagine vogliono le più recenti per prime
-        return try await alServer { try await client.libraryChanges(kind: tipo).entries }.filter { !$0.removed }.reversed()
+        let chi = account
+        let scrittura = scritture[tipo, default: 0]
+        let prima = specchi[tipo]
+        // tutto da capo senza copia, o se l'ultima volta è di più di un giorno fa: le cose tolte restano sul server
+        // 90 giorni, e una modifica nello stesso millesimo dell'ultima letta sfuggirebbe a `since`
+        let tutto = prima?.since == nil || Date().timeIntervalSince(prima?.completaIl ?? .distantPast) > 86_400
+        let cambi = try await alServer { try await client.libraryChanges(kind: tipo, since: tutto ? nil : prima?.since) }
+        // nel frattempo è entrato un altro account: la sua libreria non si mescola con questa
+        guard chi == account else { throw CancellationError() }
+        // una scrittura è caduta durante la lettura: quello che è tornato è più vecchio di lei, e mescolarlo riporterebbe
+        // indietro la copia (un cuore tolto che torna). Chi aspettava rilegge (`voci`), questa lettura non conta
+        guard scritture[tipo, default: 0] == scrittura else { return [] }
+        // la copia può essere cambiata mentre si aspettava (un'altra lettura): si parte dall'ultima
+        let base = tutto ? nil : (specchi[tipo] ?? prima)
+        var voci = base?.voci ?? [:]
+        for voce in cambi.entries { voci[voce.key] = voce.removed ? nil : voce }
+        let since = [cambi.since, base?.since].compactMap { $0 }.max()
+        let nuovo = Specchio(voci: voci, since: since, completaIl: tutto ? Date() : (base?.completaIl ?? Date()))
+        specchi[tipo] = nuovo
+        return ordinate(nuovo)
+    }
+
+    /// Un guasto che passa (rete, server che non risponde, troppe richieste): allora le copie valgono come risposta.
+    static func passeggero(_ errore: Error) -> Bool {
+        switch errore {
+        case APIError.networkDown, APIError.server, APIError.rateLimited: return true
+        case let errore as URLError: return errore.code != .cancelled
+        default: return false
+        }
+    }
+
+    /// Le più recenti prima, come le dava il server rovesciato (in ordine di modifica, poi di chiave).
+    private func ordinate(_ specchio: Specchio) -> [LibraryEntry] {
+        specchio.voci.values.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.key > $1.key }
+    }
+
+    /// Dopo una scrittura: la prossima lettura (e chi aspettava quella in viaggio) chiede di nuovo e trova la scrittura.
+    private func cambiata(_ tipo: LibraryKind) {
+        scritture[tipo, default: 0] += 1
+    }
+
+    private static func album(_ disco: AlbumSnapshot) -> Album {
+        Album(id: disco.key, title: disco.title, artists: disco.artists, artwork: disco.artwork, year: disco.year, refs: disco.refs)
+    }
+
+    private static func artista(_ artista: ArtistSnapshot) -> Artist {
+        Artist(id: artista.key, name: artista.name, image: artista.image, refs: artista.refs)
     }
 
     /// All'ingresso: i cuori della libreria diventano quelli del lettore, che li disegna pieni.
     func caricaCuori() async {
         guard let brani = try? await voci(.track).compactMap(\.track), let app = server.app else { return }
         let chiavi = Set(brani.map(\.key))
-        app.lettore.preferiti = chiavi
+        if let prima = cuoriServer {
+            // il lettore aveva già i cuori della copia (`seminaCuori`): passa solo la differenza, così un cuore messo qui
+            // mentre il server rispondeva resta
+            app.lettore.preferiti.formUnion(chiavi.subtracting(prima))
+            app.lettore.preferiti.subtract(prima.subtracting(chiavi))
+        } else {
+            app.lettore.preferiti = chiavi
+        }
         cuoriServer = chiavi
     }
 
@@ -275,12 +497,17 @@ final class ServerLibreria: ServizioLibreria {
 
     func imposta(preferito: Bool, _ brano: Track) async throws {
         let client = self.client
+        defer { cambiata(.track) }
+        // il lettore sa sempre i cuori scritti da qui, da qualunque strada arrivino (il tasto, il menu, un'importazione):
+        // il confronto di `Scaffale.allineaPreferiti` toglierebbe dal server un cuore che il lettore non conosce
         if preferito {
             _ = try await alServer { try await client.saveToLibrary(brano) }
             cuoriServer?.insert(brano.key)
+            server.app?.lettore.preferiti.insert(brano.key)
         } else {
             try await alServer { try await client.removeFromLibrary(kind: .track, key: brano.key) }
             cuoriServer?.remove(brano.key)
+            server.app?.lettore.preferiti.remove(brano.key)
         }
     }
 
@@ -288,14 +515,17 @@ final class ServerLibreria: ServizioLibreria {
     func importa(preferiti brani: [Track]) async throws {
         guard !brani.isEmpty else { return }
         let client = self.client
+        defer { cambiata(.track) }
         _ = try await alServer { try await client.importLibrary(allTracks: brani) }
         cuoriServer?.formUnion(brani.map(\.key))
+        server.app?.lettore.preferiti.formUnion(brani.map(\.key))
     }
 
     /// In blocco con l'import della libreria: una richiesta ogni 500, non una per album o artista.
     func importa(album: [Album], artisti: [Artist]) async throws {
         guard !album.isEmpty || !artisti.isEmpty else { return }
         let client = self.client
+        defer { cambiata(.album); cambiata(.artist) }
         _ = try await alServer {
             try await client.importLibrary(albums: album.map { AlbumSnapshot($0, key: $0.id) },
                                            artists: artisti.map { ArtistSnapshot($0, key: $0.id) })
@@ -303,18 +533,17 @@ final class ServerLibreria: ServizioLibreria {
     }
 
     func albumSalvati() async throws -> [Album] {
-        try await voci(.album).compactMap(\.album).map { disco in
-            Album(id: disco.key, title: disco.title, artists: disco.artists, artwork: disco.artwork, year: disco.year, refs: disco.refs)
-        }
+        try await voci(.album).compactMap(\.album).map(Self.album)
     }
 
     func artistiSeguiti() async throws -> [Artist] {
-        try await voci(.artist).compactMap(\.artist).map { Artist(id: $0.key, name: $0.name, image: $0.image, refs: $0.refs) }
+        try await voci(.artist).compactMap(\.artist).map(Self.artista)
     }
 
     func imposta(salvato: Bool, _ album: Album) async throws {
         let client = self.client
         // la chiave è l'id del catalogo (`dz:…`): così la pagina dell'album si riapre e si riconosce salvato
+        defer { cambiata(.album) }
         if salvato {
             _ = try await alServer { try await client.saveToLibrary(AlbumSnapshot(album, key: album.id)) }
         } else {
@@ -324,6 +553,7 @@ final class ServerLibreria: ServizioLibreria {
 
     func imposta(seguito: Bool, _ artista: Artist) async throws {
         let client = self.client
+        defer { cambiata(.artist) }
         if seguito {
             _ = try await alServer { try await client.saveToLibrary(ArtistSnapshot(artista, key: artista.id)) }
         } else {

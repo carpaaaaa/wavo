@@ -135,6 +135,7 @@ struct Finestra: View {
         case .annoInMusica: VistaAnnoInMusica()
         case .genere(let genere): VistaGenere(genere: genere).id(genere.id)
         case .stanze: VistaStanze()
+        case .stazioni: VistaStazioni()
         case .radio(let brano): VistaRadio(seme: brano).id(brano.key)
         }
     }
@@ -166,6 +167,8 @@ struct Binario: View {
         (.amici, "person.2", "Friends"),
         // le stanze pubbliche: la stessa icona del pulsante della jam nella barra del lettore
         (.stanze, "dot.radiowaves.left.and.right", "Rooms"),
+        // le stazioni: una radio vera, non le onde (quelle sono delle stanze)
+        (.stazioni, "radio", "Radio"),
         (.classifica, "trophy", "Leaderboard"),
     ]
 

@@ -1,23 +1,34 @@
 import SwiftUI
 
-/// Una copertina (o una foto) presa dalla rete, ritagliata con gli angoli del disegno.
+/// Una copertina (o una foto) presa dalla rete, ritagliata con gli angoli del disegno. Una già vista si disegna subito,
+/// dal primo fotogramma (`MemoriaImmagini`); una nuova compare con una dissolvenza quando arriva.
 struct Copertina: View {
     let url: URL?
     var raggio: CGFloat = Tema.raggioCopertina
 
+    /// L'immagine arrivata per questa vista, con l'indirizzo per cui è arrivata (la vista può essere riusata per un altro).
+    @State private var arrivata: (url: URL, immagine: CGImage)?
+
     var body: some View {
+        let indirizzo = Indirizzi.permesso(url)
+        let immagine = indirizzo.flatMap { indirizzo in
+            arrivata?.url == indirizzo ? arrivata?.immagine : MemoriaImmagini.comune.subito(indirizzo)
+        }
         // Color.clear + overlay: l'immagine non impone la sua misura al contenitore.
         Color.clear
             .overlay {
-                AsyncImage(url: Indirizzi.permesso(url), transaction: Transaction(animation: Tema.breve)) { fase in
-                    if let immagine = fase.image {
-                        immagine.resizable().scaledToFill()
-                    } else {
-                        Tema.piano
-                    }
+                if let immagine {
+                    Image(decorative: immagine, scale: 1).resizable().scaledToFill()
+                } else {
+                    Tema.piano
                 }
             }
             .clipShape(.rect(cornerRadius: raggio, style: .continuous))
+            .task(id: indirizzo) {
+                guard let indirizzo, MemoriaImmagini.comune.subito(indirizzo) == nil else { return }
+                guard let nuova = await MemoriaImmagini.comune.carica(indirizzo), !Task.isCancelled else { return }
+                withAnimation(Tema.breve) { arrivata = (indirizzo, nuova) }
+            }
     }
 }
 

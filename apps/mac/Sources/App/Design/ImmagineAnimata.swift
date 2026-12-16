@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CoreImage
 import ImageIO
 import SwiftUI
@@ -17,7 +21,7 @@ import SwiftUI
 // fuori schermo non risultano visibili), `PROVA_ANIMA_FORZA=1` fa girare il timer anche così.
 
 /// Quello che passa fra un thread e l'altro senza essere più toccato: immagini già fatte.
-private struct Passaggio<T>: @unchecked Sendable { let valore: T }
+struct Passaggio<T>: @unchecked Sendable { let valore: T }
 
 /// Un'immagine già letta: un fotogramma o più, con i loro tempi.
 final class SequenzaImmagine: @unchecked Sendable {
@@ -236,7 +240,7 @@ final class DepositoSequenze {
 }
 
 /// Toglie dal centro delle notifiche quello che una vista aveva chiesto, quando la vista sparisce.
-private final class Osservatori: @unchecked Sendable {
+final class Osservatori: @unchecked Sendable {
     var voci: [NSObjectProtocol] = []
 
     func toglie() {
@@ -247,7 +251,9 @@ private final class Osservatori: @unchecked Sendable {
     deinit { toglie() }
 }
 
+#if os(macOS)
 /// La vista che disegna l'immagine: un livello con il fotogramma, ritagliato a riempire, e il timer dell'animazione.
+/// Su iPhone ce n'è una sua, con le stesse parti (apps/ios, `VistaAnimataTelefono.swift`).
 @MainActor
 final class VistaAnimata: NSView {
     var raggio: CGFloat = 0 { didSet { needsLayout = true } }
@@ -519,6 +525,7 @@ struct ImmagineMossa: NSViewRepresentable {
         vista.mostra(url)
     }
 }
+#endif
 
 /// Un'immagine del profilo: ferma o animata, dalla rete o da un file appena scelto. Riempie lo spazio e si ritaglia.
 /// Si ferma da sola con il movimento ridotto (`effettiSpenti`), fuori dallo scorrimento e con la finestra nascosta.

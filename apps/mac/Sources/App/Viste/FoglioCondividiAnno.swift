@@ -88,7 +88,7 @@ struct FoglioCondividiAnno: View {
                         .opacity(puoCondividere ? 1 : 0.45)
                 }
             }
-            .frame(width: 400)
+            .larghezzaMac(400)
         }
         .padding(24)
         .background(Tema.fondo)

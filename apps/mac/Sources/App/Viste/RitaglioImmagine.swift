@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -40,7 +44,8 @@ enum FormaRitaglio: String, Hashable {
     var cornice: CGSize {
         switch self {
         case .foto: CGSize(width: 260, height: 260)
-        case .banner: CGSize(width: 440, height: 440 / proporzione)
+        // su iPhone la forma del banner deve stare nello schermo: il file che esce ha gli stessi pixel
+        case .banner: CGSize(width: Piattaforma.telefono ? 320 : 440, height: (Piattaforma.telefono ? 320 : 440) / proporzione)
         case .scheda: CGSize(width: 190, height: 190 / proporzione)
         }
     }
@@ -196,8 +201,10 @@ struct RitaglioImmagine: View {
     @State private var spostamentoAllInizio: CGSize?
     @State private var angoloAllInizio: Double?
     @State private var rotella: Any?
+    #if os(macOS)
     /// Una vista AppKit grande quanto il riquadro: dice se un giro della rotella cade lì (vedi `ascoltaRotella`).
     @State private var zona = ZonaRotellaVista()
+    #endif
     @State private var avviso: String?
 
     init(immagine: ImmagineDaRitagliare, annulla: @escaping () -> Void, fatto: @escaping (URL) -> Void) {
@@ -222,7 +229,7 @@ struct RitaglioImmagine: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text(immagine.forma.titolo).carattere(17, .grassetto, stretto: -0.02).foregroundStyle(Tema.inchiostro)
                 riquadro
-                    .frame(width: 460, height: max(cornice.height + 40, 300))
+                    .frame(width: Piattaforma.telefono ? max(300, cornice.width + 30) : 460, height: max(cornice.height + 40, 300))
                     .background(Tema.piano, in: .rect(cornerRadius: 18, style: .continuous))
                     .clipShape(.rect(cornerRadius: 18, style: .continuous))
                 if immagine.animata {
@@ -250,16 +257,18 @@ struct RitaglioImmagine: View {
                 }
             }
             .padding(20)
-            .frame(width: 500)
+            .frame(width: Piattaforma.telefono ? max(340, cornice.width + 70) : 500)
             .background(Tema.fondo, in: .rect(cornerRadius: 22, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Tema.filo) }
             .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
         }
+        #if os(macOS)
         .onAppear(perform: ascoltaRotella)
         .onDisappear {
             if let rotella { NSEvent.removeMonitor(rotella) }
             rotella = nil
         }
+        #endif
     }
 
     // MARK: Il riquadro
@@ -282,7 +291,9 @@ struct RitaglioImmagine: View {
                     .allowsHitTesting(false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(macOS)
             .background(ZonaRotella(vista: zona))
+            #endif
             .contentShape(.rect)
             .gesture(trascina.simultaneously(with: pizzica).simultaneously(with: gira))
             .accessibilityElement(children: .ignore)
@@ -361,6 +372,7 @@ struct RitaglioImmagine: View {
             }
     }
 
+    #if os(macOS)
     /// La rotella (o due dita su e giù sul trackpad) ingrandisce, solo mentre il riquadro è aperto e solo sopra
     /// l'immagine, nella finestra del foglio: altrove (il resto del foglio, la finestra dietro) l'evento torna com'era e
     /// scorre quello che deve scorrere.
@@ -374,6 +386,7 @@ struct RitaglioImmagine: View {
             return nil
         }
     }
+    #endif
 
     // MARK: Il file
 
@@ -427,6 +440,7 @@ struct RitaglioImmagine: View {
     }
 }
 
+#if os(macOS)
 /// Una vista AppKit vuota, dietro il riquadro dell'immagine e grande quanto lui: sa in che finestra sta e dove, quindi
 /// dice se un evento della rotella cade lì dentro. Non prende mai clic né trascinamenti (li hanno i gesti sopra).
 final class ZonaRotellaVista: NSView {
@@ -443,6 +457,7 @@ private struct ZonaRotella: NSViewRepresentable {
     func makeNSView(context: Context) -> ZonaRotellaVista { vista }
     func updateNSView(_ nsView: ZonaRotellaVista, context: Context) {}
 }
+#endif
 
 extension View {
     /// Il contrario di `mask`: si vede tutto tranne la forma data.

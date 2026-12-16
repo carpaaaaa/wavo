@@ -97,7 +97,7 @@ struct PlayerApp: App {
 /// Disegna la finestra fuori dallo schermo e la salva. Variabili: `SCATTO` (dove salvare), `SCATTO_TEMA`
 /// (`chiaro`, `scuro`), `SCATTO_MISURA` (`1280x800`), `SCATTO_RICERCA` (il testo nel campo di ricerca) e
 /// `SCATTO_VISTA`: `home`, `testo`, `suono`, `profilo`, `cerca`, `libreria`, `amici`, `classifica`, `stanze` (Rooms), `impostazioni`,
-/// `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `anno` (Year in music: `PROVA_PERIODO=year|last30Days|allTime`,
+/// `stazioni` (la pagina Radio), `playlist:<id>`, `album:<id>`, `artista:<id>`, `persona:<handle>`, `anno` (Year in music: `PROVA_PERIODO=year|last30Days|allTime`,
 /// `PROVA_GIORNI=<n>` da quanti giorni comincia il libro di prova, `SCATTO_ANNO_PNG=<file>` scrive anche la scheda da 1080x1440), `pannello:coda`, `pannello:jam`, `accesso`, `sceltaHandle`,
 /// e per i fogli (disegnati da soli, al centro) `foglio:modificaProfilo`, `foglio:importa`, `foglio:nuovaPlaylist`, `foglio:badge`,
 /// `foglio:badge:<handle>`, `foglio:seguaci`, `foglio:seguiti`,
@@ -203,6 +203,11 @@ enum Scatto {
                     #endif
                     modello.lettore.suona(trovati[scelta])
                 }
+            } else if let id = ambiente["SCATTO_WV"], vero {
+                // `SCATTO_WV=<id>`: suona un brano caricato su Wavo (chiave `wv:<id>`) dal server di `SERVER`, con dietro i
+                // brani della prova: a fine brano si vede il passaggio dal motore dei file al lettore web
+                let brano = Track(key: "wv:" + id, title: "Hosted", artists: [ArtistRef(name: "Wavo")])
+                modello.lettore.suona(brano, coda: [brano] + modello.perTe)
             } else if modello.perTe.indices.contains(posto) {
                 modello.lettore.suona(modello.perTe[posto], coda: modello.perTe)
             }
@@ -326,6 +331,7 @@ enum Scatto {
             case "amici": modello.vai(.amici)
             case "classifica": modello.vai(.classifica)
             case "stanze": modello.vai(.stanze)
+            case "stazioni": modello.vai(.stazioni)
             case "impostazioni": modello.vai(.impostazioni)
             case "playlist": modello.vai(.playlist(argomento))
             case "album": modello.vai(.album(argomento))

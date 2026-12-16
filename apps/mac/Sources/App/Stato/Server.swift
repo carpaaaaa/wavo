@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import PlayerCloud
 import PlayerModels
@@ -34,7 +38,7 @@ final class Server {
     }()
 
     /// Negli scatti fuori schermo: niente Portachiavi, niente browser, niente giri sullo sfondo.
-    static let fuoriSchermo = ProcessInfo.processInfo.environment["SCATTO"] != nil
+    nonisolated static let fuoriSchermo = ProcessInfo.processInfo.environment["SCATTO"] != nil
 
     /// L'indirizzo del server: `SERVER` nell'ambiente (prove e scatti), se no quello delle Impostazioni.
     static var indirizzo: URL {
@@ -69,6 +73,8 @@ final class Server {
     @ObservationIgnored private var eventi: Task<Void, Never>?
     @ObservationIgnored private var giroAmici: Task<Void, Never>?
     @ObservationIgnored private var giroRitorno: Task<Void, Never>?
+    /// I tentativi da soli quando si è dentro con le copie e il server non risponde (`riprovaPiuTardi`).
+    @ObservationIgnored private var riprova: Task<Void, Never>?
     @ObservationIgnored private var ultimoControllo = Date.distantPast
     @ObservationIgnored private var entrata: AsyncStream<Ascolto>.Continuation!
     /// Quando si è riletto il diritto ai bonus l'ultima volta: tornando all'app al massimo ogni 30 secondi.
@@ -113,12 +119,21 @@ final class Server {
 
     @discardableResult
     private func costruisci() -> APIClient {
+        #if os(macOS)
         let nome = Host.current().localizedName ?? "Mac"
+        #else
+        let nome = UIDevice.current.name
+        #endif
         let identita = ClientIdentity(name: Marchio.nome, version: Marchio.versione, deviceName: nome)
         // negli scatti la sessione resta in memoria: il Portachiavi di chi lavora non si tocca
         let deposito: any SessionStore = Self.fuoriSchermo ? InMemorySessionStore() : Portachiavi()
+        // solo nelle build di prova (`Prova.valore`), per il simulatore col server locale: una sessione già aperta
+        if let sessione = Prova.valore("PROVA_SESSIONE") { try? deposito.save(sessione) }
         // troppe richieste in poco tempo (un import grande): si aspetta e si riprova da soli, senza errori a metà
-        let nuovo = APIClient(baseURL: Self.indirizzo, identity: identita, store: deposito, retry: .standard)
+        // nelle prove di velocità (`PROVA_RETE`) anche il server passa da `ReteDiProva`
+        let vera = URLSessionTransport()
+        let trasporto: any HTTPTransport = ReteDiProva.modo == nil ? vera : ReteDiProva(tipo: .server) { try await vera.send($0) }
+        let nuovo = APIClient(baseURL: Self.indirizzo, identity: identita, transport: trasporto, store: deposito, retry: .standard)
         _client = nuovo
         // la presenza si ripete ogni 5 minuti mentre suona (i cambi partono subito); il server può chiedere altro
         _reporter = PresenceReporter(client: nuovo, configuration: .init(heartbeat: 300))
@@ -170,23 +185,68 @@ final class Server {
     }
 
     /// Il server c'è? E la sessione salvata vale ancora? «Try again» passa di qui.
+    ///
+    /// Con una sessione salvata e l'ultimo account entrato su questo apparecchio non si aspetta il server: si entra
+    /// subito con le copie di ieri (`entratoDaCopia`) e il server conferma dietro. Se dice che la sessione non vale più
+    /// si esce come sempre; se non risponde si resta dentro con le copie e si riprova da soli.
     func controlla() async {
         guard inUso else { return }
         stato = .controllo
         // l'indirizzo può essere cambiato nelle Impostazioni: senza una sessione aperta si riparte da quello nuovo
         if let _client, _client.baseURL != Self.indirizzo, account.account == nil { costruisci() }
-        do {
-            guard try await client.health() else { stato = .irraggiungibile; return }
-        } catch {
-            stato = .irraggiungibile
-            return
+        let conSessione = await client.hasStoredSession
+        if conSessione, account.account == nil, let ricordato = CopieLocali.ultimoUtente() { await entratoDaCopia(ricordato) }
+        // con una sessione salvata si chiede subito chi sono: una domanda invece di due
+        if !conSessione {
+            do {
+                guard try await client.health() else { stato = .irraggiungibile; return }
+            } catch {
+                stato = .irraggiungibile
+                return
+            }
         }
         do {
-            if let user = try await client.restoreSession() { await entrato(user) }
+            if let user = try await client.restoreSession() {
+                await entrato(user)
+            } else if account.account != nil {
+                // entrati con la copia, ma il server non riconosce più la sessione
+                staccato(scaduta: true)
+            }
             stato = .pronto
         } catch {
             // la rete è caduta proprio adesso: il token resta dov'è, si riprova
             stato = .irraggiungibile
+            riprovaPiuTardi()
+        }
+    }
+
+    /// Dentro con le copie e il server che non risponde: si riprova da soli, sempre più di rado (fino a cinque minuti).
+    private func riprovaPiuTardi() {
+        guard account.account != nil, riprova == nil else { return }
+        riprova = Task { [weak self] in
+            var attesa: Double = 15
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(attesa))
+                guard let self, !Task.isCancelled, self.account.account != nil, self.stato == .irraggiungibile else { break }
+                await self.controlla()
+                if self.stato != .irraggiungibile { break }
+                attesa = min(attesa * 2, 300)
+            }
+            self?.riprova = nil
+        }
+    }
+
+    /// L'ultimo account entrato qui, dalla copia: le pagine si aprono subito con la libreria e la Home di ieri.
+    private func entratoDaCopia(_ user: PrivateUser) async {
+        sociale.ricorda(user)
+        // la Home di ieri si legge già adesso, mentre la pagina compare
+        if let app { Task { await app.scoperta.apri(account: user.id) } }
+        account.account = Account(user)
+        Tempi.segna("avvio: dentro dalla copia")
+        await libreria.apriCopie(user.id)
+        libreria.seminaCuori()
+        if let app, let liste = libreria.copiaPlaylist() {
+            app.playlist = liste.map { PlaylistBreve(id: $0.id, nome: $0.titolo, copertina: $0.figura) }
         }
     }
 
@@ -211,16 +271,28 @@ final class Server {
 
     /// Una sessione appena aperta (o ritrovata): prima si legge quello che serve, poi si apre la finestra.
     /// I cuori arrivano nel lettore prima che le pagine li possano confrontare.
+    /// Le pagine si aprono subito: i cuori del lettore e le playlist vengono dalle copie sull'apparecchio (se ci sono) e
+    /// la lettura dal server (`sincronizza`) li aggiorna dopo. Il confronto dei cuori (`Scaffale.allineaPreferiti`)
+    /// rilegge comunque il server prima di scrivere.
     func entrato(_ user: PrivateUser) async {
         sociale.ricorda(user)
-        await sincronizza()
+        CopieLocali.ricorda(user)
+        await libreria.apriCopie(user.id)
+        libreria.seminaCuori()
+        if let app, app.playlist.isEmpty, let liste = libreria.copiaPlaylist() {
+            app.playlist = liste.map { PlaylistBreve(id: $0.id, nome: $0.titolo, copertina: $0.figura) }
+        }
         account.account = Account(user)
         account.codiceDiProva = nil
         avvisoAccesso = nil
         stato = .pronto
+        riprova?.cancel()
+        riprova = nil
+        Tempi.segna("avvio: dentro, il server ha risposto")
         avviaGiroAmici()
         // i gusti condivisi: se sono accesi e l'ultima sintesi ha più di un giorno, parte la nuova (niente altro)
         if let app { app.gusti.accesso(acceso: user.privacy.shareTaste, pubblicatoIl: user.taste?.updated, app) }
+        await sincronizza()
     }
 
     /// Profilo, playlist, cuori e amici in ascolto, nei posti dove l'app li cerca.
@@ -244,6 +316,11 @@ final class Server {
         let cera = account.account != nil
         account.account = nil
         account.codiceDiProva = nil
+        riprova?.cancel()
+        riprova = nil
+        // le copie sull'apparecchio erano di quell'account: via (la libreria cancella le sue in `dimentica`)
+        CopieLocali.dimenticaUltimo()
+        if let app { Task { await app.nucleo.catalogoSuDisco.clear() } }
         sociale.dimentica()
         libreria.dimentica()
         rete.dimentica()
@@ -319,8 +396,13 @@ final class Server {
 
     /// Vero se tastiera, mouse o trackpad sono stati usati negli ultimi 10 minuti.
     private static var qualcunoAlMac: Bool {
+        #if os(macOS)
         let fermo = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         return fermo < 600
+        #else
+        // su iPhone l'app davanti vuol dire che qualcuno la sta guardando
+        return true
+        #endif
     }
 
     /// Una richiesta: inviti, amici in ascolto e i tempi del server. Restituisce fra quanti secondi rifarla.

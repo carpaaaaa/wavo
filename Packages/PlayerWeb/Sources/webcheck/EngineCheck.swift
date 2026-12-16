@@ -16,12 +16,12 @@ import PlayerWeb
 
 @MainActor
 enum EngineCheck {
-    static func run(videos: [String]) async -> [String: Any] {
+    static func run(videos: [String], singleDeck: Bool = false) async -> [String: Any] {
         var facts: [String: Any] = [:]
         let rules = FileManager.default.temporaryDirectory.appendingPathComponent("webcheck-rules-\(ProcessInfo.processInfo.processIdentifier)")
         try? FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: rules) }
-        let engine = WebEngine(store: .nonPersistent, settings: WebEngine.Settings(crossfadeSeconds: 6, smartCrossfade: false),
+        let engine = WebEngine(store: .nonPersistent, settings: WebEngine.Settings(crossfadeSeconds: 6, smartCrossfade: false, singleDeck: singleDeck),
                                deck: WebDeck.Configuration(silent: true, ruleListDirectory: rules))
         defer { engine.invalidate() }
 

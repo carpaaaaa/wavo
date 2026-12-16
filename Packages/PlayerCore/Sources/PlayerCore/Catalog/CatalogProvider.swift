@@ -82,6 +82,8 @@ public protocol CatalogProvider: Sendable {
     func genres(ofAlbum id: String) async throws -> [Genre]
     /// La «radio» di un artista: brani suoi e di artisti vicini, già mescolati. Vuoto dove il catalogo non la ha.
     func artistRadio(id: String, limit: Int) async throws -> [Track]
+    /// I brani di una stazione del catalogo (una radio a tema, un mood): a ogni domanda una scelta diversa.
+    func stationTracks(id: Int, limit: Int) async throws -> [Track]
 }
 
 extension CatalogProvider {
@@ -96,6 +98,7 @@ extension CatalogProvider {
     public func genreCharts(id: Int, limit: Int) async throws -> Charts { throw CatalogError.unsupported }
     public func genres(ofAlbum id: String) async throws -> [Genre] { [] }
     public func artistRadio(id: String, limit: Int) async throws -> [Track] { [] }
+    public func stationTracks(id: Int, limit: Int) async throws -> [Track] { [] }
 
     /// Completa un brano che non ha il codice ISRC (le ricerche non sempre lo danno): se il catalogo lo riconosce
     /// torna quello riletto, se no quello di prima.

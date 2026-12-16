@@ -8,6 +8,9 @@ final class Nucleo {
     let identita: ClientIdentity
     let rete: any HTTPClient
     let catalogo: CatalogRouter
+    /// Le risposte del catalogo tenute su disco (`CatalogDiskCache`): la Home e le pagine si riaprono senza richiederle,
+    /// e senza rete resta quello che si è già visto.
+    let catalogoSuDisco: CatalogDiskCache
     /// Chi trova musica nuova: la radio dei brani, i consigli della Home.
     let consigli: Discovery
     let testi: LyricsService
@@ -16,9 +19,12 @@ final class Nucleo {
 
     init() {
         identita = ClientIdentity(name: Marchio.nome, version: Marchio.versione, homepage: URL(string: Marchio.sito))
-        rete = PoliteHTTPClient(URLSessionHTTPClient())
+        // nelle prove di velocità (`PROVA_RETE`) il catalogo passa da `ReteDiProva`, che conta, rallenta o spegne
+        let vera = URLSessionHTTPClient()
+        rete = PoliteHTTPClient(ReteDiProva.modo == nil ? vera : ReteDiProva(tipo: .catalogo) { try await vera.send($0) })
         let cartella = Self.cartella()
-        let deezer = DeezerCatalog(http: rete, identity: identita)
+        catalogoSuDisco = CatalogDiskCache(directory: Self.cache().appending(path: "Catalogo"))
+        let deezer = DeezerCatalog(http: rete, identity: identita, cache: catalogoSuDisco)
         let itunes = ITunesCatalog(http: rete, identity: identita, country: Locale.current.region?.identifier ?? "US")
         catalogo = CatalogRouter(primary: deezer, secondary: itunes)
         consigli = Discovery(catalog: catalogo)
@@ -31,8 +37,20 @@ final class Nucleo {
                           PreviewSource(catalog: catalogo)]
     }
 
+    /// La cartella delle cose che si possono sempre richiedere (~/Library/Caches/<nome dell'app>): il sistema la può
+    /// svuotare e non finisce nei backup. Nelle prove (`PROVA_CARTELLA`) sta dentro la cartella di prova.
+    nonisolated static func cache() -> URL {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PROVA_CARTELLA"] != nil { return cartella().appending(path: "Cache") }
+        #endif
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let cartella = base.appending(path: Marchio.cartella)
+        try? FileManager.default.createDirectory(at: cartella, withIntermediateDirectories: true)
+        return cartella
+    }
+
     /// ~/Library/Application Support/<nome dell'app>.
-    static func cartella() -> URL {
+    nonisolated static func cartella() -> URL {
         #if DEBUG
         // per le prove: una cartella a parte, così non si toccano le memorie vere di chi usa l'app
         if let prova = ProcessInfo.processInfo.environment["PROVA_CARTELLA"] {

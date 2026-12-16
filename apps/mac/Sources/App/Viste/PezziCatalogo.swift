@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerModels
 import SwiftUI
 
@@ -56,7 +60,11 @@ private struct ImmagineLetta: View {
                 if let immagine {
                     if url.pathExtension.lowercased() == "gif" {
                         // i clic passano oltre: la copertina sta spesso dentro un pulsante
+                        #if os(macOS)
                         ImmagineAnimata(immagine: immagine, raggio: raggio, ferma: fermo).allowsHitTesting(false)
+                        #else
+                        ImmagineMossa(url: url, raggio: raggio, anima: !fermo).allowsHitTesting(false)
+                        #endif
                     } else {
                         Image(nsImage: immagine).resizable().scaledToFill()
                     }
@@ -78,6 +86,7 @@ private struct ImmagineLetta: View {
     }
 }
 
+#if os(macOS)
 /// Una GIF che si muove. La vista di sistema non sa riempire ritagliando: la si tiene più grande del riquadro,
 /// dentro un contenitore che ritaglia con gli angoli del disegno.
 private struct ImmagineAnimata: NSViewRepresentable {
@@ -129,6 +138,7 @@ private struct ImmagineAnimata: NSViewRepresentable {
         }
     }
 }
+#endif
 
 // MARK: - Schede e griglie
 
@@ -377,19 +387,31 @@ struct Intestazione<Figura: View, Sotto: View>: View {
     @ViewBuilder var sotto: Sotto
 
     var body: some View {
+        #if os(iOS)
+        // su iPhone la figura sta sopra, al centro, e il titolo sotto: affiancati non ci starebbero
+        VStack(alignment: .leading, spacing: 18) {
+            figura.frame(width: 230, height: 230).frame(maxWidth: .infinity)
+            testi
+        }
+        #else
         HStack(alignment: .bottom, spacing: 24) {
             figura.frame(width: 200, height: 200)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tipo).carattere(12, .semi).foregroundStyle(Tema.inchiostro2)
-                Text(titolo)
-                    .carattere(34, .extra, stretto: -0.03)
-                    .foregroundStyle(Tema.inchiostro)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                    .padding(.top, 4)
-                sotto
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            testi
         }
+        #endif
+    }
+
+    private var testi: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(tipo).carattere(12, .semi).foregroundStyle(Tema.inchiostro2)
+            Text(titolo)
+                .carattere(34, .extra, stretto: -0.03)
+                .foregroundStyle(Tema.inchiostro)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 4)
+            sotto
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

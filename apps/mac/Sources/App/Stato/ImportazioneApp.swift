@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import PlayerImport
 import PlayerModels
@@ -132,8 +136,10 @@ extension Importazione {
     static func provaSenzaFinestre(file: String) -> Never {
         // sempre e solo la libreria di prova: senza questo l'app prende il server salvato con la sessione vera
         setenv("DATI_PROVA", "1", 1)
+        #if os(macOS)
         let applicazione = NSApplication.shared
         applicazione.setActivationPolicy(.prohibited)
+        #endif
         let percorsi = file.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
         Task { @MainActor in
             let modello = AppModel()
@@ -190,7 +196,11 @@ extension Importazione {
             }
             exit(0)
         }
+        #if os(macOS)
         applicazione.run()
+        #else
+        dispatchMain()
+        #endif
         exit(0)
     }
 

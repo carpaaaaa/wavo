@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 // I badge del profilo, ridisegnati dalla tavola design/tavola-profilo: ognuno ha la sua forma, i suoi colori e il suo
 // movimento. Tutto sta in un quadrato di 24 unità come l'svg della tavola, poi si scala a `lato`: così i perni dei

@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerCore
 import PlayerModels
 import SwiftUI
@@ -28,6 +32,8 @@ struct VistaRaccolta: View {
     @State private var consigliati: [Track] = []
     @State private var consigliatiVisti: Set<String> = []
     @State private var cercoConsigli = false
+    /// La ricerca in corso è un «Refresh»: solo allora le righe di prima si velano (dopo un «+» restano piene).
+    @State private var ricaricoConsigli = false
     @State private var richiestaConsigli = 0
     /// Le righe scelte insieme (⌘-clic, ⇧-clic) per un'azione sola.
     @State private var selezione = SelezioneBrani()
@@ -240,8 +246,11 @@ struct VistaRaccolta: View {
                     }
                 }
                 .padding(.leading, 12).padding(.trailing, filtro.isEmpty ? 12 : 6)
-                .frame(width: 220, height: 32)
+                // fino a 220, ma si stringe dove la riga non ci sta: largo fisso, sull'iPhone allargava tutta la pagina
+                // e i margini laterali si dimezzavano
+                .frame(maxWidth: 220).frame(height: 32)
                 .background(Tema.piano, in: .capsule)
+                .layoutPriority(1)
             }
         }
     }
@@ -329,6 +338,9 @@ struct VistaRaccolta: View {
                         }
                     }
                     .padding(.horizontal, -RigaBrano.sporgenza)
+                    // durante «Refresh» le righe di prima restano, velate, finché arrivano le nuove
+                    .opacity(ricaricoConsigli ? 0.45 : 1)
+                    .animation(Tema.breve, value: ricaricoConsigli)
                 }
             }
             .padding(.top, 36)
@@ -343,24 +355,31 @@ struct VistaRaccolta: View {
         richiestaConsigli += 1
         let mia = richiestaConsigli
         let inPlaylist = Set(voci.map { SongIdentity.key($0.brano) })
-        let tengo = nuovi ? [] : consigliati.filter { !inPlaylist.contains(SongIdentity.key($0)) }
+        let prima = consigliati.filter { !inPlaylist.contains(SongIdentity.key($0)) }
+        let tengo = nuovi ? [] : prima
         if tengo.count >= Self.quantiConsigliati {
             consigliati = Array(tengo.prefix(Self.quantiConsigliati))
             cercoConsigli = false
+            ricaricoConsigli = false
             return
         }
+        // Le righe di prima non si tolgono mentre si cerca: la sezione è in fondo alla pagina, e accorciarla faceva
+        // scattare la pagina in su (sull'iPhone, a ogni «Refresh», si doveva riscendere).
         cercoConsigli = true
-        if nuovi { consigliati = [] }
+        ricaricoConsigli = nuovi
         var evitare = inPlaylist.union(consigliatiVisti)
         evitare.formUnion(tengo.map { SongIdentity.key($0) })
         let trovati = await trova(seme, evitare, [], Self.quantiConsigliati - tengo.count)
         // nel frattempo può essere partita un'altra ricerca, o la playlist può essere cambiata: vale solo l'ultima
         guard mia == richiestaConsigli else { return }
         var visti = Set<String>()
-        let tutti = (tengo + trovati).filter { visti.insert(SongIdentity.key($0)).inserted }
+        // se ne arrivano meno di cinque (o nessuno), quelli di prima completano il conto: la sezione non si accorcia
+        let riserva = nuovi ? prima : []
+        let tutti = (tengo + trovati + riserva).filter { visti.insert(SongIdentity.key($0)).inserted }
         withAnimation(Tema.breve) { consigliati = Array(tutti.prefix(Self.quantiConsigliati)) }
         consigliatiVisti.formUnion(trovati.map { SongIdentity.key($0) })
         cercoConsigli = false
+        ricaricoConsigli = false
     }
 
     /// Il «+»: il brano entra nella playlist, sparisce dai consigliati e un altro prende il suo posto.
@@ -377,14 +396,30 @@ struct VistaRaccolta: View {
     // MARK: Azioni
 
     private func leggi() async {
-        await scaffale.prepara(app)
+        Tempi.segna("playlist: apertura")
+        // subito quello che c'è già (la copia sull'apparecchio, o la playlist già letta con la libreria): la rete aggiorna dopo
+        if raccolta == nil, tipo == .playlist,
+           let gia = libreria.copia(playlist: id) ?? scaffale.playlist.first(where: { $0.id == id && !$0.voci.isEmpty }) {
+            raccolta = gia
+            voci = gia.voci
+            mancante = nil
+            Tempi.segna("playlist: visibile dalla copia (\(gia.voci.count) brani)")
+        }
+        // le playlist della libreria (per «Add to playlist» e i cuori) si leggono intanto: la pagina non le aspetta più
+        async let scaffalePronto: Void = scaffale.prepara(app)
         do {
             let letta = try await (tipo == .album ? app.servizi.catalogo.album(id) : libreria.playlist(id))
-            withAnimation(raccolta == nil ? Tema.breve : nil) {
-                raccolta = letta
-                voci = letta.voci
-                mancante = nil
+            // la versione del server prende il posto di quella in pagina solo se è cambiata (le righe non si muovono per
+            // niente) e se qui non si è già tolto o spostato qualcosa: la scrittura di quella modifica fa rileggere dopo
+            let modificataQui = raccolta != nil && voci != raccolta?.voci
+            if letta != raccolta, !modificataQui {
+                withAnimation(raccolta == nil ? Tema.breve : nil) {
+                    raccolta = letta
+                    voci = letta.voci
+                    mancante = nil
+                }
             }
+            Tempi.segna("playlist: visibile dalla rete (\(letta.voci.count) brani)")
             if tipo == .album {
                 salvato = ((try? await libreria.albumSalvati()) ?? []).contains { $0.id == id }
             }
@@ -392,9 +427,10 @@ struct VistaRaccolta: View {
             if puoAvereConsigli { Task { await cercaConsigli(nuovi: false) } }
         } catch is CancellationError {
         } catch {
-            raccolta = nil
-            mancante = (error as? Avviso)?.testo ?? "Can't open this page"
+            // senza rete con la copia già in pagina: resta quella
+            if raccolta == nil { mancante = (error as? Avviso)?.testo ?? "Can't open this page" }
         }
+        await scaffalePronto
     }
 
     /// Cambia qualcosa della playlist: subito in pagina, poi nella libreria.

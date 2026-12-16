@@ -25,16 +25,35 @@ public struct DeezerCatalog: CatalogProvider {
     private let identity: ClientIdentity
     private let sleep: Sleeper
     private let quotaWait: TimeInterval
+    private let cache: CatalogDiskCache?
 
     /// - Parameters:
     ///   - limiter: il contatore delle richieste; chi ha più cataloghi sullo stesso servizio ne passa uno solo.
     ///   - quotaWait: quanto aspettare prima di riprovare dopo «troppe richieste».
+    ///   - cache: dove tenere le risposte su disco (`freshness` dice per quanto valgono); senza, si chiede sempre.
     public init(http: any HTTPClient, identity: ClientIdentity, limiter: HostRateLimiter = HostRateLimiter(),
-                quotaWait: TimeInterval = 1.5, sleep: @escaping Sleeper = Pause.sleep) {
+                quotaWait: TimeInterval = 1.5, sleep: @escaping Sleeper = Pause.sleep, cache: CatalogDiskCache? = nil) {
         self.http = PoliteHTTPClient(http, limiter: limiter, limit: Self.rateLimit, sleep: sleep)
         self.identity = identity
         self.sleep = sleep
         self.quotaWait = quotaWait
+        self.cache = cache
+    }
+
+    /// Per quanto una risposta salvata vale ancora, secondo cosa si è chiesto; nulla se non si salva mai.
+    /// I brani da soli (`/track/`) non si salvano: servono a `refresh`, che va a prendere l'anteprima nuova (gli
+    /// indirizzi delle anteprime scadono dopo un quarto d'ora). Per lo stesso motivo la ricerca, ultima riserva delle
+    /// anteprime, vale solo dieci minuti. Dischi, artisti ed elenco dei generi cambiano di rado; classifiche e radio
+    /// più spesso. Senza rete una risposta salvata si usa a qualunque età.
+    static func freshness(of path: String) -> TimeInterval? {
+        if path.hasPrefix("/track/") { return nil }
+        if path.hasPrefix("/search") { return 600 }
+        if path.hasPrefix("/chart") { return 1800 }
+        if path.hasPrefix("/radio/") { return 1200 }
+        if path.hasPrefix("/artist/"), path.hasSuffix("/radio") { return 3600 }
+        if path == "/genre" || path.hasPrefix("/album/") { return 7 * 86_400 }
+        if path.hasPrefix("/artist/") { return 86_400 }
+        return 3600
     }
 
     // MARK: Domande
@@ -133,6 +152,11 @@ public struct DeezerCatalog: CatalogProvider {
         return (list.data ?? []).compactMap { Self.track($0) }
     }
 
+    public func stationTracks(id: Int, limit: Int) async throws -> [Track] {
+        let list: DZList<DZTrack> = try await fetch("/radio/\(id)/tracks", [("limit", String(max(1, min(limit, 100))))])
+        return (list.data ?? []).compactMap { Self.track($0) }
+    }
+
     public func refresh(_ track: Track) async throws -> Track? {
         if let ref = track.refs[id] ?? (track.key.hasPrefix("dz:") ? String(track.key.dropFirst(3)) : nil),
            let fresh = try await self.track(id: ref) { return fresh }
@@ -153,6 +177,39 @@ public struct DeezerCatalog: CatalogProvider {
 
     private func fetch<T: Decodable>(_ path: String, _ query: [(String, String?)] = []) async throws -> T {
         guard let url = Web.url(Self.host + path, query: query) else { throw HTTPError.badURL }
+        let cache = Self.freshness(of: path) == nil ? nil : self.cache
+        if let cache, let validFor = Self.freshness(of: path), let hit = await cache.read(url), hit.age < validFor,
+           let value = try? JSONDecoder().decode(T.self, from: hit.data) {
+            return value
+        }
+        do {
+            let (value, data): (T, Data) = try await download(url)
+            // si salva solo una risposta buona: gli errori del catalogo arrivano con stato 200, e `download` li ha già tolti.
+            // Un elenco vuoto non si salva (un intoppo del catalogo resterebbe per ore o giorni)
+            if !Self.emptyList(data) { await cache?.write(data, for: url) }
+            return value
+        } catch let error where Self.transient(error) {
+            // senza rete (o col catalogo che non risponde): meglio una risposta di ieri che niente
+            if let cache, let hit = await cache.read(url), let value = try? JSONDecoder().decode(T.self, from: hit.data) { return value }
+            throw error
+        }
+    }
+
+    /// Un guasto che passa (rete, catalogo che non risponde, troppe richieste), non una risposta vera come «non c'è».
+    static func transient(_ error: Error) -> Bool {
+        // annullata da chi chiedeva: non è un guasto, e non si risponde con una copia
+        if let error = error as? URLError { return error.code != .cancelled }
+        if case HTTPError.status(let code) = error { return code >= 500 || code == 429 }
+        if case CatalogError.quota = error { return true }
+        return false
+    }
+
+    /// Un elenco senza niente dentro (`{"data":[]…}`).
+    static func emptyList(_ data: Data) -> Bool {
+        data.count < 256 && String(decoding: data, as: UTF8.self).replacingOccurrences(of: " ", with: "").contains("\"data\":[]")
+    }
+
+    private func download<T: Decodable>(_ url: URL) async throws -> (T, Data) {
         var attempt = 0
         while true {
             let (data, response) = try await http.get(url, identity: identity)
@@ -169,7 +226,7 @@ public struct DeezerCatalog: CatalogProvider {
                 default: throw CatalogError.provider(code: error.code ?? 0, message: error.message ?? "")
                 }
             }
-            do { return try JSONDecoder().decode(T.self, from: data) } catch { throw CatalogError.badResponse }
+            do { return (try JSONDecoder().decode(T.self, from: data), data) } catch { throw CatalogError.badResponse }
         }
     }
 

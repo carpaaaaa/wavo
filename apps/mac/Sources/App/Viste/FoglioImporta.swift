@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerModels
 import SwiftUI
 import UniformTypeIdentifiers
@@ -66,8 +70,9 @@ struct FoglioImporta: View {
             }
         }
         .padding(24)
-        .frame(width: 620)
+        .larghezzaMac(620)
         .background(Tema.fondo)
+        .foglioDelTelefono()
         .onAppear {
             // l'importazione scrive nella libreria di questa app
             Importazione.app = app
@@ -119,9 +124,9 @@ struct FoglioImporta: View {
             altri
             if let avviso { RigaAvviso(avviso) }
             HStack(spacing: 8) {
-                Spacer()
-                Pillola(titolo: "Cancel", quieta: true) { app.foglio = nil }
-                Pillola(titolo: "Continue") { leggi() }
+                SpazioMac()
+                TastoFoglio(titolo: "Cancel", quieta: true) { app.foglio = nil }
+                TastoFoglio(titolo: "Continue") { leggi() }
                     .disabled(!puoLeggere)
                     .opacity(puoLeggere ? 1 : 0.45)
             }
@@ -297,6 +302,11 @@ struct FoglioImporta: View {
     }
 
     private func scegli() {
+        #if os(iOS)
+        SceltaFoto.comune.scegliFile([.zip, .json, .commaSeparatedText, .xml, .plainText, .folder]) { scelti in
+            withAnimation(Tema.breve) { file += scelti.filter { !file.contains($0) } }
+        }
+        #else
         let pannello = NSOpenPanel()
         pannello.allowsMultipleSelection = true
         pannello.canChooseDirectories = true
@@ -304,6 +314,7 @@ struct FoglioImporta: View {
         pannello.prompt = "Choose"
         guard pannello.runModal() == .OK else { return }
         withAnimation(Tema.breve) { file += pannello.urls.filter { !file.contains($0) } }
+        #endif
     }
 
     private var puoLeggere: Bool {
@@ -323,8 +334,8 @@ struct FoglioImporta: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
             HStack {
-                Spacer()
-                Pillola(titolo: "Cancel", quieta: true) {
+                SpazioMac()
+                TastoFoglio(titolo: "Cancel", quieta: true) {
                     lavoro?.cancel()
                     withAnimation(Tema.molla) { passo = .scelta }
                 }
@@ -373,12 +384,12 @@ struct FoglioImporta: View {
             if let avviso { RigaAvviso(avviso) }
 
             HStack(spacing: 8) {
-                Spacer()
-                Pillola(titolo: "Back", quieta: true) {
+                SpazioMac()
+                TastoFoglio(titolo: "Back", quieta: true) {
                     avviso = nil
                     withAnimation(Tema.molla) { passo = .scelta }
                 }
-                Pillola(titolo: quante == 0 ? "Import" : quante == 1 ? "Import 1 list" : "Import \(quante) lists") { avvia() }
+                TastoFoglio(titolo: quante == 0 ? "Import" : quante == 1 ? "Import 1 list" : "Import \(quante) lists") { avvia() }
                     .disabled(quante == 0)
                     .opacity(quante == 0 ? 0.45 : 1)
             }
@@ -458,13 +469,13 @@ struct FoglioImporta: View {
             .padding(18)
             .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
             HStack(spacing: 8) {
-                Spacer()
-                Pillola(titolo: "Cancel import", quieta: true) {
+                SpazioMac()
+                TastoFoglio(titolo: "Cancel import", quieta: true) {
                     app.importo?.ferma()
                     app.importo = nil
                     withAnimation(Tema.molla) { passo = anteprima == nil ? .scelta : .anteprima }
                 }
-                Pillola(titolo: "Hide") { app.foglio = nil }
+                TastoFoglio(titolo: "Hide") { app.foglio = nil }
             }
         }
     }
@@ -510,11 +521,11 @@ struct FoglioImporta: View {
             if rivedi, !esito.incerti.isEmpty { daRivedere(esito.incerti) }
 
             HStack(spacing: 8) {
-                Spacer()
+                SpazioMac()
                 if !esito.incerti.isEmpty, !rivedi {
-                    Pillola(titolo: "Review unsure songs", quieta: true) { withAnimation(Tema.molla) { rivedi = true } }
+                    TastoFoglio(titolo: "Review unsure songs", quieta: true) { withAnimation(Tema.molla) { rivedi = true } }
                 }
-                Pillola(titolo: "Close") { app.foglio = nil }
+                TastoFoglio(titolo: "Close") { app.foglio = nil }
             }
         }
     }

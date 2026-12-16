@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import PlayerCloud
 import PlayerModels
@@ -49,7 +53,7 @@ enum Testi {
         case "email_unavailable": return "The server can't send emails right now."
         case "email_failed": return "The email couldn't be sent. Try again."
         case "not_configured": return "Discord sign-in isn't set up yet."
-        case "invalid_ticket": return "The Discord sign-in expired. Try again."
+        case "invalid_ticket": return "The sign-in expired. Try again."
         case "discord_taken": return "This Discord account belongs to someone else."
         case "last_sign_in_method": return "Set a password before disconnecting Discord."
         case "requests_closed": return "\(nome ?? "This person") isn't taking friend requests."
@@ -297,16 +301,28 @@ final class ServerAccount: ServizioAccount {
     /// passa la porta al server, che alla fine riporta lì il browser col biglietto: niente «Aprire Wavo?», con
     /// qualunque browser. Il biglietto si scambia con la sessione come sempre (`Server.apri`). Si aspetta al massimo
     /// cinque minuti; annullare il compito che chiama (il tasto «Cancel» della pagina d'accesso) chiude tutto.
+    /// Su iPhone niente ricevitore (l'app sospesa non risponde): il foglio d'accesso del sistema, `AccessoDiSistema`.
     private func entraNelBrowser(_ fornitore: Fornitore) async throws {
         let nome = fornitore == .google ? "Google" : "Discord"
+        #if os(iOS)
+        let tentativo = fornitore == .google ? client.startGoogleSignIn() : client.startDiscordSignIn()
+        try await Self.controllaInizio(tentativo.url, nome: nome)
+        server.discordInCorso = tentativo
+        server.avvisoAccesso = nil
+        do {
+            server.apri(try await AccessoDiSistema.apri(tentativo.url, schema: Marchio.schema))
+        } catch is AccessoDiSistema.Annullato {
+            server.discordInCorso = nil
+        } catch {
+            server.discordInCorso = nil
+            throw error
+        }
+        #else
         let ricevitore = try LoopbackReceiver(appName: Marchio.nome)
         defer { ricevitore.cancel() }
         let porta = try await ricevitore.start()
         let tentativo = fornitore == .google ? client.startGoogleSignIn(returnPort: porta) : client.startDiscordSignIn(returnPort: porta)
-        let sondato: (stato: Int, codice: String?)
-        do { sondato = try await Server.sonda(tentativo.url) } catch { throw Avviso("Can't reach the server. Check your connection.") }
-        if sondato.codice == "not_configured" || sondato.stato == 404 { throw Avviso("\(nome) sign-in isn't set up yet.") }
-        guard (300..<400).contains(sondato.stato) else { throw Avviso("\(nome) sign-in isn't available right now. Try again.") }
+        try await Self.controllaInizio(tentativo.url, nome: nome)
         server.discordInCorso = tentativo
         server.avvisoAccesso = nil
         server.apriNelBrowser(tentativo.url)
@@ -327,22 +343,46 @@ final class ServerAccount: ServizioAccount {
             server.discordInCorso = nil
             throw Avviso(Self.motivo(esito.error, nome: nome))
         }
+        #endif
     }
 
-    /// Collega Google o Discord all'account aperto, con lo stesso giro dell'accesso: il browser predefinito, il ritorno
-    /// su 127.0.0.1, poi l'app chiude il collegamento con la sua sessione e il suo segreto.
-    func collega(_ esterno: AccountEsterno) async throws {
-        let ricevitore = try LoopbackReceiver(appName: Marchio.nome)
-        defer { ricevitore.cancel() }
-        let porta = try await ricevitore.start()
-        let tentativo: DiscordAttempt
+    /// Prima di aprire il browser: l'inizio dell'accesso risponde con un rinvio se il server ha quel fornitore.
+    private static func controllaInizio(_ url: URL, nome: String) async throws {
+        let sondato: (stato: Int, codice: String?)
+        do { sondato = try await Server.sonda(url) } catch { throw Avviso("Can't reach the server. Check your connection.") }
+        if sondato.codice == "not_configured" || sondato.stato == 404 { throw Avviso("\(nome) sign-in isn't set up yet.") }
+        guard (300..<400).contains(sondato.stato) else { throw Avviso("\(nome) sign-in isn't available right now. Try again.") }
+    }
+
+    /// Comincia il collegamento sul server; `porta` è quella del ricevitore del Mac, nil su iPhone.
+    private func iniziaCollegamento(_ esterno: AccountEsterno, porta: UInt16?) async throws -> DiscordAttempt {
         do {
-            tentativo = esterno == .google ? try await client.startGoogleLink(returnPort: porta) : try await client.startDiscordLink(returnPort: porta)
+            return esterno == .google ? try await client.startGoogleLink(returnPort: porta) : try await client.startDiscordLink(returnPort: porta)
         } catch let errore as APIError where errore.code == "not_configured" {
             throw Avviso("\(esterno.nome) isn't set up yet.")
         } catch {
             throw Avviso(Testi.errore(error))
         }
+    }
+
+    /// Collega Google o Discord all'account aperto, con lo stesso giro dell'accesso: il browser predefinito, il ritorno
+    /// su 127.0.0.1 (su iPhone il foglio d'accesso del sistema), poi l'app chiude il collegamento con la sua sessione
+    /// e il suo segreto.
+    func collega(_ esterno: AccountEsterno) async throws {
+        #if os(iOS)
+        let tentativo = try await iniziaCollegamento(esterno, porta: nil)
+        let biglietto: String?
+        let codiceErrore: String? = nil
+        do {
+            biglietto = AccessoDiSistema.biglietto(in: try await AccessoDiSistema.apri(tentativo.url, schema: Marchio.schema))
+        } catch is AccessoDiSistema.Annullato {
+            return
+        }
+        #else
+        let ricevitore = try LoopbackReceiver(appName: Marchio.nome)
+        defer { ricevitore.cancel() }
+        let porta = try await ricevitore.start()
+        let tentativo = try await iniziaCollegamento(esterno, porta: porta)
         server.apriNelBrowser(tentativo.url)
         let esito: LoopbackReceiver.Outcome
         do {
@@ -353,11 +393,14 @@ final class ServerAccount: ServizioAccount {
             throw Avviso("Connecting \(esterno.nome) took too long. Try again.")
         }
         if !Server.fuoriSchermo { NSApp.activate() }
-        guard let biglietto = esito.ticket else {
-            if esito.error == "google_taken" || esito.error == "discord_taken" {
+        let biglietto = esito.ticket
+        let codiceErrore = esito.error
+        #endif
+        guard let biglietto else {
+            if codiceErrore == "google_taken" || codiceErrore == "discord_taken" {
                 throw Avviso("This \(esterno.nome) account is already connected to another Wavo account.")
             }
-            throw Avviso(Self.motivo(esito.error, nome: esterno.nome))
+            throw Avviso(Self.motivo(codiceErrore, nome: esterno.nome))
         }
         do {
             if esterno == .google {
@@ -426,7 +469,7 @@ final class ServerAccount: ServizioAccount {
     func elimina() async throws {
         let user = try await alServer { try await client.me().user }
         if user.hasPassword {
-            guard !Server.fuoriSchermo, let password = Self.chiediPassword() else { return }
+            guard !Server.fuoriSchermo, let password = await Self.chiediPassword() else { return }
             try await alServer { try await client.deleteAccount(password: password) }
         } else {
             try await alServer { try await client.deleteAccount(confirmingHandle: user.handle) }
@@ -457,7 +500,24 @@ final class ServerAccount: ServizioAccount {
     }
 
     /// La password, chiesta con un avviso del sistema: la pagina chiede solo di scrivere il proprio @nome.
-    private static func chiediPassword() -> String? {
+    private static func chiediPassword() async -> String? {
+        #if os(iOS)
+        return await withCheckedContinuation { (attesa: CheckedContinuation<String?, Never>) in
+            let avviso = UIAlertController(title: "Delete your account?", message: "Enter your password to delete everything for good.", preferredStyle: .alert)
+            avviso.addTextField { campo in
+                campo.placeholder = "Password"
+                campo.isSecureTextEntry = true
+                campo.textContentType = .password
+            }
+            avviso.addAction(UIAlertAction(title: "Delete forever", style: .destructive) { _ in
+                let testo = avviso.textFields?.first?.text ?? ""
+                attesa.resume(returning: testo.isEmpty ? nil : testo)
+            })
+            avviso.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in attesa.resume(returning: nil) })
+            guard let cima = SceltaFoto.cima() else { attesa.resume(returning: nil); return }
+            cima.present(avviso, animated: true)
+        }
+        #else
         let avviso = NSAlert()
         avviso.messageText = "Delete your account?"
         avviso.informativeText = "Enter your password to delete everything for good."
@@ -470,5 +530,6 @@ final class ServerAccount: ServizioAccount {
         avviso.window.initialFirstResponder = campo
         guard avviso.runModal() == .alertFirstButtonReturn, !campo.stringValue.isEmpty else { return nil }
         return campo.stringValue
+        #endif
     }
 }

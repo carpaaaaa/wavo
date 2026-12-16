@@ -37,6 +37,18 @@ struct FoglioBadge: View {
     var body: some View {
         Group {
             if let profilo {
+                #if os(iOS)
+                // su iPhone il badge scelto in alto e la griglia sotto, in una pagina che scorre
+                ScrollView {
+                    VStack(spacing: 18) {
+                        dettaglio(profilo)
+                            .frame(maxWidth: .infinity)
+                        Rectangle().fill(Tema.filo).frame(height: 1)
+                        colonnaBadge(profilo)
+                    }
+                    .padding(.vertical, 18)
+                }
+                #else
                 HStack(spacing: 0) {
                     colonnaBadge(profilo)
                         .frame(width: 320)
@@ -44,11 +56,12 @@ struct FoglioBadge: View {
                     dettaglio(profilo)
                         .frame(maxWidth: .infinity)
                 }
+                #endif
             } else {
                 Color.clear
             }
         }
-        .frame(width: 880, height: 620)
+        .misuraMac(880, 620)
         .background(Tema.fondo)
         .task { await carica() }
     }

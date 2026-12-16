@@ -115,8 +115,9 @@ public struct PlaylistItem: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// `GET /v1/playlists/:id`: la playlist e una pagina dei suoi brani.
-public struct PlaylistPage: Decodable, Hashable, Sendable {
+/// `GET /v1/playlists/:id`: la playlist e una pagina dei suoi brani. Si scrive anche, con le stesse chiavi: le app la
+/// tengono su disco per riaprirla senza rete.
+public struct PlaylistPage: Codable, Hashable, Sendable {
     public var playlist: Playlist
     public var items: [PlaylistItem]
     public var nextCursor: String?
@@ -135,6 +136,13 @@ public struct PlaylistPage: Decodable, Hashable, Sendable {
         playlist = try c.decode(Playlist.self, forKey: .playlist)
         items = try c.decodeIfPresent([PlaylistItem].self, forKey: .items) ?? []
         nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(playlist, forKey: .playlist)
+        try c.encode(items, forKey: .items)
+        try c.encodeIfPresent(nextCursor, forKey: .nextCursor)
     }
 }
 

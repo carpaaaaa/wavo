@@ -1,4 +1,5 @@
 import Foundation
+import PlayerCloud
 import PlayerCore
 import PlayerModels
 import SwiftUI
@@ -115,10 +116,7 @@ final class Scoperta {
     private func gustiPerStanze(_ app: AppModel) async -> TasteSummary? {
         let versione = app.cronologia.versione
         if let mieiGusti, let mieiGustiIl, Date().timeIntervalSince(mieiGustiIl) < 600, versione - mieiGustiVersione < 3 { return mieiGusti }
-        let libreria = app.servizi.libreria
-        let preferiti = (try? await libreria.preferiti()) ?? []
-        let seguiti = (try? await libreria.artistiSeguiti()) ?? []
-        let salvati = (try? await libreria.albumSalvati()) ?? []
+        let (preferiti, seguiti, salvati) = await Self.gusti(app)
         let sintesi = TasteProfile.summary(plays: app.cronologia.ascolti, hearts: preferiti, followed: seguiti, albums: salvati,
                                            albumGenres: app.cronologia.generi)
         mieiGusti = sintesi.isEmpty ? nil : sintesi
@@ -128,8 +126,115 @@ final class Scoperta {
     }
 
     @ObservationIgnored private var ultimoCarico: Date?
-    @ObservationIgnored private var versioneCarico = -1
     @ObservationIgnored private var account: String?
+
+    /// Per quanto una Home fatta resta buona: tre ore, se nel frattempo non si sono ascoltati almeno tre brani. Vale
+    /// anche per quella salvata sul disco: riaprendo l'app non si richiede niente al catalogo.
+    static let durata: TimeInterval = 3 * 3600
+
+    /// La Home com'era, sul disco: solo le sezioni fatte dal catalogo. Le stanze sono di adesso, «Recently played» e
+    /// «Your most played» si rifanno dalla cronologia, «Popular playlists» si rilegge dal server.
+    private struct CopiaHome: Codable, Sendable {
+        struct Sezione: Codable, Sendable {
+            var id: String
+            var posto: Int
+            var titolo: String
+            var brani: [Track]?
+            var album: [Album]?
+            var artisti: [Artist]?
+            var generi: [Genre]?
+            var genere: Genre?
+        }
+        var sezioni: [Sezione]
+        var fatta: Date
+    }
+
+    private func salvaCopia(fatta: Date) {
+        guard let account else { return }
+        let sezioni: [CopiaHome.Sezione] = parti.values.compactMap { sezione in
+            var copia = CopiaHome.Sezione(id: sezione.id, posto: sezione.posto, titolo: sezione.titolo, genere: sezione.genere)
+            switch sezione.contenuto {
+            case .brani(let brani) where !["recenti", "piu-ascoltate"].contains(sezione.id): copia.brani = brani
+            case .album(let album): copia.album = album
+            case .artisti(let artisti): copia.artisti = artisti
+            case .generi(let generi): copia.generi = generi
+            default: return nil
+            }
+            return copia
+        }
+        CopieLocali.scrivi(CopiaHome(sezioni: sezioni, fatta: fatta), "home", account: account)
+    }
+
+    /// La Home salvata, nelle sezioni vuote (quello che è già arrivato non si copre). Vero se c'era.
+    private func ripristina(_ copia: CopiaHome) {
+        for sezione in copia.sezioni where parti[sezione.id] == nil {
+            let contenuto: SezioneHome.Contenuto
+            if let brani = sezione.brani { contenuto = .brani(brani) }
+            else if let album = sezione.album { contenuto = .album(album) }
+            else if let artisti = sezione.artisti { contenuto = .artisti(artisti) }
+            else if let generi = sezione.generi { contenuto = .generi(generi) }
+            else { continue }
+            metti(SezioneHome(id: sezione.id, posto: sezione.posto, titolo: sezione.titolo, contenuto: contenuto, genere: sezione.genere))
+        }
+        provato = true
+    }
+
+    /// Passa all'account (dall'avvio, appena si sa chi è, così la Home di ieri è pronta prima che la pagina compaia):
+    /// via i consigli di chi c'era prima, dentro la sua copia dal disco.
+    func apri(account chi: String?) async {
+        guard chi != account else { await apertura?.value; return }
+        account = chi
+        ultimoCarico = nil
+        parti = [:]
+        dimenticaStanze()
+        guard let chi else { apertura = nil; return }
+        let compito = Task { @MainActor [weak self] in
+            guard let copia = await CopieLocali.leggi(CopiaHome.self, "home", account: chi), let self, self.account == chi else { return }
+            self.ripristina(copia)
+            self.ultimoCarico = copia.fatta
+            Tempi.segna("home: dalla copia (\(copia.sezioni.count) sezioni)")
+        }
+        apertura = compito
+        await compito.value
+    }
+    /// La lettura della copia in corso: chi carica la Home la aspetta, invece di chiedere tutto alla rete.
+    @ObservationIgnored private var apertura: Task<Void, Never>?
+
+    /// Quanti brani sono partiti dopo `data` (la cronologia è dalla più recente).
+    private static func ascoltiDopo(_ data: Date, _ app: AppModel) -> Int {
+        app.cronologia.ascolti.prefix { $0.at > data }.count
+    }
+
+    /// I gusti della libreria (cuori, artisti seguiti, album salvati) per fare consigli: dalla copia sull'apparecchio se
+    /// c'è (non serve la rete per sapere cosa mi piace, e non deve essere fresca al secondo), se no dal server, tutti
+    /// e tre insieme.
+    static func gusti(_ app: AppModel) async -> (preferiti: [Track], seguiti: [Artist], salvati: [Album]) {
+        if let copia = app.servizi.libreria.copiaGusti() { return (copia.preferiti, copia.artisti, copia.album) }
+        let preferiti = Task { @MainActor in try? await app.servizi.libreria.preferiti() }
+        let seguiti = Task { @MainActor in try? await app.servizi.libreria.artistiSeguiti() }
+        let salvati = Task { @MainActor in try? await app.servizi.libreria.albumSalvati() }
+        return (await preferiti.value ?? [], await seguiti.value ?? [], await salvati.value ?? [])
+    }
+    /// I brani caricati su Wavo (`GET /v1/featured`), da mettere in cima a «Popular right now». Vuoti coi dati di prova,
+    /// senza server o se il server non risponde entro tre secondi: allora la fila resta quella delle classifiche.
+    static func inEvidenza() async -> [Track] {
+        #if DEBUG
+        // per gli scatti: un brano in evidenza finto, senza server
+        if ProcessInfo.processInfo.environment["PROVA_EVIDENZA"] == "1" {
+            return [Track(key: "wv:aaaaaaaaaaaaaaaa", title: "Featured on Wavo", artists: [ArtistRef(name: "Wavo")], durationMs: 141_000)]
+        }
+        #endif
+        guard Server.comune.inUso else { return [] }
+        let client = Server.comune.client
+        return await withTaskGroup(of: [Track]?.self) { gruppo in
+            gruppo.addTask { (try? await client.featuredTracks()) ?? [] }
+            gruppo.addTask { try? await Task.sleep(for: .seconds(3)); return nil }
+            let primo = await gruppo.next() ?? nil
+            gruppo.cancelAll()
+            return primo ?? []
+        }
+    }
+
     /// Cresce a ogni lettura nuova: quella di prima, se non è finita, non scrive più niente.
     @ObservationIgnored private var generazione = 0
 
@@ -141,12 +246,15 @@ final class Scoperta {
     /// senza ascolti nuovi) si lascia com'è; altrimenti si rifà, tenendo le sezioni vecchie finché arrivano le nuove.
     func carica(_ app: AppModel) async {
         let chi = app.servizi.account.account?.id
-        // un altro account: i consigli di chi c'era prima non restano
-        if chi != account { account = chi; ultimoCarico = nil; parti = [:]; dimenticaStanze() }
+        // un altro account: i consigli di chi c'era prima non restano; quelli suoi di ieri invece arrivano subito dal disco
+        await apri(account: chi)
+        // senza nessuno dentro la Home non si vede (c'è la pagina d'accesso): niente da chiedere
+        guard chi != nil else { return }
         app.cronologia.usa(account: chi)
         aggiornaLocali(app)
-        if let ultimoCarico, Date().timeIntervalSince(ultimoCarico) < 600, app.cronologia.versione - versioneCarico < 3, !parti.isEmpty {
+        if let ultimoCarico, Date().timeIntervalSince(ultimoCarico) < Self.durata, Self.ascoltiDopo(ultimoCarico, app) < 3, !parti.isEmpty {
             // la Home resta com'è, ma le stanze si rileggono (al più ogni 30 secondi): una stanza appena aperta si consiglia
+            Tempi.segna("home: ancora buona, niente catalogo")
             await caricaStanze(app)
             return
         }
@@ -160,27 +268,47 @@ final class Scoperta {
         // Le altre restano se la rete non risponde: meglio una sezione di ieri che una Home vuota.
         let vecchie = Set(parti.keys.filter { $0.hasPrefix("genere-") || $0 == "dischi-genere" })
         var rifatte: Set<String> = []
-        func metti(_ sezione: SezioneHome) { rifatte.insert(sezione.id); self.metti(sezione) }
+        Tempi.segna("home: lettura")
+        func metti(_ sezione: SezioneHome) {
+            if rifatte.isEmpty { Tempi.segna("home: prima sezione dalla rete (\(sezione.id))") }
+            rifatte.insert(sezione.id)
+            self.metti(sezione)
+        }
 
         let catalogo = app.nucleo.catalogo
         let consigli = app.nucleo.consigli
         let freddo = app.cronologia.ultime(1).isEmpty
 
-        // le classifiche e l'elenco dei generi non dipendono da chi ascolta: partono subito
+        // le classifiche e l'elenco dei generi non dipendono da chi ascolta: partono subito, e così i gusti della libreria
+        // (dalla copia sull'apparecchio, o dal server tutti insieme)
         async let classifiche = try? catalogo.charts()
+        async let evidenza = Self.inEvidenza()
         async let elenco = try? catalogo.genres()
+        async let libreria = Self.gusti(app)
+
+        // le stanze pubbliche degli altri, in ordine sui miei gusti: per conto loro, la Home non le aspetta
+        // (`caricaStanze`, al più ogni 30 secondi, anche quando il resto della Home è fatto da poco)
+        Task { await caricaStanze(app) }
+
+        // 1. le classifiche appena arrivano: bastano per riempire la pagina a chi comincia adesso
+        let globali = await classifiche
+        // i brani caricati su Wavo vanno per primi nella fila delle classifiche (partiti insieme, di solito sono già qui)
+        let primi = await evidenza
+        if fermato() { return }
+        let braniPopolari = primi + Array((globali?.tracks ?? []).filter { brano in !primi.contains { $0.key == brano.key } }.prefix(16))
+        if !braniPopolari.isEmpty {
+            metti(SezioneHome(id: "popolari", posto: freddo ? 10 : 100, titolo: "Popular right now", contenuto: .brani(braniPopolari)))
+        }
+        if let globali {
+            if !globali.albums.isEmpty {
+                metti(SezioneHome(id: "dischi", posto: 110, titolo: "Popular albums", contenuto: .album(Array(globali.albums.prefix(12)))))
+            }
+        }
 
         // i gusti: cosa ha ascoltato, i cuori, gli artisti seguiti, gli album salvati
-        let preferiti = (try? await app.servizi.libreria.preferiti()) ?? []
-        let seguiti = (try? await app.servizi.libreria.artistiSeguiti()) ?? []
-        let salvati = (try? await app.servizi.libreria.albumSalvati()) ?? []
+        let (preferiti, seguiti, salvati) = await libreria
         let gusti = Taste.topArtists(plays: app.cronologia.ascolti, hearts: preferiti, followed: seguiti, albums: salvati, limit: 8)
         let riferimenti = gusti.map(\.artist)
-        if fermato() { return }
-
-        // le stanze pubbliche degli altri, in ordine sui miei gusti: prima quelle con la musica più vicina alla mia
-        // (`caricaStanze`, al più ogni 30 secondi, anche quando il resto della Home è fatto da poco)
-        await caricaStanze(app)
         if fermato() { return }
 
         // il genere dei dischi dei cuori e degli album salvati, se ancora non si sa (pochi, e si ricorda su disco)
@@ -190,18 +318,6 @@ final class Scoperta {
 
         // chi ha già ascoltato brani non se li sente riproporre
         let gia = app.cronologia.recenti().union(preferiti.map(SongIdentity.key))
-
-        // 1. le classifiche: bastano per riempire la pagina a chi comincia adesso
-        let globali = await classifiche
-        if fermato() { return }
-        if let globali {
-            if !globali.tracks.isEmpty {
-                metti(SezioneHome(id: "popolari", posto: freddo ? 10 : 100, titolo: "Popular right now", contenuto: .brani(Array(globali.tracks.prefix(16)))))
-            }
-            if !globali.albums.isEmpty {
-                metti(SezioneHome(id: "dischi", posto: 110, titolo: "Popular albums", contenuto: .album(Array(globali.albums.prefix(12)))))
-            }
-        }
         if fermato() { return }
 
         // 2. quello che è fatto sui gusti, tutto insieme
@@ -212,12 +328,17 @@ final class Scoperta {
             .union(riferimenti.flatMap { [$0.id ?? "", Normalize.fold($0.name)] })
         async let simili: [Artist] = riferimenti.isEmpty ? [] : await consigli.similarArtists(to: riferimenti, excluding: seguitiNomi, count: 12)
 
-        // 3. i generi di chi ascolta, uno per uno, con la classifica del genere
-        var perGenere: [(Genre, Charts)] = []
-        for genere in generi {
-            if let letta = try? await catalogo.genreCharts(id: genere.id, limit: 24) { perGenere.append((genere, letta)) }
-            if fermato() { return }
+        // 3. i generi di chi ascolta, con la classifica di ognuno: chiesti tutti insieme, messi nell'ordine dei gusti
+        let lette = await withTaskGroup(of: (Int, Charts?).self) { gruppo in
+            for (posto, genere) in generi.enumerated() {
+                gruppo.addTask { (posto, try? await catalogo.genreCharts(id: genere.id, limit: 24)) }
+            }
+            var tutte: [Int: Charts] = [:]
+            for await (posto, letta) in gruppo { if let letta { tutte[posto] = letta } }
+            return tutte
         }
+        if fermato() { return }
+        let perGenere: [(Genre, Charts)] = generi.enumerated().compactMap { posto, genere in lette[posto].map { (genere, $0) } }
         for (posto, (genere, letta)) in perGenere.enumerated() where !letta.tracks.isEmpty {
             metti(SezioneHome(id: "genere-\(genere.id)", posto: 70 + posto * 10, titolo: "Trending in \(genere.name)",
                               contenuto: .brani(Array(letta.tracks.prefix(16))), genere: genere))
@@ -255,8 +376,17 @@ final class Scoperta {
         }
 
         for id in vecchie.subtracting(rifatte) { parti[id] = nil }
-        ultimoCarico = Date()
-        versioneCarico = app.cronologia.versione
+        Tempi.segna("home: completa (\(rifatte.count) sezioni)")
+        let fatta = Date()
+        // una Home venuta male (classifiche o consigli persi per strada) non vale tre ore e non va sul disco: si rifà
+        // fra dieci minuti, come prima
+        let riuscita = globali != nil && (riferimenti.isEmpty || !sceltaPronta.isEmpty)
+        if riuscita {
+            ultimoCarico = fatta
+            salvaCopia(fatta: fatta)
+        } else {
+            ultimoCarico = fatta.addingTimeInterval(600 - Self.durata)
+        }
     }
 
     /// Le sezioni che vengono solo da quello che si è ascoltato qui: si rifanno subito, senza rete.

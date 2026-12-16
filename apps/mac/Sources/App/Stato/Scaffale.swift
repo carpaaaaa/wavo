@@ -53,6 +53,8 @@ final class Scaffale {
     /// La prima lettura: le playlist, e i brani col cuore che il lettore deve conoscere per disegnarlo pieno.
     /// Chi arriva mentre è in corso aspetta la stessa lettura.
     func prepara(_ app: AppModel) async {
+        // le playlist di ieri, subito: la lettura dal server le aggiorna quando arriva
+        if playlist.isEmpty, let copia = app.servizi.libreria.copiaPlaylist() { playlist = Self.ordina(copia) }
         if prima == nil {
             prima = Task {
                 await leggi(app)

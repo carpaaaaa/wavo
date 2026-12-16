@@ -11,7 +11,10 @@ struct VistaLibreria: View {
     @State private var brani: [Track] = []
     @State private var album: [Album] = []
     @State private var artisti: [Artist] = []
+    /// Le playlist ci sono (quelle già lette all'avvio, o appena arrivate): la scheda Playlists si mostra.
     @State private var letta = false
+    /// Sono arrivati anche brani, album e artisti: le altre schede si mostrano.
+    @State private var lettoTutto = false
     @State private var largo: CGFloat = 1156
 
     private var scaffale: Scaffale { .comune }
@@ -26,17 +29,26 @@ struct VistaLibreria: View {
                 HStack(spacing: 8) {
                     Segmenti(voci: [(Scaffale.Scheda.playlist, "Playlists"), (.brani, "Songs"), (.album, "Albums"), (.artisti, "Artists")],
                              scelta: $scaffale.scheda)
-                        .frame(width: 372)
+                        .frame(maxWidth: 372)
+                        .layoutPriority(1)
                         // il fondo dei segmenti è quello della pagina: un filo lo fa leggere come un comando
                         .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tema.filo) }
                     Spacer()
-                    if scaffale.scheda == .brani, !brani.isEmpty {
+                    if !Piattaforma.telefono, scaffale.scheda == .brani, !brani.isEmpty {
                         Pillola(titolo: "Shuffle", quieta: true) { scaffale.suona(brani, casuale: true, in: app) }
                         Pillola(titolo: "Play") { scaffale.suona(brani, in: app) }
                     }
                 }
                 .frame(height: 34)
                 .padding(.top, 14)
+                // su iPhone accanto alle schede non c'è posto: i due pulsanti restavano cerchi senza scritta
+                if Piattaforma.telefono, scaffale.scheda == .brani, !brani.isEmpty {
+                    HStack(spacing: 8) {
+                        Pillola(titolo: "Play") { scaffale.suona(brani, in: app) }
+                        Pillola(titolo: "Shuffle", quieta: true) { scaffale.suona(brani, casuale: true, in: app) }
+                    }
+                    .padding(.top, 14)
+                }
 
                 Group {
                     switch scaffale.scheda {
@@ -47,7 +59,7 @@ struct VistaLibreria: View {
                     }
                 }
                 .padding(.top, 22)
-                .opacity(letta ? 1 : 0)
+                .opacity((scaffale.scheda == .playlist ? letta : lettoTutto) ? 1 : 0)
             }
             .misuraLarghezza($largo)
             .padding(.horizontal, Tema.margine)
@@ -60,17 +72,42 @@ struct VistaLibreria: View {
         .task(id: app.lettore.preferiti) { await scaffale.allineaPreferiti(app) }
     }
 
+    /// Prima la pagina restava vuota finché non arrivavano, una dopo l'altra, playlist, cuori (tutti), album e artisti:
+    /// su iPhone, dopo un riavvio, qualche secondo per playlist che l'app aveva già. Ora le playlist lette all'avvio
+    /// si vedono subito, le letture partono insieme e le playlist si aggiornano appena arrivano.
     private func leggi() async {
-        await scaffale.prepara(app)
-        let libreria = app.servizi.libreria
-        let liste = (try? await libreria.playlist()) ?? []
-        let amati = (try? await libreria.preferiti()) ?? []
-        let dischi = (try? await libreria.albumSalvati()) ?? []
-        let seguiti = (try? await libreria.artistiSeguiti()) ?? []
-        withAnimation(Tema.breve) {
-            // le fissate in cima
-            playlist = Scaffale.ordina(liste); brani = amati; album = dischi; artisti = seguiti
+        if !letta, !scaffale.playlist.isEmpty {
+            playlist = scaffale.playlist
             letta = true
+        }
+        let libreria = app.servizi.libreria
+        // cuori, album e artisti di ieri, subito (anche senza rete): la lettura dal server li aggiorna dopo
+        if !lettoTutto, let copia = libreria.copiaGusti() {
+            brani = copia.preferiti; album = copia.album; artisti = copia.artisti
+            lettoTutto = true
+        }
+        // compiti sul thread principale, come i servizi: partono tutti adesso e si aspettano dopo
+        let pronto = Task { await scaffale.prepara(app) }
+        let amati = Task { try? await libreria.preferiti() }
+        let dischi = Task { try? await libreria.albumSalvati() }
+        let seguiti = Task { try? await libreria.artistiSeguiti() }
+        let liste = try? await libreria.playlist()
+        withAnimation(Tema.breve) {
+            // le fissate in cima; se la lettura non va, restano quelle che c'erano
+            if let liste { playlist = Scaffale.ordina(liste) }
+            letta = true
+        }
+        // le copertine delle playlist si prendono in anticipo: scorrendo in giù ci sono già (stesso indirizzo delle tessere)
+        MemoriaImmagini.comune.prepara(playlist.compactMap { Indirizzi.permesso($0.figura?.ridotta(a: 500)) }.filter { $0.pathExtension.lowercased() != "gif" })
+        let cuori = await amati.value, salvati = await dischi.value, artistiLetti = await seguiti.value
+        await pronto.value
+        // senza rete resta quello che c'era (la copia), invece di svuotare la pagina
+        let copia = libreria.copiaGusti()
+        withAnimation(Tema.breve) {
+            brani = cuori ?? copia?.preferiti ?? brani
+            album = salvati ?? copia?.album ?? album
+            artisti = artistiLetti ?? copia?.artisti ?? artisti
+            lettoTutto = true
         }
     }
 

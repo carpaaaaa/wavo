@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 /// I colori, i caratteri e le misure dell'app, in un punto solo.
@@ -79,11 +83,19 @@ extension Color {
 
     /// Un colore che cambia fra tema chiaro e scuro.
     static func dinamico(chiaro: UInt32, scuro: UInt32, alfa: Double = 1) -> Color {
+        #if os(macOS)
         Color(nsColor: NSColor(name: nil) { aspetto in
             let hex = aspetto.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? scuro : chiaro
             return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: alfa)
         })
+        #else
+        Color(uiColor: UIColor { tratti in
+            let hex = tratti.userInterfaceStyle == .dark ? scuro : chiaro
+            return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: alfa)
+        })
+        #endif
     }
 
     /// `#RRGGBB` → colore; `nil` se non è scritto bene.

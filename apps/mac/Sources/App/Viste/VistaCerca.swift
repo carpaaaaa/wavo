@@ -169,7 +169,7 @@ struct VistaCerca: View {
     private func persone(_ persone: [Persona]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             TitoloSezione("People")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            LazyVGrid(columns: Piattaforma.griglia(3, telefono: 2), spacing: 8) {
                 ForEach(persone) { persona in
                     TesseraPersona(persona: persona) { app.vai(.persona(persona.handle)) }
                 }

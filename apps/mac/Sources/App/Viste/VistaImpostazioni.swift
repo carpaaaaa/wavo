@@ -26,11 +26,12 @@ struct VistaImpostazioni: View {
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 20) {
+            Colonne(spazio: 20) {
                 VStack(spacing: 20) {
                     sezioneAspetto
                     sezioneSorgenti
                 }
+            } seconda: {
                 VStack(spacing: 20) {
                     sezioneDiscord
                     sezioneImporta

@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerModels
 import SwiftUI
 import UniformTypeIdentifiers
@@ -82,14 +86,20 @@ struct FoglioPlaylist: View {
             .padding(16)
             .background(Tema.piano, in: .rect(cornerRadius: Tema.raggio, style: .continuous))
 
+            #if os(iOS)
+            // sull'iPhone l'avviso sopra e i due tasti larghi sotto, uno accanto all'altro
+            if let errore { Text(errore).carattere(13).foregroundStyle(Tema.inchiostro2) }
+            #endif
             HStack(spacing: 8) {
+                #if os(macOS)
                 if let errore {
                     Text(errore).carattere(12).foregroundStyle(Tema.inchiostro2).lineLimit(2)
                 }
-                Spacer(minLength: 0)
-                Pillola(titolo: "Cancel", quieta: true) { app.foglio = nil }
+                #endif
+                SpazioMac()
+                TastoFoglio(titolo: "Cancel", quieta: true) { app.foglio = nil }
                     .keyboardShortcut(.cancelAction)
-                Pillola(titolo: "Save") { Task { await salva() } }
+                TastoFoglio(titolo: "Save") { Task { await salva() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(nomePulito.isEmpty || salvando)
                     .opacity(nomePulito.isEmpty ? 0.45 : 1)
@@ -97,8 +107,9 @@ struct FoglioPlaylist: View {
             .padding(.top, 2)
         }
         .padding(24)
-        .frame(width: 520)
+        .larghezzaMac(520)
         .background(Tema.fondo)
+        .foglioDelTelefono()
         .task { await leggi() }
     }
 
@@ -262,6 +273,7 @@ struct FoglioPlaylist: View {
     }
 
     private func scegli() {
+        #if os(macOS)
         let pannello = NSOpenPanel()
         pannello.allowedContentTypes = [.image]
         pannello.allowsMultipleSelection = false
@@ -269,6 +281,9 @@ struct FoglioPlaylist: View {
         pannello.prompt = "Choose"
         pannello.message = "Choose an image for the cover"
         if pannello.runModal() == .OK, let file = pannello.url { metti(file) }
+        #else
+        SceltaFoto.comune.chiedi { metti($0) }
+        #endif
     }
 
     private func metti(_ file: URL) {

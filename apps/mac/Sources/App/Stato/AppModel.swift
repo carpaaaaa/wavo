@@ -4,8 +4,14 @@ import PlayerModels
 import PlayerWeb
 import PlayerAudio
 import PlayerDSP
+#if os(macOS)
 import PlayerTap
+#endif
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 /// Una playlist come compare nella barra laterale.
@@ -44,6 +50,8 @@ final class AppModel {
         case stanze
         /// La radio di un brano: lui e poi canzoni simili (`VistaRadio`).
         case radio(Track)
+        /// La pagina Radio: «Your station» e le stazioni a tema, prima quelle più vicine ai miei gusti (`VistaStazioni`).
+        case stazioni
     }
 
     /// Quello che si apre sopra la finestra come foglio.
@@ -61,7 +69,7 @@ final class AppModel {
     private(set) var storia: [Pagina] = [.home]
     private(set) var indice = 0
     var pagina: Pagina { storia[indice] }
-    var puoIndietro: Bool { indice > 0 }
+    var puoIndietro: Bool { navigatore != nil ? profonditaTelefono > 0 : indice > 0 }
     var puoAvanti: Bool { indice < storia.count - 1 }
 
     /// La vista del brano in corso, col testo: si apre dal lettore e copre i contenuti.
@@ -89,11 +97,15 @@ final class AppModel {
     let insieme = AscoltaInsieme()
     /// Le sezioni della Home.
     let scoperta = Scoperta()
+    /// Le stazioni della pagina Radio e della fila nella Home dell'iPhone.
+    let stazioni = Stazioni()
     var playlist: [PlaylistBreve] = []
     var amici: [AmicoInAscolto] = []
 
     var profilo: Profilo?
     var foglio: Foglio?
+    /// Sull'iPhone: il brano da mettere in una playlist col foglio «Add to playlist», aperto dal menu di un brano.
+    var branoPerPlaylist: Track?
     /// L'importazione che sta andando (o è appena finita): continua anche a foglio chiuso.
     var importo: ImportoInCorso?
     var pannello: Pannello?
@@ -112,6 +124,7 @@ final class AppModel {
     @ObservationIgnored var raccontaAlServer: (@MainActor (Track?, Double, Double, Bool) -> Void)?
 
     init() {
+        Tempi.avvia()
         insieme.lettore = lettore
         insieme.rete = { [weak self] in self?.servizi.rete ?? ProvaRete() }
         insieme.lasciaLaJam = { [weak self] in
@@ -140,7 +153,13 @@ final class AppModel {
             self.diario.registra(brano)
         }
         lettore.giaAscoltate = { [weak self] in self?.cronologia.recenti() ?? [] }
+        // una radio della pagina Radio non si ferma su un brano che non si trova: passa al prossimo
+        lettore.saltaSeIntrovabile = { [weak self] brano in self?.stazioni.daSaltare(brano) ?? false }
         lettore.trovaAltri = { [weak self, nucleo] dopo, evitando, recenti, quanti in
+            // una stazione della pagina Radio continua coi suoi brani, poi con gli artisti suoi: resta nel suo genere
+            if let altri = await self?.stazioni.altri(dopo: dopo, evitando: evitando, quanti: quanti), !altri.isEmpty {
+                return altri
+            }
             let gusti = await MainActor.run { Taste.topArtists(plays: self?.cronologia.ascolti ?? [], limit: 6).map(\.artist) }
             return await nucleo.consigli.more(after: dopo, taste: gusti, recentArtists: recenti, avoiding: evitando, count: quanti)
         }
@@ -183,9 +202,11 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(2))
                 lettore.preparaMotore()
             }
+            #if os(macOS)
             NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [tap] _ in
                 MainActor.assumeIsolated { tap.stop() }
             }
+            #endif
         }
         raccontaAlServer = { brano, posizione, durata, suona in Server.comune.racconta(brano, posizione, durata, suona) }
     }
@@ -205,9 +226,26 @@ final class AppModel {
         if Server.scelto { Server.comune.aspettaMembro(stanze: stanze) }
     }
 
+    /// Su iPhone la navigazione la fanno le schede e le loro pile di pagine (apps/ios): ogni `vai` arriva lì, e la
+    /// cornice dice qui quale pagina si vede (`segnaVisibile`). Sul Mac è vuoto e vale la storia come in un browser.
+    @ObservationIgnored var navigatore: ((Pagina) -> Void)?
+    /// Il passo indietro su iPhone: toglie l'ultima pagina dalla pila della scheda in vista.
+    @ObservationIgnored var indietroTelefono: (() -> Void)?
+    /// Quante pagine stanno sopra la prima nella pila della scheda in vista, su iPhone.
+    @ObservationIgnored private(set) var profonditaTelefono = 0
+
+    /// La pagina che si vede su iPhone, dopo un tocco su una scheda o un passo indietro col dito: `pagina` resta vera.
+    func segnaVisibile(_ visibile: Pagina, profondita: Int) {
+        profonditaTelefono = profondita
+        guard visibile != pagina || indice != 0 else { return }
+        storia = [visibile]
+        indice = 0
+    }
+
     func vai(_ nuova: Pagina) {
         testoAperto = false
         pannello = nil
+        if let navigatore { navigatore(nuova); return }
         guard nuova != pagina else { return }
         storia = Array(storia.prefix(indice + 1)) + [nuova]
         indice += 1
@@ -215,6 +253,10 @@ final class AppModel {
 
     func indietro() {
         if testoAperto { testoAperto = false; return }
+        if let indietroTelefono {
+            if puoIndietro { indietroTelefono() }
+            return
+        }
         if puoIndietro { indice -= 1 }
     }
 

@@ -73,28 +73,53 @@ struct VistaClassifica: View {
 
     // MARK: Testata
 
-    private var testata: some View {
-        HStack(alignment: .bottom, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(nomeMese).carattere(34, .extra, stretto: -0.03).foregroundStyle(Tema.inchiostro)
-                Text(frase).carattere(13).foregroundStyle(Tema.inchiostro2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            if !passate.isEmpty {
-                MenuPillola(titolo: scelta == nil ? "Past seasons" : "Other seasons") {
-                    if scelta != nil {
-                        Button("Back to this month") { scelta = nil }
-                        Divider()
-                    }
-                    ForEach(passate, id: \.self) { id in
-                        Button(Self.maiuscola(Badge.mese(id))) { scelta = id }
-                    }
+    /// Sul Mac titolo e comandi su una riga. Su iPhone i comandi vanno sotto: accanto al titolo gli lasciavano una
+    /// colonna larga quasi zero, la frase diventava alta più di mille punti e la classifica finiva fuori dallo schermo.
+    @ViewBuilder private var testata: some View {
+        if Piattaforma.telefono {
+            VStack(alignment: .leading, spacing: 16) {
+                titoli
+                HStack(spacing: 10) {
+                    segmenti
+                    Spacer(minLength: 0)
+                    stagioniPassate
                 }
             }
-            SegmentiPiano(voci: [(false, "Everyone"), (true, "Friends")], scelta: $soloAmici)
-                .frame(width: 168)
+        } else {
+            HStack(alignment: .bottom, spacing: 20) {
+                titoli
+                Spacer(minLength: 12)
+                stagioniPassate
+                segmenti
+            }
         }
+    }
+
+    private var titoli: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(nomeMese).carattere(34, .extra, stretto: -0.03).foregroundStyle(Tema.inchiostro)
+            Text(frase).carattere(13).foregroundStyle(Tema.inchiostro2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var stagioniPassate: some View {
+        if !passate.isEmpty {
+            MenuPillola(titolo: scelta == nil ? "Past seasons" : "Other seasons") {
+                if scelta != nil {
+                    Button("Back to this month") { scelta = nil }
+                    Divider()
+                }
+                ForEach(passate, id: \.self) { id in
+                    Button(Self.maiuscola(Badge.mese(id))) { scelta = id }
+                }
+            }
+        }
+    }
+
+    private var segmenti: some View {
+        SegmentiPiano(voci: [(false, "Everyone"), (true, "Friends")], scelta: $soloAmici)
+            .frame(width: 168)
     }
 
     private var nomeMese: String {
@@ -170,7 +195,8 @@ struct VistaClassifica: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, Tema.margine)
                 .padding(.trailing, destra)
-                .padding(.bottom, Tema.lettoreAltezza + 12)
+                // sul Mac sopra la barra del lettore; su iPhone il bordo sicuro tiene già conto delle schede e del lettore
+                .padding(.bottom, Piattaforma.telefono ? 10 : Tema.lettoreAltezza + 12)
                 .background(Tema.fondo)
         }
         .allowsHitTesting(true)

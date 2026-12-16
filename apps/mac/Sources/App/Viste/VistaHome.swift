@@ -41,7 +41,7 @@ struct VistaHome: View {
         }
         .scrollIndicators(.never)
         // si legge a ogni ritorno sulla Home e dopo l'accesso; una Home fatta da poco si lascia com'è
-        .task(id: app.profilo?.handle) { await scoperta.carica(app) }
+        .task(id: app.servizi.account.account?.id) { await scoperta.carica(app) }
         .onChange(of: app.cronologia.versione) { scoperta.aggiornaLocali(app) }
     }
 
@@ -221,6 +221,8 @@ struct TesseraAlbum: View {
 /// averlo detto esce dalla fila.
 struct SchedaStanza: View {
     let stanza: StanzaPubblica
+    /// Sulla Home dell'iPhone la copertina è larga e bassa (250 per 160, come sulla tavola), non quadrata.
+    var larga = false
 
     @Environment(AppModel.self) private var app
     @State private var sopra = false
@@ -234,7 +236,7 @@ struct SchedaStanza: View {
         Button(action: entra) {
             VStack(alignment: .leading, spacing: 8) {
                 copertina
-                    .aspectRatio(1, contentMode: .fit)
+                    .aspectRatio(larga ? 250.0 / 160.0 : 1, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: Tema.raggioCopertina, style: .continuous))
                     .overlay(alignment: .topLeading) { gente.padding(8) }
                     .overlay {

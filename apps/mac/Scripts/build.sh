@@ -29,6 +29,11 @@ echo "$app"
 
 if [[ "${1:-}" == "install" ]]; then
   dest="/Applications/$nome.app"
+  # prima «Esci», come dal menu: chiusa con pkill, al lancio dopo SwiftUI non apriva la finestra (15 dic)
+  if pgrep -x "$nome" >/dev/null; then
+    osascript -e "tell application \"$nome\" to quit" >/dev/null 2>&1 || true
+    for _ in {1..20}; do pgrep -x "$nome" >/dev/null || break; sleep 0.5; done
+  fi
   pkill -x "$nome" 2>/dev/null || true
   rm -rf "$dest"
   ditto "$app" "$dest"

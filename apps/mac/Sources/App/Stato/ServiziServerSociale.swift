@@ -22,6 +22,8 @@ final class ServerSociale: ServizioSociale {
     private var sonoMembro: Bool { perks?.member ?? false }
     /// L'ultimo quadro di amici e richieste: dice a ogni persona che amicizia c'è.
     private var quadro: FriendsOverview?
+    /// Quando il quadro è arrivato dal server.
+    private var quadroIl: Date?
 
     init(server: Server) { self.server = server }
 
@@ -30,6 +32,7 @@ final class ServerSociale: ServizioSociale {
     func dimentica() {
         io = nil
         quadro = nil
+        quadroIl = nil
     }
 
     // MARK: Amicizie
@@ -37,6 +40,7 @@ final class ServerSociale: ServizioSociale {
     private func rileggiQuadro() async throws -> FriendsOverview {
         let letto = try await alServer { try await client.friends() }
         quadro = letto
+        quadroIl = Date()
         return letto
     }
 
@@ -69,7 +73,22 @@ final class ServerSociale: ServizioSociale {
     }
 
     func amici() async throws -> [Persona] {
-        try await rileggiQuadro().friends.map { amico in
+        amici(da: try await rileggiQuadro())
+    }
+
+    /// Gli amici per le pagine che li usano solo per dare un nome a chi ha messo un brano (le playlist): quelli letti da
+    /// meno di due minuti senza chiedere, se no si rileggono; senza rete gli ultimi che si sanno.
+    func amiciRecenti() async -> [Persona] {
+        if let quadro, let quadroIl, Date().timeIntervalSince(quadroIl) < 120 { return amici(da: quadro) }
+        if let letto = try? await rileggiQuadro() { return amici(da: letto) }
+        return amiciInMemoria
+    }
+
+    /// Gli ultimi amici letti, subito e senza rete (vuoto se non si sono mai letti).
+    var amiciInMemoria: [Persona] { quadro.map(amici(da:)) ?? [] }
+
+    private func amici(da quadro: FriendsOverview) -> [Persona] {
+        quadro.friends.map { amico in
             var persona = Converti.persona(amico.user, .amico, client)
             persona.vivo = Converti.vivo(status: amico.status, note: amico.note)
             return persona

@@ -76,6 +76,10 @@ public actor APIClient {
         delegate?.apiClient(self, sessionDidChange: event)
     }
 
+    /// Vero se c'è una sessione salvata (non dice se vale ancora: lo dice `restoreSession`). Senza rete l'app la usa per
+    /// riaprirsi con quello che ha già, invece di chiedere di entrare.
+    public var hasStoredSession: Bool { sessionToken() != nil }
+
     func sessionToken() -> String? {
         if !tokenLoaded {
             token = (try? store.load()) ?? nil

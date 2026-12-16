@@ -412,9 +412,22 @@ struct Avviso: LocalizedError, Hashable {
     func imposta(seguito: Bool, _ artista: Artist) async throws
     /// Gli amici che possono cambiare i brani di una mia playlist a più mani: entrano quelli nuovi, escono gli altri.
     func imposta(collaboratori: [Persona], in id: String) async throws
+
+    // Le copie sull'apparecchio, subito e senza rete: solo per mostrare, mai per decidere cosa scrivere sul server.
+    /// Le mie playlist come all'ultima lettura.
+    func copiaPlaylist() -> [Raccolta]?
+    /// Una playlist come all'ultima lettura, se la si è già vista.
+    func copia(playlist id: String) -> Raccolta?
+    /// Cuori, album salvati e artisti seguiti come all'ultima lettura.
+    func copiaGusti() -> (preferiti: [Track], album: [Album], artisti: [Artist])?
 }
 
 extension ServizioLibreria {
+    /// Di base niente copie (i dati di prova stanno già in memoria).
+    func copiaPlaylist() -> [Raccolta]? { nil }
+    func copia(playlist id: String) -> Raccolta? { nil }
+    func copiaGusti() -> (preferiti: [Track], album: [Album], artisti: [Artist])? { nil }
+
     /// Di base uno alla volta, nell'ordine dell'elenco.
     func importa(preferiti brani: [Track]) async throws {
         for brano in brani {

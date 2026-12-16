@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import PlayerCloud
 import PlayerCore
@@ -958,6 +962,17 @@ enum ProvaServer {
             let file = cartella.appendingPathComponent(nome + ".jpg")
             if (try? dati.write(to: file)) != nil { return Indirizzi.scelto(file) }
         }
+        #if os(iOS)
+        let disegno = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600)).pngData { contesto in
+            let colori = [UIColor(red: 0.79, green: 0.89, blue: 0.79, alpha: 1).cgColor, UIColor(red: 0.62, green: 0.76, blue: 0.96, alpha: 1).cgColor]
+            if let sfumatura = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colori as CFArray, locations: [0, 1]) {
+                contesto.cgContext.drawLinearGradient(sfumatura, start: .zero, end: CGPoint(x: 600, y: 600), options: [])
+            }
+        }
+        let file = cartella.appendingPathComponent(nome + ".png")
+        guard (try? disegno.write(to: file)) != nil else { return nil }
+        return Indirizzi.scelto(file)
+        #else
         guard let tela = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4,
                                           hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
         NSGraphicsContext.saveGraphicsState()
@@ -968,6 +983,7 @@ enum ProvaServer {
         let file = cartella.appendingPathComponent(nome + ".png")
         guard let dati = tela.representation(using: .png, properties: [:]), (try? dati.write(to: file)) != nil else { return nil }
         return Indirizzi.scelto(file)
+        #endif
     }
 
     private static func riassunto(_ p: Profilo) -> [String: Any] {

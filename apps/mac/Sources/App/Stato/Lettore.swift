@@ -54,7 +54,25 @@ final class Lettore {
     private(set) var inCaricamento = false
     /// Una frase da mostrare quando un brano non si riesce a suonare.
     private(set) var avviso: String?
-    var volume: Double = 1 { didSet { applicaVolume() } }
+    /// Resta quello lasciato all'ultima uscita: prima ogni avvio ripartiva dal massimo. Solo sul Mac (sull'iPhone
+    /// comanda il volume del telefono) e mai negli scatti, che partono sempre dal massimo.
+    var volume: Double = Lettore.volumeRicordato {
+        didSet {
+            applicaVolume()
+            #if os(macOS)
+            if !Server.fuoriSchermo { UserDefaults.standard.set(volume, forKey: Self.chiaveVolume) }
+            #endif
+        }
+    }
+    nonisolated static let chiaveVolume = "volume"
+    nonisolated static var volumeRicordato: Double {
+        #if os(macOS)
+        guard !Server.fuoriSchermo else { return 1 }
+        return (UserDefaults.standard.object(forKey: chiaveVolume) as? Double).map { min(max($0, 0), 1) } ?? 1
+        #else
+        return 1
+        #endif
+    }
     /// Da dove arriva il brano in corso (il nome della sorgente), e se è solo un'anteprima di trenta secondi.
     private(set) var sorgenteCorrente: String?
     private(set) var soloAnteprima = false
@@ -85,6 +103,9 @@ final class Lettore {
     private(set) var automatici: Set<String> = []
     /// Chi trova altri brani quando la coda sta finendo (lo imposta l'app): da dove si continua, le canzoni da non
     /// rimettere (`SongIdentity`), gli artisti appena sentiti, quanti ne servono. Senza, la coda finisce com'era.
+    /// Chi dice se un brano che non si trova va saltato da solo (lo imposta l'app: i brani di una radio della pagina
+    /// Radio). Quelli arrivati col rifornimento si saltano sempre.
+    @ObservationIgnored var saltaSeIntrovabile: (@MainActor (Track) -> Bool)?
     @ObservationIgnored var trovaAltri: (@MainActor (_ dopo: Track, _ evitando: Set<String>, _ artistiRecenti: Set<String>, _ quanti: Int) async -> [Track])?
     /// Chi vuole sapere di ogni brano ascoltato davvero (almeno una trentina di secondi): la cronologia.
     @ObservationIgnored var haSuonato: (@MainActor (Track) -> Void)?
@@ -706,7 +727,10 @@ final class Lettore {
             guard !Task.isCancelled, self.corrente?.key == brano.key else { return }
             guard let trovato = risposta.playable else {
                 self.inCaricamento = false
-                if self.automatici.contains(brano.key), self.stanza == nil { self.scartaAutomatico(brano); return }
+                if self.automatici.contains(brano.key) || self.saltaSeIntrovabile?(brano) == true, self.stanza == nil {
+                    self.scartaAutomatico(brano)
+                    return
+                }
                 self.avviso = Self.nonTrovato
                 self.raccontaOra()
                 return
@@ -806,10 +830,12 @@ final class Lettore {
         }
         let web = YouTubeMusicSource(transport: nuovo, cacheDirectory: cartella)
         sorgenteWeb = web
-        var sorgenti: [any PlaybackSource] = [web] + sorgentiAperte
+        // i brani caricati su Wavo (`wv:`): li suona solo questa, dal server dell'app, qualunque sia l'ordine scelto
+        let wavo = HostedSource(server: Server.indirizzo, displayName: Marchio.nome)
+        var sorgenti: [any PlaybackSource] = [wavo, web] + sorgentiAperte
         #if DEBUG
         // per provare il motore dei file: senza il lettore web rispondono solo le sorgenti aperte
-        if ProcessInfo.processInfo.environment["SENZA_WEB"] == "1" { sorgenti = sorgentiAperte }
+        if ProcessInfo.processInfo.environment["SENZA_WEB"] == "1" { sorgenti = [wavo] + sorgentiAperte }
         #endif
         // il lettore web la prima volta deve aprire il sito: ha più tempo delle altre prima che si passi oltre
         let creato = SourceResolver(sources: sorgenti, cacheDirectory: cartella, timeouts: [YouTubeMusicSource.sourceID: 15])
@@ -832,6 +858,13 @@ final class Lettore {
     }
 
     #if DEBUG
+    /// Per le prove: come sta ogni piastra del lettore web e su che pagina è.
+    var statoWeb: String {
+        guard let motore else { return "lettore web spento" }
+        return motore.decks.map { "\($0.state) @ \($0.webView.url?.host ?? "-")\($0.webView.isLoading ? " (carica)" : "")" }
+            .joined(separator: " | ")
+    }
+
     /// Per le prove: cosa risponde il sito per un brano, riga per riga, e cosa ne dice il confronto.
     func diagnosi(_ brano: Track) async -> [String] {
         _ = accendi()
@@ -977,7 +1010,17 @@ final class Lettore {
         nuovo.onNeedsNext = { [weak self] _ in self?.preparaSuccessivo() }
         nuovo.onTransition = { [weak self] _, nuova in self?.segui(nuova.id) }
         nuovo.onItemEnded = { [weak self] finito in self?.finito(finito.id) }
-        nuovo.onStateChange = { [weak self] _ in self?.motoreCambiato(.file) }
+        nuovo.onStateChange = { [weak self] stato in
+            #if os(iOS)
+            // su iPhone la sessione audio è una sola, quella del lettore web: senza, i file (Audius, Archive, anteprime)
+            // tacciono in secondo piano e con il tasto del silenzio
+            switch stato {
+            case .loading, .playing, .buffering: WebKeepAlive.shared.start(.file)
+            default: WebKeepAlive.shared.stopSoon(.file)
+            }
+            #endif
+            self?.motoreCambiato(.file)
+        }
         // un brano che non parte o si rompe a metà: si dice perché, la sorgente lo riprova la prossima volta, e la
         // musica va avanti col brano dopo
         nuovo.onFailed = { [weak self] voce, _ in

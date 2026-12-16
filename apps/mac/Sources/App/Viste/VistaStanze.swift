@@ -36,7 +36,7 @@ struct VistaStanze: View {
             .animation(Tema.breve, value: scoperta.stanze.map(\.codice))
         }
         .scrollIndicators(.never)
-        .task(id: app.profilo?.handle) {
+        .task(id: app.servizi.account.account?.id) {
             await scoperta.caricaStanze(app, forza: true)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))

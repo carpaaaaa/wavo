@@ -28,6 +28,10 @@ public protocol PlaybackSource: Sendable {
 
     /// L'audio dato un riferimento salvato; `nil` se non vale più.
     func playable(reference: String, track: Track) async throws -> Playable?
+
+    /// Vero se il brano è suo e di nessun altro (i brani caricati su Wavo, per esempio): il risolutore lo chiede solo
+    /// a lei, qualunque sia l'ordine scelto, invece di farlo cercare per titolo alle altre.
+    func claims(_ track: Track) -> Bool
 }
 
 extension PlaybackSource {
@@ -35,6 +39,7 @@ extension PlaybackSource {
     public func search(_ query: String, limit: Int) async throws -> [Track] { [] }
     public func reference(for playable: Playable) -> String? { nil }
     public func playable(reference: String, track: Track) async throws -> Playable? { nil }
+    public func claims(_ track: Track) -> Bool { false }
 }
 
 enum SourceMatch {

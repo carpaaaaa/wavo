@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerCloud
 import PlayerModels
 import SwiftUI
@@ -65,9 +69,12 @@ struct FoglioModificaProfilo: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            anteprima
-                .frame(width: 336)
-            Rectangle().fill(Tema.filo).frame(width: 1)
+            // su iPhone l'anteprima non ci sta accanto: il profilo si vede salvando
+            if !Piattaforma.telefono {
+                anteprima
+                    .frame(width: 336)
+                Rectangle().fill(Tema.filo).frame(width: 1)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text("Edit profile").carattere(21, .grassetto, stretto: -0.02).foregroundStyle(Tema.inchiostro)
                     .padding(.bottom, 14)
@@ -110,7 +117,7 @@ struct FoglioModificaProfilo: View {
             }
             .padding(20)
         }
-        .frame(width: 880, height: 620)
+        .misuraMac(880, 620)
         .background(Tema.fondo)
         // il ritaglio sta sopra il foglio, dentro di lui: un foglio sopra un foglio non si vedrebbe nelle prove
         .overlay {
@@ -1063,12 +1070,16 @@ struct SceltaImmagine: View {
     }
 
     private func scegli() {
+        #if os(macOS)
         let pannello = NSOpenPanel()
         pannello.allowedContentTypes = [.image]
         pannello.allowsMultipleSelection = false
         pannello.canChooseDirectories = false
         pannello.prompt = "Choose"
         if pannello.runModal() == .OK, let scelto = pannello.url { usa(scelto) }
+        #else
+        SceltaFoto.comune.chiedi { usa($0) }
+        #endif
     }
 
     private func usa(_ file: URL) {

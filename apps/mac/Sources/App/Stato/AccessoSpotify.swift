@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import PlayerImport
 import PlayerWeb
@@ -33,11 +37,17 @@ final class AccessoSpotify: NSObject {
     }
 
     private var vista: WKWebView?
+    #if os(macOS)
     /// La finestra che si vede, solo mentre si entra.
     private var finestra: NSWindow?
     /// La finestra che non si vede mai: ospita la vista quando non serve mostrarla (WebKit tratta meglio una vista
     /// che sta in una finestra).
     private var ospite: NSWindow?
+    #else
+    /// Su iPhone il foglio che si vede, solo mentre si entra. Quando non si vede, la vista sta nel parcheggio delle
+    /// pagine di PlayerWeb, che è nella finestra dell'app.
+    private var finestra: UIViewController?
+    #endif
     private var modelli: [String: Modello] = [:]
     private var dentro = false
     /// Chi aspetta qualcosa dalla pagina: l'accesso (`""`) o una richiesta da imparare (il suo nome).
@@ -73,9 +83,13 @@ final class AccessoSpotify: NSObject {
         modelli = [:]
         chiudiFinestra()
         vista?.stopLoading()
+        #if os(macOS)
         ospite?.contentView = nil
         ospite?.close()
         ospite = nil
+        #else
+        vista?.removeFromSuperview()
+        #endif
         vista = nil
         let deposito = WKWebsiteDataStore(forIdentifier: Self.deposito)
         await deposito.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
@@ -150,17 +164,29 @@ final class AccessoSpotify: NSObject {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.deposito)
         config.applicationNameForUserAgent = WebIdentity.applicationName
+        #if os(iOS)
+        // Sul telefono open.spotify.com dà la pagina «Open App», senza il lettore e la sua Libreria: le richieste da
+        // imparare non arrivavano mai e l'importazione restava ferma (provato il 14 dic 2026). Il lettore si chiede come
+        // lo chiede Safari sul Mac («Richiedi sito desktop», `navigationDelegate` qui sotto); la coda senza «Mobile»,
+        // se no il sito riconosce il telefono anche così. La pagina d'accesso resta quella da telefono.
+        let versione = ProcessInfo.processInfo.operatingSystemVersion
+        config.applicationNameForUserAgent = "Version/\(versione.majorVersion).\(versione.minorVersion) Safari/605.1.15"
+        #endif
         config.mediaTypesRequiringUserActionForPlayback = .all
         let controller = config.userContentController
         controller.addUserScript(WKUserScript(source: Self.copione, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         controller.add(Messaggero(self), contentWorld: .page, name: Self.canale)
         let nuova = WKWebView(frame: CGRect(x: 0, y: 0, width: 520, height: 700), configuration: config)
         nuova.uiDelegate = self
+        #if os(iOS)
+        nuova.navigationDelegate = self
+        #endif
         vista = nuova
         ospita(nuova)
         return nuova
     }
 
+    #if os(macOS)
     private func ospita(_ vista: WKWebView) {
         let cornice = NSRect(x: -32000, y: -32000, width: 1100, height: 800)
         let casa = ospite ?? NSWindow(contentRect: cornice, styleMask: [.borderless], backing: .buffered, defer: true)
@@ -199,6 +225,43 @@ final class AccessoSpotify: NSObject {
         // la vista torna nella finestra che non si vede: serve per le richieste dell'importazione
         if let vista { ospita(vista) }
     }
+    #else
+    private func ospita(_ vista: WKWebView) {
+        vista.removeFromSuperview()
+        // larga come la finestra nascosta del Mac: il lettore da computer mostra la Libreria solo quando c'è posto
+        vista.frame = CGRect(x: 0, y: 0, width: 1100, height: 800)
+        WebParking.view.addSubview(vista)
+    }
+
+    private func mostra(_ vista: WKWebView) {
+        guard finestra == nil else { return }
+        let pagina = UIViewController()
+        pagina.title = "Sign in to Spotify"
+        vista.removeFromSuperview()
+        vista.frame = pagina.view.bounds
+        vista.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        pagina.view.addSubview(vista)
+        pagina.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
+            self?.chiudiFinestra()
+            self?.annullaTutto()
+        })
+        let foglio = UINavigationController(rootViewController: pagina)
+        foglio.presentationController?.delegate = self
+        let scena = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        var cima = scena?.keyWindow?.rootViewController
+        while let sopra = cima?.presentedViewController { cima = sopra }
+        cima?.present(foglio, animated: true)
+        finestra = foglio
+    }
+
+    private func chiudiFinestra() {
+        guard let finestra else { return }
+        finestra.presentationController?.delegate = nil
+        finestra.dismiss(animated: true)
+        self.finestra = nil
+        if let vista { ospita(vista) }
+    }
+    #endif
 
     // MARK: Attese
 
@@ -322,20 +385,42 @@ final class AccessoSpotify: NSObject {
     """
 }
 
-extension AccessoSpotify: WKUIDelegate, NSWindowDelegate {
-    /// «Continua con Google/Apple» aprono una finestra nuova: la si apre nella stessa vista.
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
-        return nil
-    }
-
+#if os(macOS)
+extension AccessoSpotify: NSWindowDelegate {
     /// Chi chiude la finestra senza entrare ferma l'attesa.
     func windowWillClose(_ notification: Notification) {
         finestra?.contentView = nil
         finestra = nil
         if let vista { ospita(vista) }
         annullaTutto()
+    }
+}
+#else
+extension AccessoSpotify: UIAdaptivePresentationControllerDelegate {
+    /// Chi chiude il foglio senza entrare ferma l'attesa.
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finestra = nil
+        if let vista { ospita(vista) }
+        annullaTutto()
+    }
+}
+
+extension AccessoSpotify: WKNavigationDelegate {
+    /// Il lettore (open.spotify.com) come su un computer; tutto il resto (l'accesso, Google, Apple) come su un telefono.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        preferences.preferredContentMode = navigationAction.request.url?.host == "open.spotify.com" ? .desktop : .mobile
+        decisionHandler(.allow, preferences)
+    }
+}
+#endif
+
+extension AccessoSpotify: WKUIDelegate {
+    /// «Continua con Google/Apple» aprono una finestra nuova: la si apre nella stessa vista.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
+        return nil
     }
 }
 

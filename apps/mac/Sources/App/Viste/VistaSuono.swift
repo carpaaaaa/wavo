@@ -1,4 +1,6 @@
+#if os(macOS)
 import PlayerTap
+#endif
 import SwiftUI
 
 /// Una curva pronta dell'equalizzatore, letta da `eq-presets.json` (lo stesso file su ogni piattaforma).

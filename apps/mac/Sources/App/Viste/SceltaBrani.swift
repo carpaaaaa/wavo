@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import PlayerModels
 import SwiftUI
 
@@ -61,10 +65,12 @@ final class SelezioneBrani {
 
     /// Il clic arrivato su una riga: ⌘ e ⇧ cambiano la scelta, il clic semplice la lascia.
     func clic(_ id: String) {
+        #if os(macOS)
         if let evento = NSApp.currentEvent?.timestamp {
             if evento == ultimoEvento { return }
             ultimoEvento = evento
         }
+        #endif
         let tasti = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if tasti.contains(.shift) { estendi(a: id) }
         else if tasti.contains(.command) { alterna(id) }

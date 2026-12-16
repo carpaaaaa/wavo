@@ -17,19 +17,20 @@ struct VistaAmici: View {
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 22) {
+            Colonne(spazio: 22) {
                 VStack(alignment: .leading, spacing: 26) {
                     StrisciaNote(amici: amici).zIndex(1)
                     if !inAscolto.isEmpty { ascolto }
                     tutti
                 }
+            } seconda: {
                 VStack(spacing: 14) {
                     condivisione
                     aggiungi
                     if !richieste.isEmpty { daSbrigare }
                     TesseraRete(condivido: riservatezza.condividiAscolto)
                 }
-                .frame(width: 300)
+                .larghezzaMac(300)
             }
             .padding(.horizontal, Tema.margine)
             .padding(.top, 14)
@@ -76,7 +77,7 @@ struct VistaAmici: View {
             if amici.isEmpty {
                 Text("No one yet. Add someone by their @name.").carattere(13).foregroundStyle(Tema.inchiostro2)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                LazyVGrid(columns: Piattaforma.griglia(3, telefono: 2), spacing: 8) {
                     ForEach(amici) { amico in
                         TesseraAmico(persona: amico, compatibilita: app.gusti.percento(amico: amico.id)) { app.vai(.persona(amico.handle)) }
                             .contextMenu {
@@ -222,6 +223,29 @@ struct RigaAmicoInAscolto: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            #if os(iOS)
+            // su iPhone non c'è posto per tre colonne: il nome sopra, il brano sotto, come una riga di messaggi
+            Button(action: apri) {
+                HStack(spacing: 12) {
+                    Avatar(url: amico.foto, nome: amico.nome, lato: 40, colore: Color(hex: amico.colore))
+                    DueRighe(sopra: amico.nome, sotto: amico.brano.map { "\($0.title) · \($0.artistLine)" } ?? "@\(amico.handle)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(amico.nome), @\(amico.handle)")
+
+            if let brano = amico.brano {
+                if amico.suona {
+                    Barre(colore: aspetto.accentoTesto(schema))
+                } else {
+                    Icona("pause.fill", misura: 10, peso: .semibold).foregroundStyle(Tema.inchiostro3)
+                        .accessibilityLabel("Paused")
+                }
+                comandi(brano)
+            }
+            #else
             Button(action: apri) {
                 HStack(spacing: 12) {
                     Avatar(url: amico.foto, nome: amico.nome, lato: 40, colore: Color(hex: amico.colore))
@@ -242,25 +266,31 @@ struct RigaAmicoInAscolto: View {
                 } else {
                     Text("Paused").carattere(12).foregroundStyle(Tema.inchiostro3)
                 }
-                Button(action: ascolta) {
-                    Icona("play.fill", misura: 11, peso: .semibold)
-                        .foregroundStyle(Tema.fondo)
-                        .offset(x: 0.5)
-                        .frame(width: 30, height: 30)
-                        .background(Tema.inchiostro, in: .circle)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(Premuto())
-                .padding(.leading, 6)
-                .accessibilityLabel("Listen along to \(brano.title)")
-                .help("Listen along")
-                PulsanteReazione(amico: Persona(id: amico.id, handle: amico.handle, nome: amico.nome, foto: amico.foto, colore: amico.colore), brano: brano)
+                comandi(brano)
             }
+            #endif
         }
         .padding(.horizontal, 8)
         .frame(height: 56)
         .rigaSensibile(sopra, raggio: 14)
         .onHover { sopra = $0 }
+    }
+
+    /// Ascolta insieme e la reazione, in fondo alla riga.
+    @ViewBuilder private func comandi(_ brano: Track) -> some View {
+        Button(action: ascolta) {
+            Icona("play.fill", misura: 11, peso: .semibold)
+                .foregroundStyle(Tema.fondo)
+                .offset(x: 0.5)
+                .frame(width: 30, height: 30)
+                .background(Tema.inchiostro, in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(Premuto())
+        .padding(.leading, 6)
+        .accessibilityLabel("Listen along to \(brano.title)")
+        .help("Listen along")
+        PulsanteReazione(amico: Persona(id: amico.id, handle: amico.handle, nome: amico.nome, foto: amico.foto, colore: amico.colore), brano: brano)
     }
 }
 
