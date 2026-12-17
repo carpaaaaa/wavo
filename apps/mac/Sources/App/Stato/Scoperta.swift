@@ -217,22 +217,37 @@ final class Scoperta {
     }
     /// I brani caricati su Wavo (`GET /v1/featured`), da mettere in cima a «Popular right now». Vuoti coi dati di prova,
     /// senza server o se il server non risponde entro tre secondi: allora la fila resta quella delle classifiche.
-    static func inEvidenza() async -> [Track] {
+    static func inEvidenza() async -> [Track] { await leggiEvidenza() ?? [] }
+
+    /// Come `inEvidenza`, ma nil quando non si sa (niente server, errore o nessuna risposta in tre secondi): chi ha già
+    /// una fila la lascia com'è.
+    static func leggiEvidenza() async -> [Track]? {
         #if DEBUG
         // per gli scatti: un brano in evidenza finto, senza server
         if ProcessInfo.processInfo.environment["PROVA_EVIDENZA"] == "1" {
             return [Track(key: "wv:aaaaaaaaaaaaaaaa", title: "Featured on Wavo", artists: [ArtistRef(name: "Wavo")], durationMs: 141_000)]
         }
         #endif
-        guard Server.comune.inUso else { return [] }
+        guard Server.comune.inUso else { return nil }
         let client = Server.comune.client
         return await withTaskGroup(of: [Track]?.self) { gruppo in
-            gruppo.addTask { (try? await client.featuredTracks()) ?? [] }
+            gruppo.addTask { try? await client.featuredTracks() }
             gruppo.addTask { try? await Task.sleep(for: .seconds(3)); return nil }
             let primo = await gruppo.next() ?? nil
             gruppo.cancelAll()
-            return primo ?? []
+            return primo
         }
+    }
+
+    /// Rilegge i brani caricati su Wavo e li rimette in cima a «Popular right now», sopra la fila delle classifiche che
+    /// c'è già. Se il server non risponde la fila resta com'è.
+    private func aggiornaEvidenza() async {
+        guard let primi = await Self.leggiEvidenza(), let sezione = parti["popolari"],
+              case .brani(let brani) = sezione.contenuto else { return }
+        let classifiche = brani.filter { !$0.key.hasPrefix(HostedSource.keyPrefix) }
+        let fila = primi + Array(classifiche.filter { brano in !primi.contains { $0.key == brano.key } }.prefix(16))
+        guard fila.map(\.key) != brani.map(\.key) else { return }
+        metti(SezioneHome(id: sezione.id, posto: sezione.posto, titolo: sezione.titolo, contenuto: .brani(fila)))
     }
 
     /// Cresce a ogni lettura nuova: quella di prima, se non è finita, non scrive più niente.
@@ -242,8 +257,9 @@ final class Scoperta {
     static let generiDiBase = [Genre(id: 132, name: "Pop"), Genre(id: 116, name: "Rap/Hip Hop"),
                                Genre(id: 152, name: "Rock"), Genre(id: 113, name: "Dance")]
 
-    /// Legge cosa ha già ascoltato chi usa l'app e costruisce la Home. Una Home appena fatta (meno di dieci minuti e
-    /// senza ascolti nuovi) si lascia com'è; altrimenti si rifà, tenendo le sezioni vecchie finché arrivano le nuove.
+    /// Legge cosa ha già ascoltato chi usa l'app e costruisce la Home. Una Home appena fatta (meno di tre ore e meno di
+    /// tre ascolti nuovi) si lascia com'è, tranne le stanze e i brani caricati su Wavo, che si rileggono; altrimenti si
+    /// rifà, tenendo le sezioni vecchie finché arrivano le nuove.
     func carica(_ app: AppModel) async {
         let chi = app.servizi.account.account?.id
         // un altro account: i consigli di chi c'era prima non restano; quelli suoi di ieri invece arrivano subito dal disco
@@ -255,6 +271,9 @@ final class Scoperta {
         if let ultimoCarico, Date().timeIntervalSince(ultimoCarico) < Self.durata, Self.ascoltiDopo(ultimoCarico, app) < 3, !parti.isEmpty {
             // la Home resta com'è, ma le stanze si rileggono (al più ogni 30 secondi): una stanza appena aperta si consiglia
             Tempi.segna("home: ancora buona, niente catalogo")
+            // anche i brani caricati su Wavo: uno nuovo non aspetta tre ore, e nemmeno una Home salvata da una versione
+            // che non li aveva (17 dic: dopo l'aggiornamento il brano di Wavo non c'era)
+            Task { await aggiornaEvidenza() }
             await caricaStanze(app)
             return
         }
