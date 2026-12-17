@@ -60,6 +60,10 @@ public class SceltaERadio
         Scatti.Aspetta();
     }
 
+    /// <summary>Il nome del disco nella riga: un link alla sua pagina.</summary>
+    static Button LinkDelDisco(RigaBrano riga) => riga.GetVisualDescendants().OfType<Button>()
+        .First(b => Avalonia.Automation.AutomationProperties.GetName(b)?.StartsWith("Go to album") == true);
+
     static Color Risorsa(string nome) => ((ISolidColorBrush)Application.Current!.FindResource(Application.Current.ActualThemeVariant, nome)!).Color;
 
     /// <summary>Quali righe hanno il fondo della scelta.</summary>
@@ -120,8 +124,7 @@ public class SceltaERadio
         var (finestra, app) = Prepara(playlist: true);
         var pagina = app.PaginaAperta;
         // al centro della riga c'è il nome del disco, che col clic semplice porta alla sua pagina
-        var link = Righe(finestra)[4].GetVisualDescendants().OfType<Button>()
-            .First(b => Avalonia.Automation.AutomationProperties.GetName(b)?.StartsWith("Go to album") == true);
+        var link = LinkDelDisco(Righe(finestra)[4]);
         Assert.True(link.IsEnabled);
         var punto = Centro(finestra, link);
         Clic(finestra, Righe(finestra)[1], RawInputModifiers.Control);
@@ -142,6 +145,24 @@ public class SceltaERadio
         finestra.MouseUp(punto, MouseButton.Left);
         Scatti.Aspetta();
         Assert.NotEqual(pagina, app.PaginaAperta);
+        finestra.Close();
+    }
+
+    [AvaloniaFact]
+    public void UnClicSubitoDopoUnCtrlClicSulNomeDelDiscoApreIlDisco()
+    {
+        var (finestra, app) = Prepara(playlist: true);
+        var punto = Centro(finestra, LinkDelDisco(Righe(finestra)[4]));
+        // senza pause in mezzo per il sistema è un doppio clic: sul nome del disco resta al link, non fa partire il brano
+        // (prima il brano partiva, la riga si rifaceva fra pressione e rilascio e il link perdeva il clic)
+        finestra.MouseMove(punto, RawInputModifiers.Control);
+        finestra.MouseDown(punto, MouseButton.Left, RawInputModifiers.Control);
+        finestra.MouseUp(punto, MouseButton.Left, RawInputModifiers.Control);
+        finestra.MouseDown(punto, MouseButton.Left);
+        finestra.MouseUp(punto, MouseButton.Left);
+        Scatti.Aspetta();
+        Assert.Equal(Pagina.Album("disco0"), app.PaginaAperta);
+        Assert.Equal("Per te 0", app.Lettore.Corrente?.Title);
         finestra.Close();
     }
 

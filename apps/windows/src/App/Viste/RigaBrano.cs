@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using App.Design;
 using App.Stato;
 using PlayerModels;
@@ -68,8 +69,14 @@ public sealed class RigaBrano : Border
         this.FondoMorbido();
         PointerEntered += (_, _) => Sopra(true);
         PointerExited += (_, _) => Sopra(false);
-        // con Ctrl o Maiusc il doppio clic sceglie, non fa partire
-        DoubleTapped += (_, e) => { if (selezione is null || e.KeyModifiers == KeyModifiers.None) Suona(); };
+        // con Ctrl o Maiusc il doppio clic sceglie, non fa partire. Sui tasti della riga (il nome del disco, il cuore, la
+        // coda) i due clic restano a loro, come sul Mac: prima il secondo faceva partire il brano, la riga si rifaceva
+        // fra pressione e rilascio e il tasto perdeva il suo clic (un clic svelto dopo un Ctrl-clic non apriva il disco)
+        DoubleTapped += (_, e) =>
+        {
+            if (SuUnTasto(e.Source)) return;
+            if (selezione is null || e.KeyModifiers == KeyModifiers.None) Suona();
+        };
         if (selezione is not null)
         {
             // Ctrl e Maiusc valgono su tutta la riga, anche sopra il nome del disco (un link) e i tasti: il clic si prende
@@ -225,6 +232,10 @@ public sealed class RigaBrano : Border
     ContextMenu Menu(Action? togli) => MenuBrano.Nuovo(app, brano, Suona, togli, selezione, chi);
 
     void Suona() => app.Lettore.Suona(brano, coda);
+
+    /// <summary>Se il punto toccato sta dentro un tasto acceso della riga.</summary>
+    bool SuUnTasto(object? fonte) =>
+        fonte is Visual v && v.GetSelfAndVisualAncestors().TakeWhile(x => x != this).Any(x => x is Button { IsEffectivelyEnabled: true });
 
     void AscoltaOFerma()
     {
