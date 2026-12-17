@@ -28,10 +28,16 @@ sealed class ManualClock(double start = 1_800_000_000) : ICloudClock
             naps.Add(seconds);
             if (cancellationToken.IsCancellationRequested) return Task.FromCanceled(cancellationToken);
             if (seconds <= 0) return Task.CompletedTask;
+        }
+        // L'annullamento si aggancia prima che la sveglia si veda, fuori dal lucchetto (se il lavoro è già annullato
+        // gira subito). Così chi annulla la toglie prima di tornare, e una prova che conta le sveglie non trova mai
+        // quella di un lavoro già annullato.
+        if (cancellationToken.CanBeCanceled) cancellationToken.Register(() => Cancel(id, cancellationToken));
+        lock (gate)
+        {
+            if (cancellationToken.IsCancellationRequested) return Task.FromCanceled(cancellationToken);
             sleepers[id] = new Sleeper(current.AddSeconds(seconds), done);
         }
-        // Fuori dal lucchetto: se il lavoro è già annullato la sveglia si toglie subito.
-        if (cancellationToken.CanBeCanceled) cancellationToken.Register(() => Cancel(id, cancellationToken));
         return done.Task;
     }
 

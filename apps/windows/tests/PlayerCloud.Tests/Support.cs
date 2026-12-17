@@ -37,8 +37,13 @@ static class TestSupport
     /// <summary>
     /// Aspetta che una condizione diventi vera, guardando spesso. Le prove con lavori in parallelo e orologi finti non
     /// sanno in che ordine girano i lavori: sanno solo che cosa deve succedere.
+    ///
+    /// Il tetto serve solo a non restare appesi se qualcosa è rotto, ed è largo apposta: su un runner carico tutto il
+    /// processo può fermarsi per qualche secondo (il 17 dic su x64 circa 6 s, con 5 s di tetto) e una prova giusta non
+    /// deve cadere per questo. Finito il tetto la condizione si guarda ancora una volta: dopo una pausa così il lavoro
+    /// può essere finito proprio mentre si aspettava.
     /// </summary>
-    public static async Task Until(Func<bool> condition, string what = "condizione", double timeout = 5)
+    public static async Task Until(Func<bool> condition, string what = "condizione", double timeout = 30)
     {
         var deadline = DateTime.UtcNow.AddSeconds(timeout);
         while (DateTime.UtcNow < deadline)
@@ -46,10 +51,11 @@ static class TestSupport
             if (condition()) return;
             await Task.Delay(2);
         }
+        if (condition()) return;
         Assert.Fail($"non è mai successo: {what}");
     }
 
-    public static Task Until(string what, Func<bool> condition, double timeout = 5) => Until(condition, what, timeout);
+    public static Task Until(string what, Func<bool> condition, double timeout = 30) => Until(condition, what, timeout);
 
     /// <summary>Un momento vero di pausa, per le prove che controllano che qualcosa NON succeda.</summary>
     public static Task Settle(double seconds = 0.05) => Task.Delay(TimeSpan.FromSeconds(seconds));

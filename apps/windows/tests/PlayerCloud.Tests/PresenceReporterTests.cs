@@ -97,28 +97,37 @@ public sealed class PresenceReporterTests
         Assert.All(Puts(), put => Assert.NotEqual(S("isrc:TEST00000002"), put.Json()["track"]?["key"]));
     }
 
+    /// <summary>
+    /// Aspetta che chi manda l'ascolto sia fermo: ogni chiamata partita è arrivata al finto server e c'è una sveglia
+    /// sola, la sua. Solo allora la prova può spostare l'orologio senza cambiare l'ora che il server segna.
+    /// </summary>
+    Task Fermo(PresenceReporter reporter) =>
+        Until("fermo sulla sveglia", () => clock.SleeperCount == 1 && http.Times.Count == reporter.CallCount);
+
     [Fact]
     public async Task RafficaDiCambiRestaSottoIlLimite()
     {
         Shared();
         var reporter = Reporter();
-        // Un cambio di brano al secondo per un minuto.
+        // Un cambio di brano al secondo per un minuto. Il finto server segna l'ora dell'orologio finto quando la
+        // richiesta arriva, quindi l'orologio si sposta solo quando chi manda l'ascolto è fermo. Prima si aspettavano
+        // 30 ms fissi (4 ms nel Swift): se la prima chiamata ci metteva di più, arrivava dopo lo spostamento,
+        // risultava al secondo 1 invece che allo 0 e lo scarto con la seconda (al 5) sembrava di 4 s.
         for (var second = 0; second < 60; second++)
         {
             reporter.Update(MakeTrack(second), 0, true);
-            // Il finto server segna l'ora dell'orologio finto quando la richiesta arriva: se l'orologio va avanti
-            // prima che la richiesta sia partita, la chiamata risulta un secondo dopo e lo scarto sembra di 4 s.
-            // 4 ms (come nel Swift) non bastano su .NET: si aspetta un po' di più.
-            await Settle(0.03);
+            await Fermo(reporter);
             clock.Advance(1);
-            await Settle(0.03);
+            await Fermo(reporter);
         }
-        await Settle();
         var times = http.Times;
-        Assert.True(times.Count >= 3, $"chiamate: {times.Count}");
-        Assert.True(times.Count <= 13, $"chiamate: {times.Count}");
+        var tempi = $"tempi: {string.Join(", ", times.Select(t => (t - times[0]).TotalSeconds))}";
+        Assert.True(times.Count >= 3, tempi);
+        Assert.True(times.Count <= 13, tempi);
         foreach (var (earlier, later) in times.Zip(times.Skip(1)))
-            Assert.True((later - earlier).TotalSeconds >= 5);
+            Assert.True((later - earlier).TotalSeconds >= 5, tempi);
+        // A passi fermi il conto è sempre lo stesso: una chiamata subito, poi una ogni 5 secondi con l'ultimo brano.
+        Assert.Equal(Enumerable.Range(0, 13).Select(n => n * 5.0), times.Select(t => (t - times[0]).TotalSeconds));
     }
 
     [Fact]
@@ -267,10 +276,10 @@ public sealed class PresenceReporterTests
         Shared();
         var reporter = Reporter();
         reporter.Update(MakeTrack(1), 0, true);
-        await Until(() => Puts().Count == 1);
+        await Until("prima chiamata", () => Puts().Count == 1);
         await Until("riprova fra 90", () => clock.Alarms.SequenceEqual(L(90)));
         clock.Advance(90);
-        await Until(() => Puts().Count == 2);
+        await Until("seconda chiamata", () => Puts().Count == 2);
     }
 
     [Fact]
